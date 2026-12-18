@@ -1,10 +1,10 @@
-# Linux Agent — Project Plan
+# Tuxly — Project Plan
 
 _Last updated: 2026-12-18_
 
 ## What it is
 
-A general-purpose AI agent for Linux that can diagnose and fix problems, install and set up software, and keep the system maintained. You talk to it in a desktop chat window (a terminal version comes later).
+Tuxly is a general-purpose AI agent for Linux that can diagnose and fix problems, install and set up software, and keep the system maintained. You talk to it in a desktop chat window (a terminal version comes later).
 
 It works **offline** with a local model and switches to a stronger **online** model when internet is available. Example origin case: a fresh Fedora install with no Wi-Fi driver, where no internet means no cloud coding agent can help.
 
@@ -74,5 +74,4 @@ Both Linux beginners and experienced users. Same engine, two modes:
 
 ## Open decisions
 
-- Project name
 - Which offline model to ship with Ollama
