@@ -16,6 +16,11 @@ from tuxly_brain.backends.agent_sdk import AgentSdkBackend, build_options
 from tuxly_brain.tools import TOOLS
 
 EXPECTED_TOOLS = {
+    "mcp__tuxly__cleanup_candidates",
+    "mcp__tuxly__disk_usage",
+    "mcp__tuxly__disks_and_partitions",
+    "mcp__tuxly__largest_files",
+    "mcp__tuxly__largest_folders",
     "mcp__tuxly__network_status",
     "mcp__tuxly__recent_logs",
     "mcp__tuxly__services",

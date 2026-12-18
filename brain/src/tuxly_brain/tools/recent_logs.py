@@ -4,6 +4,7 @@ import re
 
 from .base import Tool, ToolInputError
 from .runner import run_command, section
+from .scan import check_whole_number
 
 DEFAULT_LINES = 50
 MAX_LINES = 200
@@ -14,9 +15,7 @@ SERVICE_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_.@:-]{0,127}"
 
 
 def recent_logs(lines: int = DEFAULT_LINES, service: str | None = None) -> str:
-    # bool is a subclass of int, so it needs its own check.
-    if isinstance(lines, bool) or not isinstance(lines, int) or not 1 <= lines <= MAX_LINES:
-        raise ToolInputError(f"lines must be a whole number from 1 to {MAX_LINES}")
+    check_whole_number("lines", lines, 1, MAX_LINES)
     if service is not None and (
         not isinstance(service, str) or not re.fullmatch(SERVICE_PATTERN, service)
     ):

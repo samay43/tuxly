@@ -1,4 +1,4 @@
-"""Distribution, kernel, CPU, memory and disk usage."""
+"""Distribution, kernel, CPU and memory."""
 
 import platform
 
@@ -33,12 +33,6 @@ def system_overview() -> str:
             section("Kernel", platform.release()),
             section("CPU", _cpu_summary(cpu.stdout), cpu.note),
             command_section("Memory", ["free", "-h"]),
-            # Local disks only, because an unreachable network share would hang. Ubuntu mounts
-            # every snap as a squashfs that always looks 100% full, so those are left out.
-            command_section(
-                "Disk usage by filesystem",
-                ["df", "-hlT", "-x", "tmpfs", "-x", "devtmpfs", "-x", "efivarfs", "-x", "squashfs"],
-            ),
         ]
     )
 
@@ -46,9 +40,7 @@ def system_overview() -> str:
 TOOL = Tool(
     name="system_overview",
     description=(
-        "Report the Linux distribution, kernel, CPU, memory, and how full each local filesystem "
-        "is. It cannot tell which folders or files use the space. On Fedora, / and /home are "
-        "often the same Btrfs filesystem, so identical numbers should not be added together."
+        "Report the Linux distribution, kernel, CPU and memory. For disks, use disk_usage."
     ),
     progress="looking at system overview",
     input_schema={"type": "object", "properties": {}, "additionalProperties": False},

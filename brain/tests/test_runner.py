@@ -5,6 +5,8 @@ import pytest
 from tuxly_brain.tools import TOOLS, run_tool
 from tuxly_brain.tools.runner import MAX_OUTPUT_CHARS, run_command, truncate
 
+REQUIRED = {"largest_folders": {"path": "home"}, "largest_files": {"path": "home"}}
+
 
 def test_command_missing(commands):
     result = run_command(["nmcli"])
@@ -15,6 +17,14 @@ def test_command_missing(commands):
 def test_timeout(commands):
     commands.reply("df", error=subprocess.TimeoutExpired("df", 10))
     assert "no answer within" in run_command(["df"]).note
+
+
+def test_timeout_keeps_what_was_printed(commands):
+    commands.reply("du", error=subprocess.TimeoutExpired("du", 60, output=b"4\t/var\xff"))
+    result = run_command(["du"], timeout=60)
+    assert result.stdout == "4\t/var\ufffd"
+    assert "stopped after 60 seconds, so this is incomplete" in result.note
+    assert commands.calls[0][1]["timeout"] == 60
 
 
 def test_not_permitted(commands):
@@ -40,7 +50,7 @@ def test_truncate_keeps_the_requested_end():
 
 @pytest.mark.parametrize("name", TOOLS)
 def test_every_command_is_locked_down(commands, name):
-    run_tool(name, {})
+    run_tool(name, REQUIRED.get(name, {}))
     assert commands.calls
     for argv, options in commands.calls:
         assert isinstance(argv, list)
@@ -51,7 +61,7 @@ def test_every_command_is_locked_down(commands, name):
 
 @pytest.mark.parametrize("name", TOOLS)
 def test_tools_survive_missing_commands(commands, name):
-    result = run_tool(name, {})
+    result = run_tool(name, REQUIRED.get(name, {}))
     assert not result.is_error
     assert "is not installed" in result.text
 
@@ -59,6 +69,6 @@ def test_tools_survive_missing_commands(commands, name):
 @pytest.mark.parametrize("name", TOOLS)
 def test_tools_survive_timeouts(commands, name):
     commands.reply(error=subprocess.TimeoutExpired("any", 10))
-    result = run_tool(name, {})
+    result = run_tool(name, REQUIRED.get(name, {}))
     assert not result.is_error
     assert "no answer within" in result.text

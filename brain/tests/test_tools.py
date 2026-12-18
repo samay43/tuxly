@@ -148,14 +148,8 @@ def test_services_rejects_non_boolean(commands):
     assert commands.calls == []
 
 
-@pytest.mark.parametrize(
-    ("distro", "disk"),
-    [
-        ("Fedora Linux 45 (Workstation Edition)", "/dev/nvme0n1p3 btrfs 475G 120G 353G 26% /"),
-        ("Ubuntu 24.04.3 LTS", "/dev/sda2 ext4 234G 201G 21G 91% /"),
-    ],
-)
-def test_system_overview(commands, monkeypatch, distro, disk):
+@pytest.mark.parametrize("distro", ["Fedora Linux 45 (Workstation Edition)", "Ubuntu 24.04.3 LTS"])
+def test_system_overview(commands, monkeypatch, distro):
     monkeypatch.setattr(
         "platform.freedesktop_os_release", lambda: {"NAME": "x", "PRETTY_NAME": distro}
     )
@@ -163,12 +157,12 @@ def test_system_overview(commands, monkeypatch, distro, disk):
     memory = "               total        used\nMem:            14Gi       4.8Gi"
     commands.reply("lscpu", stdout="Model name:  AMD Ryzen 7\nFlags:  fpu vme\nCPU(s):  16\n")
     commands.reply("free", stdout=memory + "\n")
-    commands.reply("df", stdout=disk + "\n")
 
     text = run_tool("system_overview", {}).text
-    for expected in (distro, "6.8.0-generic", "AMD Ryzen 7", "CPU(s):  16", memory, disk):
+    for expected in (distro, "6.8.0-generic", "AMD Ryzen 7", "CPU(s):  16", memory):
         assert expected in text
     assert "Flags" not in text
+    assert "df" not in [argv[0] for argv, _ in commands.calls]
 
 
 def test_system_overview_without_os_release(commands, monkeypatch):

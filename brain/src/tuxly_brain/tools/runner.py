@@ -18,13 +18,18 @@ SEARCH_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 @dataclass(frozen=True)
 class CommandResult:
-    """`note` explains a failure, or carries a warning the command printed."""
+    """`note` explains a failure, or carries a warning the command printed.
+
+    `returncode` is None when the command could not run or was stopped by the timeout.
+    """
 
     stdout: str = ""
     note: str = ""
+    stderr: str = ""
+    returncode: int | None = None
 
 
-def run_command(argv: Sequence[str]) -> CommandResult:
+def run_command(argv: Sequence[str], timeout: int = TIMEOUT_SECONDS) -> CommandResult:
     name = argv[0]
     try:
         done = subprocess.run(
@@ -33,7 +38,7 @@ def run_command(argv: Sequence[str]) -> CommandResult:
             capture_output=True,
             encoding="utf-8",
             errors="replace",
-            timeout=TIMEOUT_SECONDS,
+            timeout=timeout,
             # A fixed locale keeps the output in English, whatever the desktop language is.
             env={**os.environ, "PATH": SEARCH_PATH, "LC_ALL": "C.UTF-8"},
             check=False,
@@ -42,15 +47,22 @@ def run_command(argv: Sequence[str]) -> CommandResult:
         return CommandResult(note=f"`{name}` is not installed, so this check was skipped.")
     except PermissionError:
         return CommandResult(note=f"Not permitted to run `{name}`.")
-    except subprocess.TimeoutExpired:
-        return CommandResult(note=f"`{name}` gave no answer within {TIMEOUT_SECONDS} seconds.")
+    except subprocess.TimeoutExpired as error:
+        # Python hands back whatever was printed so far as undecoded bytes.
+        partial = (error.stdout or b"").decode("utf-8", errors="replace")
+        if partial:
+            note = f"`{name}` was stopped after {timeout} seconds, so this is incomplete."
+        else:
+            note = f"`{name}` gave no answer within {timeout} seconds."
+        return CommandResult(stdout=partial, note=note)
     except OSError as error:
         return CommandResult(note=f"Could not run `{name}`: {error}")
 
-    note = done.stderr.strip()
+    stderr = done.stderr.strip()
+    note = stderr
     if done.returncode != 0:
         note = f"`{name}` exited with code {done.returncode}. {note}".strip()
-    return CommandResult(stdout=done.stdout.strip("\n"), note=note)
+    return CommandResult(done.stdout.strip("\n"), note, stderr, done.returncode)
 
 
 def truncate(text: str, *, keep_end: bool = False) -> str:
