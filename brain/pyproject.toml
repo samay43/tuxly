@@ -8,7 +8,9 @@ description = "The Python agent behind Tuxly, a desktop AI agent for Linux"
 readme = "README.md"
 requires-python = ">=3.11"
 dynamic = ["version"]
-dependencies = []
+dependencies = [
+  "claude-agent-sdk>=0.2.199,<0.3",
+]
 
 [project.optional-dependencies]
 dev = [
