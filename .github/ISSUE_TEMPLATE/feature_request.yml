@@ -1,0 +1,33 @@
+name: Feature request
+description: Suggest something Tuxly should do
+title: "[Feature]: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      placeholder: Every time I ..., I have to ...
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you have considered
+  - type: dropdown
+    id: changes-system
+    attributes:
+      label: Would this change the user's system?
+      description: For example, installing packages, editing config files or restarting services.
+      options:
+        - "No, read-only"
+        - "Yes"
+        - Not sure
+    validations:
+      required: true
