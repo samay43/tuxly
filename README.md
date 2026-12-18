@@ -24,6 +24,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 ✅ means available, 🚧 means planned.
 
 - ✅ **Check the system** with read-only tools for network status, recent logs, services and a system overview, through `tuxly ask`
+- ✅ **Explain disk space** with read-only tools for disk usage, the largest folders and files, partitions, and what could be cleaned up
 - 🚧 **Diagnose and fix problems** with Wi-Fi, sound, display, Bluetooth, drivers and boot
 - 🚧 **Install and set up software** by asking for it in plain language
 - 🚧 **Maintain the system** with updates, disk cleanup and health checks
@@ -68,9 +69,13 @@ Planned for the first version:
 
 ## Getting started
 
-There is no packaged release yet. You can run the development version from source on Fedora, Ubuntu or Debian.
+**There is no version for users yet.** A user setup with your own API key and an offline mode are planned.
 
-You need Python 3.11 or newer, an internet connection, and a Claude login on your machine (run `claude` in a terminal, then type `/login`).
+### Developer setup
+
+This setup is for working on Tuxly only. It uses the developer's own local Claude login for testing.
+
+You need Fedora, Ubuntu or Debian, Python 3.11 or newer, and an internet connection.
 
 ```bash
 git clone https://github.com/samay43/tuxly.git
@@ -86,11 +91,11 @@ Then ask a question:
 tuxly ask "why is my wifi not working?"
 ```
 
-Tuxly checks your system, explains what it found and suggests a fix. It never runs the fix or changes anything itself.
+Tuxly checks your system, explains what it found and suggests a fix. It never runs the fix or changes anything itself. Questions about folder sizes can take a minute.
 
-**What leaves your machine:** your question and the results of the checks, which can include log lines, IP addresses and hardware names, are sent to Claude to produce the answer.
+**What leaves your machine:** your question and the results of the checks, which can include log lines, IP addresses, hardware names, and the names of your folders and large files, are sent to Claude to produce the answer.
 
-**API keys:** you don't need one. If `ANTHROPIC_API_KEY` is set, it is used instead of your login and the API account is charged. Tuxly warns you when that is the case.
+**API key:** the developer setup doesn't need one. If `ANTHROPIC_API_KEY` is set, it is used instead of the login and the API account is charged. Tuxly warns you when that is the case.
 
 To work on Tuxly itself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
