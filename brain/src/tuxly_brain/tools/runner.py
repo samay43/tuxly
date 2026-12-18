@@ -1,0 +1,80 @@
+"""Runs the fixed, read-only commands that tools are built from.
+
+Callers pass a complete argument list. Nothing goes through a shell, and every failure comes
+back as text so that a missing command never crashes a tool.
+"""
+
+import os
+import subprocess
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+TIMEOUT_SECONDS = 10
+MAX_OUTPUT_CHARS = 8000
+
+# Debian leaves the sbin folders, where rfkill lives, out of a normal user's PATH.
+SEARCH_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+
+@dataclass(frozen=True)
+class CommandResult:
+    """`note` explains a failure, or carries a warning the command printed."""
+
+    stdout: str = ""
+    note: str = ""
+
+
+def run_command(argv: Sequence[str]) -> CommandResult:
+    name = argv[0]
+    try:
+        done = subprocess.run(
+            list(argv),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=TIMEOUT_SECONDS,
+            # A fixed locale keeps the output in English, whatever the desktop language is.
+            env={**os.environ, "PATH": SEARCH_PATH, "LC_ALL": "C.UTF-8"},
+            check=False,
+        )
+    except FileNotFoundError:
+        return CommandResult(note=f"`{name}` is not installed, so this check was skipped.")
+    except PermissionError:
+        return CommandResult(note=f"Not permitted to run `{name}`.")
+    except subprocess.TimeoutExpired:
+        return CommandResult(note=f"`{name}` gave no answer within {TIMEOUT_SECONDS} seconds.")
+    except OSError as error:
+        return CommandResult(note=f"Could not run `{name}`: {error}")
+
+    note = done.stderr.strip()
+    if done.returncode != 0:
+        note = f"`{name}` exited with code {done.returncode}. {note}".strip()
+    return CommandResult(stdout=done.stdout.strip("\n"), note=note)
+
+
+def truncate(text: str, *, keep_end: bool = False) -> str:
+    """Cut long text, keeping the start, or the end when the newest lines come last."""
+    if len(text) <= MAX_OUTPUT_CHARS:
+        return text
+    marker = f"[output cut to {MAX_OUTPUT_CHARS} characters]"
+    if keep_end:
+        return f"{marker}\n{text[-MAX_OUTPUT_CHARS:]}"
+    return f"{text[:MAX_OUTPUT_CHARS]}\n{marker}"
+
+
+def section(title: str, body: str, note: str = "", *, keep_end: bool = False) -> str:
+    """Format one part of a tool's report."""
+    parts = [f"## {title}"]
+    if body:
+        parts.append(truncate(body, keep_end=keep_end))
+    if note:
+        parts.append(f"Note: {truncate(note)}")
+    if not body and not note:
+        parts.append("(no output)")
+    return "\n".join(parts)
+
+
+def command_section(title: str, argv: Sequence[str]) -> str:
+    result = run_command(argv)
+    return section(title, result.stdout, result.note)
