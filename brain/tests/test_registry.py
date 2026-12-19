@@ -1,0 +1,43 @@
+import inspect
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from tuxly_brain.tools import TOOLS, run_tool
+
+
+def test_exactly_these_tools_are_registered():
+    assert set(TOOLS) == {
+        "cleanup_candidates",
+        "disk_usage",
+        "disks_and_partitions",
+        "largest_files",
+        "largest_folders",
+        "network_status",
+        "recent_logs",
+        "services",
+        "system_overview",
+    }
+
+
+@pytest.mark.parametrize("tool", TOOLS.values(), ids=lambda tool: tool.name)
+def test_tool_is_fully_described(tool):
+    assert tool.name and tool.description and tool.progress
+    Draft202012Validator.check_schema(tool.input_schema)
+    assert tool.input_schema["type"] == "object"
+    assert tool.input_schema["additionalProperties"] is False
+    parameters = inspect.signature(tool.func).parameters
+    assert set(tool.input_schema["properties"]) == set(parameters)
+    required = {name for name, p in parameters.items() if p.default is p.empty}
+    assert set(tool.input_schema.get("required", [])) == required
+
+
+def test_unknown_tool_and_arguments_are_errors(commands):
+    assert run_tool("rm", {}).is_error
+    result = run_tool("services", {"command": "reboot"})
+    assert result.is_error
+    assert "command" in result.text
+    result = run_tool("largest_folders", {})
+    assert result.is_error
+    assert "Missing arguments: path" in result.text
+    assert commands.calls == []

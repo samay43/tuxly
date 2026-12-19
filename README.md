@@ -13,7 +13,7 @@
 <!-- demo GIF goes here -->
 
 > [!NOTE]
-> Tuxly is in early development. This repository is a skeleton for now, and everything described below is planned.
+> Tuxly is in early development. So far it can look at your system and answer questions from the terminal, using an online model. Everything marked 🚧 below is planned.
 
 ## Why Tuxly
 
@@ -21,8 +21,10 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 
 ## Features
 
-Nothing here works yet. 🚧 means planned.
+✅ means available, 🚧 means planned.
 
+- ✅ **Check the system** with read-only tools for network status, recent logs, services and a system overview, through `tuxly ask`
+- ✅ **Explain disk space** with read-only tools for disk usage, the largest folders and files, partitions, and what could be cleaned up
 - 🚧 **Diagnose and fix problems** with Wi-Fi, sound, display, Bluetooth, drivers and boot
 - 🚧 **Install and set up software** by asking for it in plain language
 - 🚧 **Maintain the system** with updates, disk cleanup and health checks
@@ -33,6 +35,8 @@ Nothing here works yet. 🚧 means planned.
 - 🚧 **Chat history** saved on your machine
 
 ## How it works
+
+This is the planned design. Today, `tuxly ask` stands in for the window and only the online model is connected.
 
 You will type a request in the desktop window, which passes it to a Python service on your machine, the brain. The brain asks a model what to do, runs tools to inspect the system, and streams the answer back. Tools are defined once, so they behave the same whichever model is in use.
 
@@ -65,18 +69,35 @@ Planned for the first version:
 
 ## Getting started
 
-**Coming soon.** There is nothing to install yet.
+**There is no version for users yet.** A user setup with your own API key and an offline mode are planned.
 
-To work on the brain, you need Python 3.11 or newer:
+### Developer setup
+
+This setup is for working on Tuxly only. It uses the developer's own local Claude login for testing.
+
+You need Fedora, Ubuntu or Debian, Python 3.11 or newer, and an internet connection.
 
 ```bash
 git clone https://github.com/samay43/tuxly.git
 cd tuxly/brain
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
-pytest
+pip install -e .
 ```
+
+Then ask a question:
+
+```bash
+tuxly ask "why is my wifi not working?"
+```
+
+Tuxly checks your system, explains what it found and suggests a fix. It never runs the fix or changes anything itself. Questions about folder sizes can take a minute.
+
+**What leaves your machine:** your question and the results of the checks, which can include log lines, IP addresses, hardware names, and the names of your folders and large files, are sent to Claude to produce the answer.
+
+**API key:** the developer setup doesn't need one. If `ANTHROPIC_API_KEY` is set, it is used instead of the login and the API account is charged. Tuxly warns you when that is the case.
+
+To work on Tuxly itself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Contributing
 

@@ -1,0 +1,74 @@
+import subprocess
+
+import pytest
+
+from tuxly_brain.tools import TOOLS, run_tool
+from tuxly_brain.tools.runner import MAX_OUTPUT_CHARS, run_command, truncate
+
+REQUIRED = {"largest_folders": {"path": "home"}, "largest_files": {"path": "home"}}
+
+
+def test_command_missing(commands):
+    result = run_command(["nmcli"])
+    assert result.stdout == ""
+    assert "`nmcli` is not installed" in result.note
+
+
+def test_timeout(commands):
+    commands.reply("df", error=subprocess.TimeoutExpired("df", 10))
+    assert "no answer within" in run_command(["df"]).note
+
+
+def test_timeout_keeps_what_was_printed(commands):
+    commands.reply("du", error=subprocess.TimeoutExpired("du", 60, output=b"4\t/var\xff"))
+    result = run_command(["du"], timeout=60)
+    assert result.stdout == "4\t/var\ufffd"
+    assert "stopped after 60 seconds, so this is incomplete" in result.note
+    assert commands.calls[0][1]["timeout"] == 60
+
+
+def test_not_permitted(commands):
+    commands.reply("df", error=PermissionError())
+    assert "Not permitted" in run_command(["df"]).note
+
+
+def test_failure_keeps_partial_output(commands):
+    commands.reply("df", stdout="/dev/sda1 50%\n", stderr="df: /mnt: Permission denied\n", code=1)
+    result = run_command(["df"])
+    assert result.stdout == "/dev/sda1 50%"
+    assert "exited with code 1" in result.note
+    assert "/mnt: Permission denied" in result.note
+
+
+def test_truncate_keeps_the_requested_end():
+    text = "START" + "x" * MAX_OUTPUT_CHARS + "END"
+    assert truncate(text).startswith("START") and "END" not in truncate(text)
+    assert truncate(text, keep_end=True).endswith("END")
+    assert "START" not in truncate(text, keep_end=True)
+    assert truncate("short") == "short"
+
+
+@pytest.mark.parametrize("name", TOOLS)
+def test_every_command_is_locked_down(commands, name):
+    run_tool(name, REQUIRED.get(name, {}))
+    assert commands.calls
+    for argv, options in commands.calls:
+        assert isinstance(argv, list)
+        assert not options.get("shell")
+        assert options["timeout"] > 0
+        assert options["stdin"] == subprocess.DEVNULL
+
+
+@pytest.mark.parametrize("name", TOOLS)
+def test_tools_survive_missing_commands(commands, name):
+    result = run_tool(name, REQUIRED.get(name, {}))
+    assert not result.is_error
+    assert "is not installed" in result.text
+
+
+@pytest.mark.parametrize("name", TOOLS)
+def test_tools_survive_timeouts(commands, name):
+    commands.reply(error=subprocess.TimeoutExpired("any", 10))
+    result = run_tool(name, REQUIRED.get(name, {}))
+    assert not result.is_error
+    assert "no answer within" in result.text

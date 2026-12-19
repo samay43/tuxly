@@ -1,6 +1,6 @@
 # Architecture
 
-🚧 This describes the planned design. None of it is built yet.
+🚧 This describes the planned design. So far the tools, the backend interface and the Claude Agent SDK backend exist, used through the `tuxly ask` command. The rest is not built yet.
 
 ```mermaid
 flowchart TD
