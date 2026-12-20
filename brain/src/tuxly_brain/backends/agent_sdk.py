@@ -2,6 +2,7 @@
 
 import asyncio
 import tempfile
+import time
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from typing import Any
@@ -12,15 +13,27 @@ from claude_agent_sdk import (
     ClaudeSDKError,
     ResultMessage,
     SdkMcpTool,
+    StreamEvent,
     SystemMessage,
+    ToolResultBlock,
     ToolUseBlock,
+    UserMessage,
     create_sdk_mcp_server,
     query,
 )
 
 from ..prompts import load_system_prompt
 from ..tools import TOOLS, Tool, run_tool
-from .base import Answer, Backend, BackendError, Event, ToolStarted
+from .base import (
+    Backend,
+    BackendError,
+    Done,
+    Event,
+    TextChunk,
+    ToolEnded,
+    ToolStarted,
+    tool_label,
+)
 
 SERVER_NAME = "tuxly"
 TOOL_PREFIX = f"mcp__{SERVER_NAME}__"
@@ -71,6 +84,7 @@ def build_options(cwd: str) -> ClaudeAgentOptions:
         extra_args={"no-session-persistence": None},
         env={"CLAUDE_CODE_MAX_RETRIES": MAX_RETRIES},
         max_turns=MAX_TURNS,
+        include_partial_messages=True,
         cwd=cwd,
     )
 
@@ -92,9 +106,17 @@ def _failure_text(message: ResultMessage, login_failed: bool) -> str:
     return text
 
 
+def _text_delta(message: StreamEvent) -> str:
+    event = message.event
+    if event.get("type") == "content_block_delta" and event["delta"].get("type") == "text_delta":
+        return event["delta"]["text"]
+    return ""
+
+
 class AgentSdkBackend(Backend):
-    async def ask(self, question: str) -> AsyncGenerator[Event, None]:
+    async def _events(self, question: str) -> AsyncGenerator[Event, None]:
         login_failed = False
+        running: dict[str, tuple[str, float]] = {}
         # An empty working folder means no project files can leak into the conversation.
         with tempfile.TemporaryDirectory(prefix="tuxly-") as cwd:
             try:
@@ -102,14 +124,30 @@ class AgentSdkBackend(Backend):
                     async for message in messages:
                         if isinstance(message, SystemMessage) and message.subtype == "init":
                             _check_tools(message.data["tools"])
+                        elif isinstance(message, StreamEvent):
+                            if text := _text_delta(message):
+                                yield TextChunk(text)
                         elif isinstance(message, AssistantMessage):
                             login_failed = message.error == "authentication_failed"
                             for block in message.content:
                                 if isinstance(block, ToolUseBlock):
-                                    yield ToolStarted(block.name.removeprefix(TOOL_PREFIX))
+                                    name = block.name.removeprefix(TOOL_PREFIX)
+                                    running[block.id] = (name, time.monotonic())
+                                    yield ToolStarted(block.id, name, tool_label(name))
+                        elif isinstance(message, UserMessage):
+                            for block in message.content:
+                                if isinstance(block, ToolResultBlock):
+                                    name, started = running.pop(block.tool_use_id)
+                                    yield ToolEnded(
+                                        block.tool_use_id,
+                                        name,
+                                        tool_label(name),
+                                        duration_ms=round((time.monotonic() - started) * 1000),
+                                        is_error=bool(block.is_error),
+                                    )
                         elif isinstance(message, ResultMessage):
                             if message.is_error:
                                 raise BackendError(_failure_text(message, login_failed))
-                            yield Answer(message.result or "")
+                            yield Done(message.result or "")
             except ClaudeSDKError as error:
                 raise BackendError(str(error)) from error

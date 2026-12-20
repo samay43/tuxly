@@ -1,0 +1,218 @@
+"""The local server that the desktop window talks to."""
+
+import asyncio
+import json
+import logging
+import secrets
+import socket
+from contextlib import aclosing
+from typing import Any
+
+import uvicorn
+from fastapi import FastAPI, WebSocket
+from starlette.datastructures import Headers, QueryParams
+from starlette.middleware.cors import CORSMiddleware
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.websockets import WebSocketDisconnect
+
+from . import __version__
+from .backends import Backend, Done, Event, Failed, event_to_dict
+from .tools import run_tool
+
+HOST = "127.0.0.1"
+# The origin a Tauri window has on Linux.
+ALLOWED_ORIGINS = ("tauri://localhost",)
+MAX_QUESTION_LENGTH = 10_000
+MAX_MESSAGE_BYTES = 64 * 1024
+SYSTEM_TOOLS = ("system_overview", "disk_usage")
+INTERNAL_ERROR = (
+    "Something went wrong inside Tuxly. Try again, or restart Tuxly if it keeps failing."
+)
+
+logger = logging.getLogger(__name__)
+
+
+class LocalOnlyGuard:
+    """Reject every request without the token or from an unknown web page.
+
+    It wraps the whole app, so a new endpoint is protected without doing anything.
+    """
+
+    def __init__(self, app: ASGIApp, token: str) -> None:
+        self.app = app
+        self.token = token.encode()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        problem = self._problem(scope)
+        if problem is None:
+            await self.app(scope, receive, send)
+        elif scope["type"] == "websocket":
+            # Closing before accepting makes the server answer the handshake with a 403.
+            await send({"type": "websocket.close", "code": 1008, "reason": problem[1]})
+        else:
+            status, message = problem
+            await JSONResponse({"error": message}, status_code=status)(scope, receive, send)
+
+    def _problem(self, scope: Scope) -> tuple[int, str] | None:
+        headers = Headers(scope=scope)
+        # Browsers always send an origin with a WebSocket. Programs such as curl send none, and
+        # could fake one anyway, so for them only the token counts.
+        origin = headers.get("origin")
+        if origin is not None and origin not in ALLOWED_ORIGINS:
+            return 403, "origin not allowed"
+        scheme, _, token = headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer":
+            token = ""
+        if not token and scope["type"] == "websocket":
+            # Browser code can't set headers on a WebSocket.
+            token = QueryParams(scope["query_string"]).get("token", "")
+        if not secrets.compare_digest(token.encode(), self.token):
+            return 401, "missing or wrong token"
+        return None
+
+
+def _parse(text: str | None) -> str | None:
+    """Return the question, or None for a stop message. Raises ValueError for anything else."""
+    try:
+        message = json.loads(text or "")
+    except ValueError:
+        raise ValueError("The message is not valid JSON.") from None
+    match message:
+        case {"type": "stop"}:
+            return None
+        case {"type": "ask", "question": str(question)} if question.strip():
+            if len(question) > MAX_QUESTION_LENGTH:
+                raise ValueError(f"The question is longer than {MAX_QUESTION_LENGTH} characters.")
+            return question.strip()
+    raise ValueError('Send {"type": "ask", "question": "..."} or {"type": "stop"}.')
+
+
+class Chat:
+    """One WebSocket connection, which answers one question at a time."""
+
+    def __init__(self, websocket: WebSocket, backend: Backend) -> None:
+        self.websocket = websocket
+        self.backend = backend
+        # The answer being written, or None once its last event is sent or it was stopped.
+        self.current: asyncio.Task[None] | None = None
+        # Also holds answers that are over but still cleaning up, which can take seconds.
+        self.tasks: set[asyncio.Task[None]] = set()
+
+    async def run(self) -> None:
+        await self.websocket.accept()
+        try:
+            while True:
+                message = await self.websocket.receive()
+                if message["type"] == "websocket.disconnect":
+                    return
+                await self._handle(message.get("text"))
+        except WebSocketDisconnect:
+            pass
+        finally:
+            for task in self.tasks:
+                task.cancel()
+
+    async def _handle(self, text: str | None) -> None:
+        try:
+            question = _parse(text)
+        except ValueError as error:
+            await self._reject(str(error))
+            return
+        if question is None:
+            await self._stop()
+        elif self.current is not None:
+            await self._reject("Tuxly is still answering. Wait, or send a stop message first.")
+        else:
+            self.current = asyncio.create_task(self._answer(question))
+            self.tasks.add(self.current)
+            self.current.add_done_callback(self.tasks.discard)
+
+    async def _reject(self, message: str) -> None:
+        await self.websocket.send_json({"type": "rejected", "message": message})
+
+    async def _stop(self) -> None:
+        if self.current is None:
+            return
+        self.current.cancel()
+        self.current = None
+        await self.websocket.send_json({"type": "stopped"})
+
+    async def _answer(self, question: str) -> None:
+        try:
+            async with aclosing(self.backend.ask(question)) as events:
+                async for event in events:
+                    await self._send(event)
+        except WebSocketDisconnect:
+            pass
+        except Exception:
+            logger.exception("The answer failed")
+            await self._send(Failed(INTERNAL_ERROR))
+
+    async def _send(self, event: Event) -> None:
+        """Send an event, unless its answer is already over. So each answer ends exactly once."""
+        if asyncio.current_task() is not self.current:
+            return
+        if isinstance(event, Done | Failed):
+            self.current = None
+        await self.websocket.send_json(event_to_dict(event))
+
+
+def create_app(backend: Backend, token: str) -> FastAPI:
+    # The interactive docs are off because they would need a way around the token.
+    app = FastAPI(title="Tuxly", docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(LocalOnlyGuard, token=token)
+    # Added last, so it runs first: it answers the window's preflight requests, which never
+    # carry a token, and returns no data of its own.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=ALLOWED_ORIGINS,
+        allow_methods=["GET"],
+        allow_headers=["Authorization"],
+    )
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok", "version": __version__}
+
+    # Not async, so FastAPI runs it in a thread while the tools wait on commands.
+    @app.get("/system")
+    def system() -> dict[str, str]:
+        return {name: run_tool(name, {}).text for name in SYSTEM_TOOLS}
+
+    @app.websocket("/chat")
+    async def chat(websocket: WebSocket) -> None:
+        await Chat(websocket, backend).run()
+
+    return app
+
+
+def open_socket(port: int = 0) -> socket.socket:
+    """Listen on this computer only. Port 0 lets the system pick a free one."""
+    return socket.create_server((HOST, port))
+
+
+def ready_line(sock: socket.socket, token: str) -> str:
+    """What the window reads to find the server."""
+    host, port = sock.getsockname()
+    ready: dict[str, Any] = {"event": "ready", "host": host, "port": port, "token": token}
+    return json.dumps(ready)
+
+
+def serve(backend: Backend, port: int = 0) -> None:
+    token = secrets.token_urlsafe(32)
+    config = uvicorn.Config(
+        create_app(backend, token),
+        # Request logs would contain the token from the WebSocket address.
+        access_log=False,
+        log_level="warning",
+        ws_max_size=MAX_MESSAGE_BYTES,
+        timeout_graceful_shutdown=3,
+    )
+    with open_socket(port) as sock:
+        # The socket already accepts connections, so a client that connects now just waits.
+        print(ready_line(sock, token), flush=True)
+        uvicorn.Server(config).run(sockets=[sock])

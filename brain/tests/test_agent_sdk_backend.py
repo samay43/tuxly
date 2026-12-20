@@ -1,17 +1,20 @@
 import asyncio
+from types import SimpleNamespace
 
-import pytest
 from claude_agent_sdk import (
     AssistantMessage,
     CLINotFoundError,
     ResultMessage,
+    StreamEvent,
     SystemMessage,
     TextBlock,
+    ToolResultBlock,
     ToolUseBlock,
+    UserMessage,
     query,
 )
 
-from tuxly_brain.backends import Answer, BackendError, ToolStarted, agent_sdk
+from tuxly_brain.backends import Done, Failed, TextChunk, ToolEnded, ToolStarted, agent_sdk
 from tuxly_brain.backends.agent_sdk import AgentSdkBackend, build_options
 from tuxly_brain.tools import TOOLS
 
@@ -103,42 +106,68 @@ def ask(monkeypatch, *messages):
     return asyncio.run(collect())
 
 
-def test_ask_yields_progress_then_the_answer(monkeypatch):
+def stream(text):
+    delta = {"type": "text_delta", "text": text}
+    event = {"type": "content_block_delta", "index": 0, "delta": delta}
+    return StreamEvent(uuid="u", session_id="s", event=event)
+
+
+def failure_message(monkeypatch, *messages):
+    [event] = ask(monkeypatch, *messages)
+    assert isinstance(event, Failed)
+    return event.message
+
+
+def test_ask_streams_text_and_tools_then_the_answer(monkeypatch):
     use = ToolUseBlock(id="1", name="mcp__tuxly__services", input={})
+    clock = iter([10.0, 10.25])
+    monkeypatch.setattr(agent_sdk, "time", SimpleNamespace(monotonic=lambda: next(clock)))
     events = ask(
         monkeypatch,
         init(sorted(EXPECTED_TOOLS)),
+        StreamEvent(uuid="u", session_id="s", event={"type": "message_start"}),
+        stream("Let me "),
+        stream("look."),
         AssistantMessage(content=[TextBlock(text="Let me look."), use], model="m"),
+        UserMessage(content=[ToolResultBlock(tool_use_id="1", content="ok")]),
+        stream("All fine."),
+        AssistantMessage(content=[TextBlock(text="All fine.")], model="m"),
         result(result="All fine."),
     )
-    assert events == [ToolStarted("services"), Answer("All fine.")]
+    label = TOOLS["services"].progress
+    assert events == [
+        TextChunk("Let me "),
+        TextChunk("look."),
+        ToolStarted("1", "services", label),
+        ToolEnded("1", "services", label, duration_ms=250, is_error=False),
+        TextChunk("All fine."),
+        Done("All fine."),
+    ]
 
 
 def test_ask_stops_if_an_unexpected_tool_appears(monkeypatch):
-    with pytest.raises(BackendError, match="Bash"):
-        ask(monkeypatch, init([*EXPECTED_TOOLS, "Bash"]), result(result="never shown"))
+    message = failure_message(
+        monkeypatch, init([*EXPECTED_TOOLS, "Bash"]), result(result="never shown")
+    )
+    assert "Bash" in message
 
 
 def test_not_logged_in_explains_what_to_do(monkeypatch):
     failed = AssistantMessage(content=[], model="m", error="authentication_failed")
-    with pytest.raises(BackendError, match="Not logged in(.|\n)*/login"):
-        ask(monkeypatch, failed, result(is_error=True, result="Not logged in"))
+    message = failure_message(monkeypatch, failed, result(is_error=True, result="Not logged in"))
+    assert "Not logged in" in message
+    assert "/login" in message
 
 
 def test_offline_is_explained(monkeypatch):
     failure = {"is_error": True, "result": "API Error", "terminal_reason": "api_error"}
-    with pytest.raises(BackendError, match="needs an internet connection"):
-        ask(monkeypatch, result(**failure))
-    with pytest.raises(BackendError) as error:
-        ask(monkeypatch, result(**failure, api_error_status=529))
-    assert "internet" not in str(error.value)
+    assert "needs an internet connection" in failure_message(monkeypatch, result(**failure))
+    overloaded = failure_message(monkeypatch, result(**failure, api_error_status=529))
+    assert "internet" not in overloaded
 
 
-def test_sdk_errors_become_backend_errors(monkeypatch):
-    with pytest.raises(BackendError, match="Too many turns"):
-        ask(
-            monkeypatch,
-            result(is_error=True, subtype="error_max_turns", errors=["Too many turns"]),
-        )
-    with pytest.raises(BackendError, match="not found"):
-        ask(monkeypatch, CLINotFoundError("Claude Code not found"))
+def test_sdk_errors_become_error_events(monkeypatch):
+    too_many = result(is_error=True, subtype="error_max_turns", errors=["Too many turns"])
+    assert "Too many turns" in failure_message(monkeypatch, too_many)
+    missing = CLINotFoundError("Claude Code not found")
+    assert "not found" in failure_message(monkeypatch, missing)
