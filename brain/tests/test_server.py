@@ -215,7 +215,15 @@ def test_websocket_without_the_right_token_is_rejected(client, path):
 
 
 @pytest.mark.parametrize(
-    "origin", ["https://example.com", "http://localhost", "http://127.0.0.1:8000", "null", ""]
+    "origin",
+    [
+        "https://example.com",
+        "http://localhost",
+        "http://localhost:5173",
+        "http://127.0.0.1:1420",
+        "null",
+        "",
+    ],
 )
 def test_other_origins_are_rejected_even_with_the_token(client, origin):
     headers = {"Origin": origin}
@@ -224,13 +232,14 @@ def test_other_origins_are_rejected_even_with_the_token(client, origin):
     assert client.get("/health", headers={**AUTH, **headers}).status_code == 403
 
 
-def test_the_window_can_connect(client):
-    origin = {"Origin": "tauri://localhost"}
+@pytest.mark.parametrize("window", ["tauri://localhost", "http://localhost:1420"])
+def test_the_window_can_connect(client, window):
+    origin = {"Origin": window}
     with client.websocket_connect(CHAT, headers=origin) as websocket:
         ask(websocket, "hi")
         assert receive_until_end(websocket)[-1]["type"] == "done"
     response = client.get("/health", headers={**AUTH, **origin})
-    assert response.headers["access-control-allow-origin"] == "tauri://localhost"
+    assert response.headers["access-control-allow-origin"] == window
     preflight = {"Access-Control-Request-Method": "GET"}
     preflight["Access-Control-Request-Headers"] = "authorization"
     assert client.options("/system", headers={**origin, **preflight}).status_code == 200
