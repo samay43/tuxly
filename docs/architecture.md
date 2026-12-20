@@ -18,6 +18,7 @@ flowchart TD
     sdk["Claude Agent SDK<br/>online, development"]
     api["Claude API<br/>online, user's own key"]
     system["Linux system"]
+    helper["Root helper<br/>started by pkexec"]
 
     window <-->|"WebSocket: chat events<br/>REST: system info"| guard
     guard <--> server
@@ -28,6 +29,8 @@ flowchart TD
     interface -->|"tool requests"| tools
     tools --> system
     tools <--> memory
+    tools -->|"approved changes only"| helper
+    helper --> system
     interface <--> ollama
     interface <--> sdk
     interface <--> api
@@ -134,12 +137,31 @@ A full exchange, where `→` is sent by the window and `←` by the brain:
 
 Other programs running as the same user are not kept out, because they could read the token from the process that started the server.
 
+## Making a change
+
+1. The model asks for a change with a tool such as `change_service`. It can only ask.
+2. The tool checks the request and describes the change: the exact command, what it does and its risk. Tuxly writes this, not the model. Only the reason comes from the model, and it is labelled.
+3. Tuxly asks the user. Only a clear yes counts. No, no answer, a closed program, or nobody to ask all mean that nothing happens. The server has no way to ask yet, so through it nothing can be changed.
+4. If the change needs root, Tuxly starts a small helper with `pkexec`. The system asks for the password in its own prompt.
+5. The helper checks the request again, makes the change and reports back.
+
+The helper is the only part that runs as root. It doesn't trust Tuxly, because any program of the same user could start it. It accepts a few structured actions and never a command:
+
+| Action | Limits |
+|---|---|
+| Install or remove packages | Exact names from the configured repositories. No files, web addresses, groups or patterns. |
+| Start, stop, restart, enable or disable a service | Services, sockets and timers only. Not the ones that open a root shell or turn the computer off. |
+| Write a file | `/etc/hosts`, `/etc/default/grub`, and files in `NetworkManager/conf.d` and `systemd/logind.conf.d`. The content is checked, the old version is backed up, and nothing is written if the file changed since it was shown. |
+| Rebuild the boot menu, reload systemd | No options |
+
+Files that could start programs as root, such as systemd units, udev rules or `sudoers`, can't be written. So far only the service action has a tool that uses it.
+
 ## Design rules
 
 **One brain, many backends.** Tools are defined once, and every backend uses the same ones. A backend only translates between the brain and a model, so it must not contain tool logic. This keeps behaviour the same online and offline.
 
-**Read-only first.** Apart from Tuxly's own memory, tools can only read the system until the Approve / Deny card exists in milestone 4. After that, the default is to ask before every change.
+**Ask before every change.** Tools only read the system, apart from Tuxly's own memory. The few that change something can't run without the user's approval.
 
 **Allowed, not filtered.** A command runs only if the list accounts for every one of its arguments. Nothing goes through a shell, and nothing on the list runs as root. Output is limited in time and length, and text that looks like a secret is hidden before a model sees it.
 
-**No password handling.** Root commands will go through the system's own password prompt (polkit / `pkexec`). Tuxly will never see or store the password.
+**No password handling.** Root changes go through the system's own password prompt (polkit / `pkexec`). Tuxly never sees or stores the password.
