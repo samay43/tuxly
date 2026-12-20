@@ -6,6 +6,10 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Added
 
+- Install and remove software, each time after approval: system packages with dnf or apt, Flathub apps, and pip, npm and cargo packages for your user. VS Code and Chrome can be installed from their vendors' own repositories.
+- Edit config files: Tuxly shows the lines that change, makes a backup first, and remembers where it is.
+- Clone git repositories from GitHub, GitLab and Codeberg, create folders, and download files from them. Downloads are never opened or run.
+- Follow-up questions: Tuxly remembers the conversation within one chat, in the window and with the new `tuxly chat` command.
 - Changes with approval: Tuxly can start, stop, restart, enable or disable a system service. It shows the exact command, what it does and the risk, and does nothing without a `y`.
 - A small helper for changes that need root, started through polkit, so the system asks for the password and Tuxly never sees it. It has to be installed separately.
 - Local memory: Tuxly remembers what computer it runs on, short notes about past problems, and your preferences. `tuxly memory show` lists everything, and `tuxly memory clear` deletes it.

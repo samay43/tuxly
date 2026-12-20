@@ -1,6 +1,6 @@
 # Tuxly brain
 
-The Python side of Tuxly. It holds the tools and the model backends, and provides the `tuxly ask`, `tuxly serve` and `tuxly memory` commands.
+The Python side of Tuxly. It holds the tools and the model backends, and provides the `tuxly ask`, `tuxly chat`, `tuxly serve` and `tuxly memory` commands.
 
 ## Development setup
 
@@ -24,10 +24,10 @@ pytest
 - `src/tuxly_brain/cli.py`: the `tuxly` command
 - `src/tuxly_brain/server.py`: the local server for the desktop window
 - `src/tuxly_brain/tools/`: the tools, the registry that lists them, and Tuxly's memory
-- `src/tuxly_brain/backends/`: the backend interface, and the one backend that exists so far
+- `src/tuxly_brain/backends/`: the backend interface, the conversation of a chat, and the one backend that exists so far
 - `src/tuxly_brain/terminal.py`: asks for approval in the terminal
 - `helper/`: the program that makes changes as root, and its polkit policy
-- `src/tuxly_brain/prompts/`: the system prompt
+- `src/tuxly_brain/prompts/`: the system prompt, with one part for single questions and one for chats
 - `tests/`: the tests, which run no system commands and call no model
 
 ## Trying the server
@@ -53,7 +53,7 @@ The last command opens a chat. Type a message and press Enter:
 {"type": "ask", "question": "how full are my disks?"}
 ```
 
-Send `{"type": "stop"}` to cancel an answer, and press Ctrl+D to leave. The [message format](../docs/architecture.md#talking-to-the-brain) lists every message.
+Follow-up questions on the same connection see the earlier ones. Send `{"type": "stop"}` to cancel an answer, and press Ctrl+D to leave. The [message format](../docs/architecture.md#talking-to-the-brain) lists every message.
 
 ## Testing with a separate memory
 
@@ -74,7 +74,7 @@ sudo install -D -o root -g root -m 755 helper/tuxly_helper.py /usr/local/libexec
 sudo install -o root -g root -m 644 helper/io.github.samay43.tuxly.policy /usr/share/polkit-1/actions/
 ```
 
-Run them again whenever the files in `helper/` change. To try it:
+Run them again whenever the files in `helper/` change. Tuxly says so when the helper is too old. To try it:
 
 ```bash
 tuxly ask "restart the Bluetooth service"
@@ -98,6 +98,6 @@ sudo rm /usr/local/libexec/tuxly-helper /usr/share/polkit-1/actions/io.github.sa
 
 Often no new tool is needed. The `run_readonly` tool runs any command listed in `tools/allowlist.yaml`, and the notes at the top of that file explain the format. Only add forms that can't change the system, and add the dangerous forms of the same command to the refused ones in `tests/test_run_readonly.py`.
 
-A tool that changes something is a `ChangeTool`. Its `plan` function checks the arguments and returns a `Change` with the exact command, an explanation and a risk, without doing anything. Tuxly writes these texts itself, so the model can't describe a change as something else. `use_tool` asks the user and then makes the change. If it needs root, add an action to the helper too, and check everything there again.
+A tool that changes something is a `ChangeTool`. Its `plan` function checks the arguments and returns a `Change` with the exact command, an explanation and a risk, without doing anything. Tuxly writes these texts itself, so the model can't describe a change as something else. `use_tool` asks the user and then makes the change. For commands that run as the user, `commands_change` in `tools/changing.py` makes sure that what is shown is what runs. If it needs root, add an action to the helper too, and check everything there again.
 
 See [the architecture overview](../docs/architecture.md) for how the brain fits into the rest of Tuxly.

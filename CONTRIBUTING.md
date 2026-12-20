@@ -53,6 +53,6 @@ docs: explain backend interface
 
 ## Ground rules for code
 
-- **Tools are read-only for now.** Nothing may change the user's system until the Approve / Deny step exists.
+- **Nothing changes without approval.** A tool that changes something must be a `ChangeTool`, so that the user sees the exact change and says yes first.
 - **Tools are defined once.** Model backends must not contain tool logic. See [the architecture overview](docs/architecture.md).
 - **No secrets in the repository.** Read keys from environment variables or settings, and never commit `.env`.

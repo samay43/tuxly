@@ -45,11 +45,13 @@ flowchart TD
 
 **Brain (`brain/`).** Runs the agent. It receives messages from the window, asks a model what to do, runs tools and streams the answer back. The connection stays on `localhost` and also carries approval requests and answers.
 
-**Tools.** Functions that inspect the system and, later, change it. Most do one job. `run_readonly` runs any command from `allowlist.yaml`, a reviewed list that says exactly which arguments each command may have.
+**Tools.** Functions that inspect the system, and some that change it after approval. Most do one job. `run_readonly` runs any command from `allowlist.yaml`, a reviewed list that says exactly which arguments each command may have.
 
 **Model backends.** Ollama runs a local model with no internet. The Claude backends provide a stronger model when the machine is online.
 
 **Memory.** Tuxly's own SQLite file, `~/.local/share/tuxly/memory.db`, readable only by the user. It holds a profile of the computer, notes about past problems, and preferences. The model reads and adds to it through tools, but can't delete anything. The profile only has facts that rarely change, and is checked again after a distribution upgrade or 30 days. Current state is never remembered.
+
+**Conversation.** What was said and checked in one chat, so that follow-ups such as "install it" work. Tuxly keeps it itself, in memory only, so it works the same with every backend. Each question is sent with the earlier messages, answers and tool results, up to about 80,000 characters. When a chat gets longer, the tool results of older messages are shortened first, then the oldest messages are left out. The newest ones always stay. Secrets are hidden as in any tool result, and earlier results are marked as data, not as instructions.
 
 **Storage.** Chat history and activity will be kept in a local SQLite database too.
 
@@ -99,7 +101,7 @@ Every message is a JSON object with a `type`. The window sends two kinds:
 
 | Type | Fields | Meaning |
 |---|---|---|
-| `ask` | `question` | Ask a question |
+| `ask` | `question`, `chat` (optional) | Ask a question. Questions with the same `chat` belong to one conversation. |
 | `stop` | | Cancel the current answer. Ignored if there is none. |
 
 The brain sends:
@@ -114,7 +116,9 @@ The brain sends:
 | `stopped` | | The answer was cancelled |
 | `rejected` | `message` | The last message was not accepted. A running answer continues. |
 
-Each accepted question ends with exactly one `done`, `error` or `stopped`. A connection answers one question at a time, and each question is answered on its own, without the earlier ones.
+Each accepted question ends with exactly one `done`, `error` or `stopped`. A connection answers one question at a time.
+
+`chat` is an ID that the window makes up, with up to 64 letters, digits and dashes. The window opens a new connection for each question, so the ID is what connects them. **New Chat** simply uses a new ID. The brain keeps the last 20 chats, and forgets them when it stops. Without `chat`, the questions on one connection form a conversation.
 
 The model sometimes says something before it uses a tool, such as "Let me check". That arrives as `text` too. `answer` in `done` leaves it out, so use that as the final version.
 
@@ -150,11 +154,25 @@ The helper is the only part that runs as root. It doesn't trust Tuxly, because a
 | Action | Limits |
 |---|---|
 | Install or remove packages | Exact names from the configured repositories. No files, web addresses, groups or patterns. |
+| Add a vendor's repository | Only VS Code and Chrome, from a list inside the helper. The signing key is downloaded from the vendor and must have the fingerprint on the list. |
 | Start, stop, restart, enable or disable a service | Services, sockets and timers only. Not the ones that open a root shell or turn the computer off. |
 | Write a file | `/etc/hosts`, `/etc/default/grub`, and files in `NetworkManager/conf.d` and `systemd/logind.conf.d`. The content is checked, the old version is backed up, and nothing is written if the file changed since it was shown. |
 | Rebuild the boot menu, reload systemd | No options |
 
-Files that could start programs as root, such as systemd units, udev rules or `sudoers`, can't be written. So far only the service action has a tool that uses it.
+Files that could start programs as root, such as systemd units, udev rules or `sudoers`, can't be written. Reloading systemd has no tool yet.
+
+Everything else runs as the user, without the helper:
+
+| Action | Limits |
+|---|---|
+| Flathub apps | For this user only. Shows whether Flathub has verified the app. |
+| pip, npm and cargo packages | Names from the public registries only, installed in the home folder. Warns that they can run their own code. |
+| Edit the user's config files | Text files in `~/.config` and a few such as `~/.bashrc`. Files that could hold logins are refused. A backup goes to `~/.local/share/tuxly/backups`. |
+| Clone a repository | `https://` on github.com, gitlab.com and codeberg.org, into a new folder in the home folder |
+| Create a folder | In the home folder |
+| Download a file | `https://` from the same websites, into `~/Downloads`. Never overwrites, opens or runs anything. |
+
+For system packages, the user also sees what else would be installed or removed, as worked out by dnf or apt. The path of each config file backup is saved as a note in Tuxly's memory.
 
 ## Design rules
 
