@@ -11,6 +11,7 @@ flowchart TD
         guard["Token and origin check"]
         tools["Tools<br/>defined once"]
         interface["Backend interface"]
+        memory[("Memory (SQLite)<br/>profile, notes, preferences")]
         db[("SQLite<br/>chat history, activity")]
     end
     ollama["Ollama<br/>offline"]
@@ -26,6 +27,7 @@ flowchart TD
     server -->|"system info, no model"| tools
     interface -->|"tool requests"| tools
     tools --> system
+    tools <--> memory
     interface <--> ollama
     interface <--> sdk
     interface <--> api
@@ -44,7 +46,9 @@ flowchart TD
 
 **Model backends.** Ollama runs a local model with no internet. The Claude backends provide a stronger model when the machine is online.
 
-**Storage.** Chat history and activity will be kept in a local SQLite database.
+**Memory.** Tuxly's own SQLite file, `~/.local/share/tuxly/memory.db`, readable only by the user. It holds a profile of the computer, notes about past problems, and preferences. The model reads and adds to it through tools, but can't delete anything. The profile only has facts that rarely change, and is checked again after a distribution upgrade or 30 days. Current state is never remembered.
+
+**Storage.** Chat history and activity will be kept in a local SQLite database too.
 
 ## Talking to the brain
 
@@ -134,7 +138,7 @@ Other programs running as the same user are not kept out, because they could rea
 
 **One brain, many backends.** Tools are defined once, and every backend uses the same ones. A backend only translates between the brain and a model, so it must not contain tool logic. This keeps behaviour the same online and offline.
 
-**Read-only first.** Tools can only read the system until the Approve / Deny card exists in milestone 4. After that, the default is to ask before every change.
+**Read-only first.** Apart from Tuxly's own memory, tools can only read the system until the Approve / Deny card exists in milestone 4. After that, the default is to ask before every change.
 
 **Allowed, not filtered.** A command runs only if the list accounts for every one of its arguments. Nothing goes through a shell, and nothing on the list runs as root. Output is limited in time and length, and text that looks like a secret is hidden before a model sees it.
 
