@@ -36,3 +36,28 @@ jobs:
         run: ruff check .
       - name: Test
         run: pytest
+
+  app:
+    name: App (frontend)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      # Only the web part. Building the whole window needs Rust and system libraries.
+      - name: Build
+        run: npm run build

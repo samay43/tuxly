@@ -16,6 +16,8 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
+To work on the desktop window as well, follow [the app's README](app/README.md).
+
 Optionally, install the pre-commit hooks, which lint and format your changes on each commit:
 
 ```bash
@@ -44,7 +46,7 @@ docs: explain backend interface
 
 ## Pull requests
 
-1. Run `ruff check .` and `pytest` in `brain/`. Both must pass.
+1. Run `ruff check .` and `pytest` in `brain/`, and `npm run lint`, `npm test` and `npm run build` in `app/`. All must pass.
 2. Open a pull request against `main` and fill in the template.
 3. Keep it to one change. Smaller pull requests are easier to review.
 4. CI must be green before merging.

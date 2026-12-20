@@ -1,0 +1,17 @@
+[package]
+name = "tuxly"
+version = "0.0.1"
+description = "The desktop window for Tuxly"
+edition = "2024"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+
+[profile.dev]
+# Full debug information for all of Tauri takes gigabytes.
+debug = "line-tables-only"

@@ -21,8 +21,9 @@ from .backends import Backend, Done, Event, Failed, event_to_dict
 from .system_info import system_info
 
 HOST = "127.0.0.1"
-# The origin a Tauri window has on Linux.
-ALLOWED_ORIGINS = ("tauri://localhost",)
+# The origins a Tauri window has on Linux: in a build, and in development, where the page comes
+# from Vite. The port is set in app/vite.config.ts.
+ALLOWED_ORIGINS = ("tauri://localhost", "http://localhost:1420")
 MAX_QUESTION_LENGTH = 10_000
 MAX_MESSAGE_BYTES = 64 * 1024
 INTERNAL_ERROR = (
