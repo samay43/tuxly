@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The window may only use Tauri's core features and the commands in main.rs",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
