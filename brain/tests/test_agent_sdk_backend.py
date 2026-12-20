@@ -25,15 +25,19 @@ from tuxly_brain.prompts import load_system_prompt
 from tuxly_brain.tools import TOOLS
 
 EXPECTED_TOOLS = {
+    "mcp__tuxly__add_note",
     "mcp__tuxly__cleanup_candidates",
     "mcp__tuxly__disk_usage",
     "mcp__tuxly__disks_and_partitions",
     "mcp__tuxly__largest_files",
     "mcp__tuxly__largest_folders",
+    "mcp__tuxly__machine_profile",
     "mcp__tuxly__network_status",
+    "mcp__tuxly__recall_memory",
     "mcp__tuxly__recent_logs",
     "mcp__tuxly__run_readonly",
     "mcp__tuxly__services",
+    "mcp__tuxly__set_preference",
     "mcp__tuxly__system_overview",
 }
 

@@ -24,6 +24,13 @@ class FakeCommands:
         raise FileNotFoundError(argv[0])
 
 
+@pytest.fixture(autouse=True)
+def memory_folder(tmp_path, monkeypatch):
+    """Keep every test away from the real memory."""
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    return tmp_path / "data" / "tuxly"
+
+
 @pytest.fixture
 def commands(monkeypatch):
     fake = FakeCommands()

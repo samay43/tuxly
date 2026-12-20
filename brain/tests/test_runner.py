@@ -11,6 +11,9 @@ REQUIRED = {
     "run_readonly": {"command": "uptime"},
 }
 
+# These only use Tuxly's own memory.
+COMMAND_TOOLS = sorted(set(TOOLS) - {"recall_memory", "add_note", "set_preference"})
+
 
 def test_command_missing(commands):
     result = run_command(["nmcli"])
@@ -52,7 +55,7 @@ def test_truncate_keeps_the_requested_end():
     assert truncate("short") == "short"
 
 
-@pytest.mark.parametrize("name", TOOLS)
+@pytest.mark.parametrize("name", COMMAND_TOOLS)
 def test_every_command_is_locked_down(commands, name):
     run_tool(name, REQUIRED.get(name, {}))
     assert commands.calls
@@ -63,14 +66,14 @@ def test_every_command_is_locked_down(commands, name):
         assert options["stdin"] == subprocess.DEVNULL
 
 
-@pytest.mark.parametrize("name", TOOLS)
+@pytest.mark.parametrize("name", COMMAND_TOOLS)
 def test_tools_survive_missing_commands(commands, name):
     result = run_tool(name, REQUIRED.get(name, {}))
     assert not result.is_error
     assert "is not installed" in result.text
 
 
-@pytest.mark.parametrize("name", TOOLS)
+@pytest.mark.parametrize("name", COMMAND_TOOLS)
 def test_tools_survive_timeouts(commands, name):
     commands.reply(error=subprocess.TimeoutExpired("any", 10))
     result = run_tool(name, REQUIRED.get(name, {}))

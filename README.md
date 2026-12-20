@@ -26,6 +26,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - ✅ **Check the system** with read-only tools for network status, recent logs, services and a system overview, through `tuxly ask`
 - ✅ **Explain disk space** with read-only tools for disk usage, the largest folders and files, partitions, and what could be cleaned up
 - ✅ **Look into sound, Bluetooth, hardware and packages** with a [reviewed list](brain/src/tuxly_brain/tools/allowlist.yaml) of read-only commands
+- ✅ **Remember this computer** and past problems, in a file that stays on your machine
 - 🚧 **Diagnose and fix problems** with Wi-Fi, sound, display, Bluetooth, drivers and boot
 - 🚧 **Install and set up software** by asking for it in plain language
 - 🚧 **Maintain the system** with updates, disk cleanup and health checks
@@ -92,9 +93,17 @@ Then ask a question:
 tuxly ask "why is my wifi not working?"
 ```
 
-Tuxly checks your system, explains what it found and suggests a fix. It never runs the fix or changes anything itself. Questions about folder sizes can take a minute.
+Tuxly checks your system, explains what it found and suggests a fix. It never runs the fix or changes anything on your system itself. Questions about folder sizes can take a minute.
 
 **What leaves your machine:** your question and the results of the checks, which can include log lines, IP addresses, hardware names, installed packages, Bluetooth devices, network connection names, and the names of your folders and large files, are sent to Claude to produce the answer. Tuxly hides text that looks like a password, token or key first, but it can't recognise every secret.
+
+**What Tuxly remembers:** one file, `~/.local/share/tuxly/memory.db`, that only your user account can read. It holds:
+
+- a profile of the computer: distribution, model, processor, memory, graphics, network chips and drive layout
+- short notes about problems it looked into, and where a backup is if one was made
+- preferences you state in a question, such as beginner or expert mode
+
+Passwords, keys and the contents of files are not meant to be stored. Notes are limited to one short line, and text that looks like a secret is hidden first. The file stays on your computer, but when Tuxly uses its memory to answer a question, those parts are sent to the online model like any other result. See everything with `tuxly memory show`, and delete it with `tuxly memory clear`.
 
 **API key:** the developer setup doesn't need one. If `ANTHROPIC_API_KEY` is set, it is used instead of the login and the API account is charged. Tuxly warns you when that is the case.
 
