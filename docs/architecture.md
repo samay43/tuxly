@@ -1,6 +1,6 @@
 # Architecture
 
-🚧 This describes the planned design. So far the tools, the backend interface, the Claude Agent SDK backend and the local server exist. They are used through the `tuxly ask` and `tuxly serve` commands. In the diagram, dashed boxes are not built yet.
+🚧 This describes the planned design. So far the desktop window, the local server, the tools, the backend interface and the Claude Agent SDK backend exist. In the diagram, dashed boxes are not built yet.
 
 ```mermaid
 flowchart TD
@@ -36,12 +36,12 @@ flowchart TD
     interface <--> api
 
     classDef planned stroke-dasharray: 5 5
-    class window,db,ollama,api planned
+    class db,ollama,api planned
 ```
 
 ## The parts
 
-**Desktop window (`app/`).** Shows the chat, the history and a system overview. Tauri will start the brain in the background as a sidecar process.
+**Desktop window (`app/`).** Shows the chat, a system overview and the checks that ran. It starts `tuxly serve` when it opens, reads the address and token from its first line, and asks `/health` every few seconds whether it is still running. The kernel stops the brain when the window goes away. For now the brain runs from its virtual environment in this repository; bundling it as a Tauri sidecar comes later. Chat history will be shown once it is stored.
 
 **Brain (`brain/`).** Runs the agent. It receives messages from the window, asks a model what to do, runs tools and streams the answer back. The connection stays on `localhost` and also carries approval requests and answers.
 
@@ -133,7 +133,7 @@ A full exchange, where `→` is sent by the window and `←` by the brain:
 
 - **This computer only.** The server listens on `127.0.0.1`, so other devices can't reach it.
 - **Token.** Each start creates a new random token, and every request needs it. REST requests send it as `Authorization: Bearer <token>`. The WebSocket also accepts `?token=<token>`, because browser code can't set headers there. Requests are not logged, so the token doesn't end up in a log.
-- **Origin.** Browsers say which page a request comes from. Only the Tauri window's origin, `tauri://localhost`, is accepted. Programs that send no origin only need the token.
+- **Origin.** Browsers say which page a request comes from. Only the Tauri window's origins are accepted: `tauri://localhost`, and `http://localhost:1420` in development. Programs that send no origin only need the token.
 
 Other programs running as the same user are not kept out, because they could read the token from the process that started the server.
 

@@ -13,7 +13,7 @@
 <!-- demo GIF goes here -->
 
 > [!NOTE]
-> Tuxly is in early development. So far it can look at your system and answer questions from the terminal, using an online model. Everything marked 🚧 below is planned.
+> Tuxly is in early development. So far it can look at your system and answer questions, in a window or from the terminal, using an online model. Everything marked 🚧 below is planned.
 
 ## Why Tuxly
 
@@ -23,7 +23,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 
 ✅ means available, 🚧 means planned.
 
-- ✅ **Check the system** with read-only tools for network status, recent logs, services and a system overview, through `tuxly ask`
+- ✅ **Check the system** with read-only tools for network status, recent logs, services and a system overview, in the window or through `tuxly ask`
 - ✅ **Explain disk space** with read-only tools for disk usage, the largest folders and files, partitions, and what could be cleaned up
 - ✅ **Look into sound, Bluetooth, hardware and packages** with a [reviewed list](brain/src/tuxly_brain/tools/allowlist.yaml) of read-only commands
 - ✅ **Remember this computer** and past problems, in a file that stays on your machine
@@ -34,14 +34,14 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - 🚧 **Work offline** with a local model, and switch to an online one when available
 - 🚧 **Approve changes in the window** with an Approve / Deny card showing the command and its risk
 - 🚧 **Beginner and expert modes** for plain explanations or exact commands
-- 🚧 **System overview** of your distribution, hardware, disk and network
+- ✅ **System overview** of your distribution, hardware and disks, next to the chat
 - 🚧 **Chat history** saved on your machine
 
 ## How it works
 
-This is the planned design. Today, `tuxly ask` stands in for the window and only the online model is connected. The brain's local server exists, but there is no window to use it yet.
+This is the planned design. Today, only the online model is connected.
 
-You will type a request in the desktop window, which passes it to a Python service on your machine, the brain. The brain asks a model what to do, runs tools to inspect the system, and streams the answer back. Tools are defined once, so they behave the same whichever model is in use.
+You type a request in the desktop window, which passes it to a Python service on your machine, the brain. The brain asks a model what to do, runs tools to inspect the system, and streams the answer back. Tools are defined once, so they behave the same whichever model is in use.
 
 ```mermaid
 flowchart LR
@@ -108,7 +108,9 @@ Passwords, keys and the contents of files are not meant to be stored. Notes are 
 
 **API key:** the developer setup doesn't need one. If `ANTHROPIC_API_KEY` is set, it is used instead of the login and the API account is charged. Tuxly warns you when that is the case.
 
-**Local server:** `tuxly serve` starts the server that the desktop window will use. It listens on your machine only and prints its port and a one-time token. [The brain's README](brain/README.md#trying-the-server) shows how to try it by hand.
+**Desktop window:** [the app's README](app/README.md) explains how to set it up and start it.
+
+**Local server:** `tuxly serve` starts the server that the desktop window uses. It listens on your machine only and prints its port and a one-time token. [The brain's README](brain/README.md#trying-the-server) shows how to try it by hand.
 
 To work on Tuxly itself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
