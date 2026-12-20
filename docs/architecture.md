@@ -57,8 +57,34 @@ flowchart TD
 | Address | What it does |
 |---|---|
 | `GET /health` | Says that the server is up, with its version |
-| `GET /system` | Runs the `system_overview` and `disk_usage` tools directly, without a model, and returns their text |
+| `GET /system` | Reads system details directly, without a model, and returns them as data |
 | `WebSocket /chat` | Answers questions, with events as they happen |
+
+### System details
+
+`GET /system` returns:
+
+```json
+{
+  "distribution": {"name": "Fedora Linux", "version": "45"},
+  "kernel": "7.3.8-300.fc45.x86_64",
+  "cpu": {"model": "AMD Ryzen 7 7840HS", "threads": 16},
+  "memory": {"total_bytes": 15992430592, "used_bytes": 4499136512},
+  "filesystems": [
+    {
+      "mount_point": "/",
+      "device": "/dev/nvme0n1p6",
+      "type": "ext4",
+      "total_bytes": 76818534400,
+      "used_bytes": 54042734592,
+      "available_bytes": 18826813440,
+      "used_percent": 75
+    }
+  ]
+}
+```
+
+A detail that can't be read is `null`. `used_percent` is the number `df` shows. It leaves out the space reserved for root, so it can be higher than used divided by total. On Btrfs, `/` and `/home` often share one `device` and show the same numbers, so don't add them together.
 
 ### Chat messages
 

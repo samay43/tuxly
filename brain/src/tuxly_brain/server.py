@@ -18,14 +18,13 @@ from starlette.websockets import WebSocketDisconnect
 
 from . import __version__
 from .backends import Backend, Done, Event, Failed, event_to_dict
-from .tools import run_tool
+from .system_info import system_info
 
 HOST = "127.0.0.1"
 # The origin a Tauri window has on Linux.
 ALLOWED_ORIGINS = ("tauri://localhost",)
 MAX_QUESTION_LENGTH = 10_000
 MAX_MESSAGE_BYTES = 64 * 1024
-SYSTEM_TOOLS = ("system_overview", "disk_usage")
 INTERNAL_ERROR = (
     "Something went wrong inside Tuxly. Try again, or restart Tuxly if it keeps failing."
 )
@@ -178,10 +177,10 @@ def create_app(backend: Backend, token: str) -> FastAPI:
     async def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
-    # Not async, so FastAPI runs it in a thread while the tools wait on commands.
+    # Not async, so FastAPI runs it in a thread while it waits on commands.
     @app.get("/system")
-    def system() -> dict[str, str]:
-        return {name: run_tool(name, {}).text for name in SYSTEM_TOOLS}
+    def system() -> dict[str, Any]:
+        return system_info()
 
     @app.websocket("/chat")
     async def chat(websocket: WebSocket) -> None:
