@@ -21,10 +21,11 @@ import sys
 import syslog
 import tempfile
 import time
+import urllib.request
 from pathlib import Path
 
 # Raise this when the requests change. Tuxly then asks for the helper to be installed again.
-VERSION = 1
+VERSION = 2
 MAX_REQUEST_BYTES = 256 * 1024
 MAX_FILE_BYTES = 64 * 1024
 MAX_OUTPUT_CHARS = 8000
@@ -140,6 +141,124 @@ def remove_packages(packages):
     raise Failed("This distribution is not supported yet.")
 
 
+# Vendor repositories
+#
+# Whoever controls a repository can put anything on the system, so only these can be added. The
+# addresses are the vendors' own. The fingerprints are published at
+# https://www.google.com/linuxrepositories/ and in Microsoft's documentation on package signing.
+
+MAX_KEY_BYTES = 100_000
+REPOSITORIES = {
+    "vscode": {
+        "key_url": "https://packages.microsoft.com/keys/microsoft.asc",
+        "fingerprint": "BC528686B50D79E339D3721CEB3E94ADBE1229CF",
+        "dnf": (
+            "/etc/yum.repos.d/vscode.repo",
+            "/etc/pki/rpm-gpg/RPM-GPG-KEY-microsoft",
+            "[code]\n"
+            "name=Visual Studio Code\n"
+            "baseurl=https://packages.microsoft.com/yumrepos/vscode\n"
+            "enabled=1\n"
+            "autorefresh=1\n"
+            "type=rpm-md\n"
+            "gpgcheck=1\n"
+            "gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-microsoft\n",
+        ),
+        "apt": (
+            "/etc/apt/sources.list.d/vscode.sources",
+            "/usr/share/keyrings/microsoft.gpg",
+            "Types: deb\n"
+            "URIs: https://packages.microsoft.com/repos/code\n"
+            "Suites: stable\n"
+            "Components: main\n"
+            "Architectures: amd64,arm64,armhf\n"
+            "Signed-By: /usr/share/keyrings/microsoft.gpg\n",
+        ),
+    },
+    "chrome": {
+        "key_url": "https://dl.google.com/linux/linux_signing_key.pub",
+        "fingerprint": "EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796",
+        "dnf": (
+            "/etc/yum.repos.d/google-chrome.repo",
+            "/etc/pki/rpm-gpg/RPM-GPG-KEY-google",
+            "[google-chrome]\n"
+            "name=google-chrome\n"
+            "baseurl=https://dl.google.com/linux/chrome/rpm/stable/$basearch\n"
+            "enabled=1\n"
+            "gpgcheck=1\n"
+            "gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-google\n",
+        ),
+        "apt": (
+            "/etc/apt/sources.list.d/google-chrome.sources",
+            "/usr/share/keyrings/google-chrome.gpg",
+            "Types: deb\n"
+            "URIs: https://dl.google.com/linux/chrome/deb/\n"
+            "Suites: stable\n"
+            "Components: main\n"
+            "Architectures: amd64\n"
+            "Signed-By: /usr/share/keyrings/google-chrome.gpg\n",
+        ),
+    },
+}
+
+
+def download_key(url):
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            key = response.read(MAX_KEY_BYTES + 1)
+    except (OSError, ValueError) as error:
+        raise Failed(f"Could not download the signing key: {error}") from None
+    if len(key) > MAX_KEY_BYTES:
+        raise Failed("The signing key is too large.")
+    return key
+
+
+def checked_key(url, fingerprint, armored):
+    """Download a signing key and return it, if it is exactly the one that is expected."""
+    key = download_key(url)
+    with tempfile.TemporaryDirectory(prefix="tuxly-key-") as folder:
+        source = os.path.join(folder, "key")
+        with open(source, "wb") as file:
+            file.write(key)
+        gpg = ["gpg", "--batch", "--homedir", folder]
+        found = []
+        previous = None
+        for line in run([*gpg, "--show-keys", "--with-colons", source]).splitlines():
+            fields = line.split(":")
+            # The line after "pub" has the fingerprint of the main key. Subkeys are signed by it.
+            if fields[0] == "fpr" and previous == "pub":
+                found.append(fields[9])
+            previous = fields[0]
+        if found != [fingerprint]:
+            raise Failed("The signing key is not the expected one, so nothing was changed.")
+        if armored:
+            return key
+        target = os.path.join(folder, "key.gpg")
+        run([*gpg, "--output", target, "--dearmor", source])
+        with open(target, "rb") as file:
+            return file.read()
+
+
+def add_repository(name):
+    if not isinstance(name, str) or name not in REPOSITORIES:
+        raise Refused("This repository is not on the list of reviewed ones.")
+    repository = REPOSITORIES[name]
+    if find_program("dnf"):
+        manager = "dnf"
+    elif find_program("apt-get"):
+        manager = "apt"
+    else:
+        raise Failed("This distribution is not supported yet.")
+    path, key_path, content = repository[manager]
+    key = checked_key(repository["key_url"], repository["fingerprint"], manager == "dnf")
+    current = {file: read_current(file) for file in (key_path, path)}
+    put_file(key_path, key, current[key_path])
+    backup = put_file(path, content.encode(), current[path])
+    if manager == "apt":
+        run(["apt-get", "update"])
+    return f"Added {path}, with its signing key in {key_path}.", backup
+
+
 # Services
 
 OPERATIONS = ("start", "stop", "restart", "enable", "disable")
@@ -244,9 +363,9 @@ def read_current(path):
 
 
 def back_up(path):
-    folder = BACKUPS / f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
     BACKUPS.mkdir(mode=0o700, parents=True, exist_ok=True)
-    folder.mkdir(mode=0o700)
+    # Always a new folder, readable only by root.
+    folder = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=BACKUPS))
     target = folder / path.lstrip("/")
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(path, target, follow_symlinks=False)
@@ -277,6 +396,11 @@ def write_file(path, content, expected_sha256):
         raise Failed(f"{path} has changed since it was shown. Nothing was written.")
     check(content, "" if current is None else current.decode("utf-8", "replace"))
 
+    return f"Wrote {path}.", put_file(path, content.encode(), current)
+
+
+def put_file(path, data, current):
+    """Write a file and return the path of the backup. `current` is what it holds now, or None."""
     folder = os.path.dirname(path)
     if not os.path.isdir(folder):
         os.makedirs(folder, mode=0o755)
@@ -284,8 +408,8 @@ def write_file(path, content, expected_sha256):
     # Written next to the file and then renamed, so there is never a half-written one.
     descriptor, temporary = tempfile.mkstemp(dir=folder, prefix=".tuxly-")
     try:
-        with open(descriptor, "w", encoding="utf-8") as file:
-            file.write(content)
+        with open(descriptor, "wb") as file:
+            file.write(data)
             file.flush()
             os.fsync(file.fileno())
         if current is None:
@@ -300,7 +424,7 @@ def write_file(path, content, expected_sha256):
     except BaseException:
         os.unlink(temporary)
         raise
-    return f"Wrote {path}.", backup
+    return backup
 
 
 # Other commands that need root. They take no arguments.
@@ -320,6 +444,7 @@ def reload_services():
 ACTIONS = {
     "install_packages": (install_packages, {"packages"}),
     "remove_packages": (remove_packages, {"packages"}),
+    "add_repository": (add_repository, {"name"}),
     "change_service": (change_service, {"operation", "service"}),
     "write_file": (write_file, {"path", "content", "expected_sha256"}),
     "rebuild_boot_menu": (rebuild_boot_menu, set()),

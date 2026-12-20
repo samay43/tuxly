@@ -1,9 +1,9 @@
 """Starts, stops, restarts, enables or disables a system service, after approval."""
 
 import re
-from typing import Any
 
 from .base import Change, ChangeTool, ToolInputError, ToolRefused
+from .changing import REASON, check_reason
 from .root_helper import ask_helper
 
 # The helper checks all of this again by itself, because it can't trust what it is sent.
@@ -11,7 +11,6 @@ SERVICE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@:-]{0,127}")
 ENDING = re.compile(r"\.(service|socket|timer)$")
 # Other kinds of units. Starting poweroff.target, for example, would turn the computer off.
 OTHER_ENDING = re.compile(r"\.(target|mount|automount|swap|path|slice|scope|device|snapshot)$")
-MAX_REASON = 200
 
 OPERATIONS = {
     "start": ("Starts {0} now. It does not change what happens at the next startup.", "low"),
@@ -34,12 +33,6 @@ WARNINGS = {
 }
 
 
-def _reason(value: Any) -> str:
-    if not isinstance(value, str) or len(value) > MAX_REASON or not value.isprintable():
-        raise ToolInputError(f"reason must be one line of at most {MAX_REASON} characters")
-    return value.strip()
-
-
 def change_service(operation: str, service: str, reason: str) -> Change:
     if not isinstance(operation, str) or operation not in OPERATIONS:
         raise ToolInputError(f"operation must be one of: {', '.join(OPERATIONS)}")
@@ -59,10 +52,10 @@ def change_service(operation: str, service: str, reason: str) -> Change:
         risk=risk,
         needs_root=True,
         make=lambda: (
-            ask_helper("change_service", operation=operation, service=unit)
+            ask_helper("change_service", operation=operation, service=unit).message
             or f"Done: systemctl {operation} {unit}"
         ),
-        reason=_reason(reason),
+        reason=check_reason(reason),
     )
 
 
@@ -80,11 +73,7 @@ TOOL = ChangeTool(
         "properties": {
             "operation": {"type": "string", "enum": list(OPERATIONS)},
             "service": {"type": "string", "description": "For example bluetooth."},
-            "reason": {
-                "type": "string",
-                "description": "Why this should help, in one plain sentence for the person.",
-                "maxLength": MAX_REASON,
-            },
+            "reason": REASON,
         },
         "required": ["operation", "service", "reason"],
         "additionalProperties": False,

@@ -1,12 +1,15 @@
 """The interface every model backend implements."""
 
+import asyncio
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import asdict, dataclass
 from typing import Any, ClassVar
 
-from ..tools import TOOLS, Approve
+from ..prompts import load_system_prompt
+from ..tools import TOOLS, Approve, ToolResult, use_tool
+from .conversation import Conversation, Turn
 
 
 class BackendError(Exception):
@@ -74,27 +77,72 @@ def tool_label(name: str, arguments: dict[str, Any]) -> str:
     return tool.detail(arguments) or tool.progress
 
 
+# Runs a tool by name with the arguments the model chose.
+RunTool = Callable[[str, dict[str, Any]], Awaitable[ToolResult]]
+
+
+@dataclass(frozen=True)
+class Request:
+    """Everything a backend needs to get one answer from its model.
+
+    `prompt` is the question, with the conversation before it if there is one. `run_tool` is the
+    only way to run a tool: it asks for approval and remembers the result for follow-ups.
+    """
+
+    prompt: str
+    system_prompt: str
+    run_tool: RunTool
+
+
+def _remembering(turn: Turn, approve: Approve | None) -> RunTool:
+    async def run(name: str, arguments: dict[str, Any]) -> ToolResult:
+        try:
+            result = await use_tool(name, arguments, approve)
+        except asyncio.CancelledError:
+            turn.record(name, arguments, None)
+            raise
+        turn.record(name, arguments, result)
+        return result
+
+    return run
+
+
 class Backend(ABC):
     """Connects one kind of model to the tool registry.
 
     A backend offers the model every tool in `tuxly_brain.tools.TOOLS` and runs them with
-    `use_tool`, passing `approve` on. It contains no tool logic of its own.
+    `request.run_tool`. It contains no tool logic of its own, and remembers nothing.
     """
 
     async def ask(
-        self, question: str, approve: Approve | None = None
+        self,
+        question: str,
+        approve: Approve | None = None,
+        conversation: Conversation | None = None,
     ) -> AsyncGenerator[Event, None]:
         """Yield events as they happen. The last one is always either Done or Failed.
 
         `approve` asks the user about each change. Without it, nothing can be changed.
+        With `conversation`, the model sees what was said before, and this is added to it.
         """
+        if conversation is None:
+            turn, prompt = Turn(question), question
+        else:
+            turn, prompt = conversation.start_turn(question)
+        request = Request(
+            prompt=prompt,
+            system_prompt=load_system_prompt(chat=conversation is not None),
+            run_tool=_remembering(turn, approve),
+        )
         try:
-            async with aclosing(self._events(question, approve)) as events:
+            async with aclosing(self._events(request)) as events:
                 async for event in events:
+                    if isinstance(event, Done):
+                        turn.answer = event.answer
                     yield event
         except BackendError as error:
             yield Failed(str(error))
 
     @abstractmethod
-    def _events(self, question: str, approve: Approve | None) -> AsyncGenerator[Event, None]:
+    def _events(self, request: Request) -> AsyncGenerator[Event, None]:
         """Yield text and tool events, then Done. Raise BackendError if that isn't possible."""

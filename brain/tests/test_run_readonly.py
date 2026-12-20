@@ -267,8 +267,10 @@ def test_only_developer_tools_use_the_users_path(commands, monkeypatch):
     node, uptime = (options["env"]["PATH"] for _, options in commands.calls)
     assert node == f"/home/sam/node/bin:/usr/bin:{SEARCH_PATH}"
     assert uptime == SEARCH_PATH
-    versions = {name for name, command in ALLOWLIST.items() if command.user_path}
-    for name in versions:
+    own = {name for name, command in ALLOWLIST.items() if command.user_path}
+    # This one only prints a path, and runs nothing from the home folder.
+    assert set(ALLOWLIST["which"].forms) == {"<program>"}
+    for name in own - {"which"}:
         assert set(ALLOWLIST[name].forms) <= {"--version", "version"}
         assert not ALLOWLIST[name].options
 

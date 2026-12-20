@@ -7,19 +7,28 @@ passes through Tuxly.
 import json
 import os
 import subprocess
+from dataclasses import dataclass
 from typing import Any
 
 from .base import ToolFailed
 from .redact import redact
 
-VERSION = 1
+VERSION = 2
 PKEXEC = "/usr/bin/pkexec"
 HELPER = "/usr/local/libexec/tuxly-helper"
 INSTALL_HINT = "The steps are in brain/README.md, under 'Setting up changes that need root'."
 
 
-def ask_helper(action: str, **fields: Any) -> str:
-    """Make one change and return a message about the result. Raises ToolFailed."""
+@dataclass(frozen=True)
+class Reply:
+    """`backup` is where the helper put the old version of a file it replaced."""
+
+    message: str = ""
+    backup: str | None = None
+
+
+def ask_helper(action: str, **fields: Any) -> Reply:
+    """Make one change as root. Raises ToolFailed if that didn't work."""
     if not os.path.exists(HELPER):
         raise ToolFailed(
             f"Nothing was changed: Tuxly's helper for root changes is not installed. {INSTALL_HINT}"
@@ -52,8 +61,7 @@ def ask_helper(action: str, **fields: Any) -> str:
             "The helper gave no clear answer. Check whether the change was made."
         ) from None
     if status == "ok":
-        backup = reply.get("backup")
-        return f"{message}\nBackup of the old version: {backup}".strip() if backup else message
+        return Reply(message, reply.get("backup"))
     if status == "outdated":
         raise ToolFailed(f"Nothing was changed: Tuxly's helper must be updated. {INSTALL_HINT}")
     if status == "refused":

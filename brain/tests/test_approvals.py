@@ -33,7 +33,7 @@ def asked(monkeypatch):
 
     def ask_helper(action, **fields):
         requests.append({"action": action, **fields})
-        return ""
+        return root_helper.Reply()
 
     monkeypatch.setattr(change_service, "ask_helper", ask_helper)
     return requests
@@ -141,7 +141,17 @@ def test_risk(operation, service, risk):
 
 def test_only_change_tools_can_change_something():
     changing = {name for name, tool in TOOLS.items() if isinstance(tool, ChangeTool)}
-    assert changing == {"change_service"}
+    assert changing == {
+        "add_vendor_repository",
+        "change_service",
+        "clone_repository",
+        "create_folder",
+        "developer_packages",
+        "download_file",
+        "edit_config_file",
+        "flatpak_app",
+        "system_packages",
+    }
 
 
 def test_the_helper_accepts_what_tuxly_sends():
@@ -176,8 +186,8 @@ def pkexec(monkeypatch, tmp_path):
 
 def test_the_request_goes_to_the_helper_through_pkexec(pkexec):
     calls = pkexec(output='{"status": "ok", "message": "done", "backup": "/var/backups/x"}')
-    text = root_helper.ask_helper("write_file", path="/etc/hosts", content="private")
-    assert text == "done\nBackup of the old version: /var/backups/x"
+    reply = root_helper.ask_helper("write_file", path="/etc/hosts", content="private")
+    assert reply == root_helper.Reply("done", "/var/backups/x")
     [(argv, options)] = calls
     # Not in the arguments, which every user can see and which end up in the system log.
     assert argv == ["/usr/bin/pkexec", root_helper.HELPER]

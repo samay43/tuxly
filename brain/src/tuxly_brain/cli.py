@@ -5,15 +5,21 @@ import asyncio
 import os
 import sys
 from collections.abc import Sequence
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 
 from . import __version__
 from .backends import Backend, Done, Failed, ToolStarted
+from .backends.conversation import Conversation
 from .terminal import terminal_approval
 
 API_KEY_WARNING = (
     "warning: ANTHROPIC_API_KEY is set, so it will be used instead of your Claude login and the "
     "API account will be charged. Run `unset ANTHROPIC_API_KEY` to use your login."
+)
+
+CHAT_WELCOME = (
+    "Ask Tuxly about this computer. It remembers this chat until you leave.\n"
+    "/new starts a new chat, /exit leaves, and Ctrl+C stops an answer."
 )
 
 
@@ -41,6 +47,11 @@ def build_parser() -> argparse.ArgumentParser:
         "ask", help="ask a question about this system", description="Asks you before every change."
     )
     ask.add_argument("question", type=_question, help='for example "why is my wifi not working?"')
+    commands.add_parser(
+        "chat",
+        help="have a conversation, with follow-up questions",
+        description="Remembers what was said until you leave. Asks you before every change.",
+    )
     serve = commands.add_parser(
         "serve",
         help="start the local server for the desktop window",
@@ -99,9 +110,10 @@ def run_memory(args: argparse.Namespace) -> int:
     return 0
 
 
-async def ask(backend: Backend, question: str) -> int:
+async def ask(backend: Backend, question: str, conversation: Conversation | None = None) -> int:
     """Print the answer to stdout, and progress to stderr so that it can be piped away."""
-    async with aclosing(backend.ask(question, terminal_approval())) as events:
+    answer = backend.ask(question, terminal_approval(), conversation)
+    async with aclosing(answer) as events:
         async for event in events:
             match event:
                 case ToolStarted(label=label):
@@ -112,6 +124,35 @@ async def ask(backend: Backend, question: str) -> int:
                     print(f"error: {message}", file=sys.stderr)
                     return 1
     return 0
+
+
+def chat(backend: Backend) -> int:
+    """Answer questions until the user leaves. Ctrl+C stops an answer, but not the chat."""
+    # Gives input() the arrow keys and earlier questions.
+    with suppress(ImportError):
+        import readline  # noqa: F401
+
+    print(CHAT_WELCOME, file=sys.stderr)
+    conversation = Conversation()
+    while True:
+        try:
+            question = input("\nyou> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print(file=sys.stderr)
+            return 0
+        match question:
+            case "":
+                continue
+            case "/exit" | "/quit":
+                return 0
+            case "/new":
+                conversation = Conversation()
+                print("Started a new chat.", file=sys.stderr)
+                continue
+        try:
+            asyncio.run(ask(backend, question, conversation))
+        except KeyboardInterrupt:
+            print("\nStopped.", file=sys.stderr)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -127,6 +168,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "ask":
             return asyncio.run(ask(AgentSdkBackend(), args.question))
+        if args.command == "chat":
+            return chat(AgentSdkBackend())
 
         from .server import serve
 

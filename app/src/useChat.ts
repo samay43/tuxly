@@ -2,9 +2,16 @@ import { useEffect, useReducer, useRef } from "react";
 import { type Answer, ask, type Connection } from "./brain";
 import { chatReducer } from "./chat";
 
+/** crypto.randomUUID() would be shorter, but some webviews only have it on https pages. */
+function newChatId(): string {
+  return crypto.getRandomValues(new Uint32Array(4)).join("-");
+}
+
 export function useChat(connection: Connection | null) {
   const [turns, dispatch] = useReducer(chatReducer, []);
   const answer = useRef<Answer | null>(null);
+  // Follow-up questions work because the brain remembers the chat with this ID.
+  const chat = useRef(newChatId());
 
   useEffect(() => () => answer.current?.abandon(), []);
 
@@ -13,7 +20,7 @@ export function useChat(connection: Connection | null) {
 
   function open(question: string) {
     if (!connection) return;
-    answer.current = ask(connection, question, (event) => dispatch({ type: "event", event }));
+    answer.current = ask(connection, chat.current, question, (event) => dispatch({ type: "event", event }));
   }
 
   return {
@@ -34,6 +41,7 @@ export function useChat(connection: Connection | null) {
     },
     clear() {
       answer.current?.abandon();
+      chat.current = newChatId();
       dispatch({ type: "clear" });
     },
   };

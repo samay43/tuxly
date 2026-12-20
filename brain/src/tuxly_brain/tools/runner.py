@@ -6,7 +6,7 @@ back as text so that a missing command never crashes a tool.
 
 import os
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from .redact import redact
@@ -40,7 +40,11 @@ def _search_path(user_path: bool) -> str:
 
 
 def run_command(
-    argv: Sequence[str], timeout: int = TIMEOUT_SECONDS, *, user_path: bool = False
+    argv: Sequence[str],
+    timeout: int = TIMEOUT_SECONDS,
+    *,
+    user_path: bool = False,
+    env: Mapping[str, str] | None = None,
 ) -> CommandResult:
     name = argv[0]
     try:
@@ -52,7 +56,7 @@ def run_command(
             errors="replace",
             timeout=timeout,
             # A fixed locale keeps the output in English, whatever the desktop language is.
-            env={**os.environ, "PATH": _search_path(user_path), "LC_ALL": "C.UTF-8"},
+            env={**os.environ, "PATH": _search_path(user_path), "LC_ALL": "C.UTF-8", **(env or {})},
             # Some tools read settings from the folder they start in.
             cwd="/",
             check=False,

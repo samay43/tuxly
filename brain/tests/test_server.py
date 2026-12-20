@@ -33,7 +33,8 @@ class ScriptedBackend(Backend):
         self.questions = []
         self.cancelled = False
 
-    async def _events(self, question, approve):
+    async def _events(self, request):
+        question = request.prompt
         self.questions.append(question)
         yield TextChunk("Hello")
         match question:
@@ -280,3 +281,64 @@ def test_the_real_server():
         process.terminate()
         _, errors = process.communicate(timeout=20)
     assert ready["token"] not in errors
+
+
+def questions_seen(backend):
+    """The questions, with those before them in the same chat."""
+    seen = []
+    for prompt in backend.questions:
+        earlier = [
+            json.loads(line)["person"]
+            for line in prompt.splitlines()
+            if line.startswith('{"person"')
+        ]
+        seen.append([*earlier, prompt.rsplit("\n", 1)[-1]])
+    return seen
+
+
+def test_a_chat_continues_over_several_connections(client, backend):
+    def send(question, **fields):
+        with client.websocket_connect(CHAT) as websocket:
+            websocket.send_json({"type": "ask", "question": question, **fields})
+            assert receive_until_end(websocket)[-1]["type"] == "done"
+
+    send("one", chat="a")
+    send("two", chat="a")
+    send("other", chat="b")
+    send("none")
+    send("three", chat="a")
+    assert questions_seen(backend) == [
+        ["one"],
+        ["one", "two"],
+        ["other"],
+        ["none"],
+        ["one", "two", "three"],
+    ]
+
+
+def test_a_connection_without_a_chat_id_is_one_chat(client, backend):
+    with client.websocket_connect(CHAT) as websocket:
+        for question in ("one", "two"):
+            ask(websocket, question)
+            receive_until_end(websocket)
+    assert questions_seen(backend) == [["one"], ["one", "two"]]
+
+
+def test_bad_chat_ids_are_rejected(client, backend):
+    with client.websocket_connect(CHAT) as websocket:
+        for chat in ("", "a b", "x" * 65, 5, ["a"]):
+            websocket.send_json({"type": "ask", "question": "hi", "chat": chat})
+            assert websocket.receive_json()["type"] == "rejected"
+    assert backend.questions == []
+
+
+def test_only_the_last_chats_are_kept():
+    conversations = server.Conversations()
+    first = conversations.get("first")
+    for number in range(server.MAX_CHATS - 1):
+        conversations.get(str(number))
+    assert conversations.get("first") is first
+    conversations.get("one more")
+    assert len(conversations.chats) == server.MAX_CHATS
+    assert "0" not in conversations.chats
+    assert conversations.get("first") is first
