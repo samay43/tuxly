@@ -1,0 +1,194 @@
+# The only commands that the run_readonly tool can run. Anything not listed here is refused.
+#
+# Before adding something, check that it can't change the system in any of the forms listed, and
+# that it works on both Fedora and Ubuntu/Debian or fails with a clear message.
+#
+# Each command has:
+#   description   what it is for, shown to the model
+#   forms         the allowed arguments, word for word. "" means no arguments.
+#   options       extra arguments that may be added to any of the forms, each at most once
+#   before        arguments Tuxly always puts first, so that the model's own can override them
+#   timeout       seconds before it is stopped (default 10)
+#   newest_last   true if long output should lose its start instead of its end
+#   user_path     true to also look in the user's own PATH, for tools installed in the home folder
+#
+# <name> stands for a value that must match the pattern with that name below, in full.
+
+values:
+  unit: '[A-Za-z0-9][A-Za-z0-9_.@:-]{0,127}'
+  unit_type: 'service|socket|timer|mount|target'
+  unit_state: 'failed|running|active|inactive|enabled|disabled|masked'
+  package: '[A-Za-z0-9][A-Za-z0-9+._:-]{0,127}'
+  app_id: '[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,6}'
+  interface: '[A-Za-z0-9][A-Za-z0-9_.-]{0,14}'
+  disk: '/dev/[a-z][a-z0-9]{1,30}'
+  bluetooth_address: '([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}'
+  lines: '[1-9][0-9]?|1[0-9]{2}|200'
+  priority: 'emerg|alert|crit|err|warning|notice|info|debug|[0-7]'
+  # 0 is the current boot, -1 the one before it.
+  boot: '0|-[1-9][0-9]{0,2}'
+
+commands:
+  # Hardware
+  lspci:
+    description: PCI devices such as graphics, sound and network cards. -k adds the driver in use.
+    forms: ["", "-k", "-nn", "-nnk"]
+  lsusb:
+    description: USB devices. -t shows them as a tree with drivers.
+    forms: ["", "-t"]
+  lsblk:
+    description: Drives and partitions. -f adds filesystems.
+    forms: ["", "-f", "<disk>", "-f <disk>"]
+  lscpu:
+    description: Processor details.
+    forms: [""]
+  lsmem:
+    description: Memory blocks and total installed memory.
+    forms: [""]
+
+  # Sound
+  wpctl:
+    description: PipeWire sound devices, with volume, [MUTED] and * on the default one.
+    forms: ["status"]
+  pactl:
+    description: Sound server and devices. Also works with PulseAudio on older systems.
+    forms:
+      - info
+      - list short sinks
+      - list short sources
+      - get-default-sink
+      - get-default-source
+      - get-sink-mute @DEFAULT_SINK@
+      - get-sink-volume @DEFAULT_SINK@
+      - get-source-mute @DEFAULT_SOURCE@
+      - get-source-volume @DEFAULT_SOURCE@
+
+  # Bluetooth. It waits forever if the Bluetooth service isn't running.
+  bluetoothctl:
+    description: Bluetooth adapter (show), known devices, and details of one device.
+    forms:
+      - show
+      - devices
+      - devices Paired
+      - devices Connected
+      - info <bluetooth_address>
+    timeout: 5
+
+  # Packages
+  rpm:
+    description: Installed packages on Fedora. -qa lists all and is cut, so prefer -q with a name.
+    forms: ["-q <package>", "-qi <package>", "-qa"]
+  dnf:
+    description: Packages on Fedora, from the information already downloaded.
+    forms:
+      - list --installed
+      - list --installed <package>
+      - info <package>
+      - info --installed <package>
+    before: ["-C"]
+    timeout: 30
+  dpkg:
+    description: Installed packages on Ubuntu and Debian.
+    forms: ["-l", "-l <package>", "-s <package>"]
+  apt:
+    description: All installed packages on Ubuntu and Debian. Long, so prefer dpkg with a name.
+    forms: ["list --installed", "list --installed <package>"]
+    timeout: 30
+  apt-cache:
+    description: Installed and available versions of a package on Ubuntu and Debian.
+    forms: ["policy <package>"]
+  flatpak:
+    description: Installed Flatpak apps and runtimes.
+    forms: ["list", "info <app_id>"]
+    options: ["--app", "--runtime"]
+
+  # System and startup
+  systemctl:
+    description: Services and other units.
+    forms:
+      - status <unit>
+      - is-active <unit>
+      - is-enabled <unit>
+      - list-units
+      - list-unit-files
+    options: ["--user", "--all", "--failed", "--type=<unit_type>", "--state=<unit_state>"]
+    before: ["--no-pager"]
+  journalctl:
+    description: >-
+      The system log, oldest first. -b 0 is this boot, -b -1 the previous one, -k only the kernel,
+      -u one unit, -p a priority or worse, -n the number of lines (at most 200).
+    forms: ["", "--list-boots"]
+    options:
+      - "-b"
+      - "-b <boot>"
+      - "-k"
+      - "-u <unit>"
+      - "--unit=<unit>"
+      - "-p <priority>"
+      - "--priority=<priority>"
+      - "-n <lines>"
+      - "--lines=<lines>"
+      - "--user"
+    before: ["--no-pager", "-n", "100"]
+    newest_last: true
+  dmesg:
+    description: Kernel messages. Usually needs root, so use journalctl -k instead.
+    forms: ["", "--level=err,warn"]
+    newest_last: true
+  uptime:
+    description: Time since startup, and system load.
+    forms: [""]
+  hostnamectl:
+    description: Computer name, model, firmware and operating system.
+    forms: ["", "status"]
+
+  # Network
+  ip:
+    description: Addresses, network interfaces and routes.
+    forms:
+      - addr
+      - addr show <interface>
+      - link
+      - link show <interface>
+      - route
+      - "-br addr"
+      - "-br link"
+      - "-6 route"
+  nmcli:
+    description: NetworkManager's view of connections, devices and radio switches.
+    forms:
+      - general status
+      - device status
+      - device show <interface>
+      - connection show
+      - connection show --active
+      - radio
+  resolvectl:
+    description: DNS servers in use.
+    forms: ["status", "status <interface>"]
+  ss:
+    description: Ports that programs on this computer are listening on.
+    forms: ["-tuln"]
+
+  # Developer tools: versions only
+  python3: &version
+    description: Version only.
+    forms: ["--version"]
+    user_path: true
+  pip3: *version
+  node: *version
+  npm: *version
+  git: *version
+  docker: *version
+  podman: *version
+  gcc: *version
+  make: *version
+  java: *version
+  rustc: *version
+  cargo: *version
+  ruby: *version
+  php: *version
+  go:
+    description: Version only.
+    forms: ["version"]
+    user_path: true

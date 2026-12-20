@@ -15,6 +15,7 @@ def test_exactly_these_tools_are_registered():
         "largest_folders",
         "network_status",
         "recent_logs",
+        "run_readonly",
         "services",
         "system_overview",
     }

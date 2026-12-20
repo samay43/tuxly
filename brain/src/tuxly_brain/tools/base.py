@@ -9,12 +9,19 @@ class ToolInputError(ValueError):
     """The model passed an argument the tool does not accept."""
 
 
+class ToolRefused(Exception):
+    """The request is not allowed. The message is written so that the model can explain it."""
+
+
 @dataclass(frozen=True)
 class Tool:
     """A read-only check that a model can ask for.
 
     `func` takes the arguments described by `input_schema` and returns text. It must validate
     them itself, because not every backend enforces the schema.
+
+    `progress` tells the user what is happening. `detail` can replace it for one request. It sees
+    the arguments before they are checked, so it returns None unless it recognises them.
     """
 
     name: str
@@ -22,6 +29,7 @@ class Tool:
     progress: str
     input_schema: dict[str, Any]
     func: Callable[..., str]
+    detail: Callable[[dict[str, Any]], str | None] = lambda arguments: None
 
 
 @dataclass(frozen=True)

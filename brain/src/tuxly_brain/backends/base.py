@@ -67,8 +67,11 @@ def event_to_dict(event: Event) -> dict[str, Any]:
     return {"type": event.type, **asdict(event)}
 
 
-def tool_label(name: str) -> str:
-    return TOOLS[name].progress if name in TOOLS else name
+def tool_label(name: str, arguments: dict[str, Any]) -> str:
+    tool = TOOLS.get(name)
+    if tool is None:
+        return name
+    return tool.detail(arguments) or tool.progress
 
 
 class Backend(ABC):

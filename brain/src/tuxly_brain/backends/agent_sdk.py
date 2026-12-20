@@ -119,7 +119,7 @@ def _text_delta(message: StreamEvent) -> str:
 class AgentSdkBackend(Backend):
     async def _events(self, question: str) -> AsyncGenerator[Event, None]:
         login_failed = False
-        running: dict[str, tuple[str, float]] = {}
+        running: dict[str, tuple[str, str, float]] = {}
         # An empty working folder means no project files can leak into the conversation.
         with tempfile.TemporaryDirectory(prefix="tuxly-") as cwd:
             try:
@@ -135,16 +135,17 @@ class AgentSdkBackend(Backend):
                             for block in message.content:
                                 if isinstance(block, ToolUseBlock):
                                     name = block.name.removeprefix(TOOL_PREFIX)
-                                    running[block.id] = (name, time.monotonic())
-                                    yield ToolStarted(block.id, name, tool_label(name))
+                                    label = tool_label(name, block.input)
+                                    running[block.id] = (name, label, time.monotonic())
+                                    yield ToolStarted(block.id, name, label)
                         elif isinstance(message, UserMessage):
                             for block in message.content:
                                 if isinstance(block, ToolResultBlock):
-                                    name, started = running.pop(block.tool_use_id)
+                                    name, label, started = running.pop(block.tool_use_id)
                                     yield ToolEnded(
                                         block.tool_use_id,
                                         name,
-                                        tool_label(name),
+                                        label,
                                         duration_ms=round((time.monotonic() - started) * 1000),
                                         is_error=bool(block.is_error),
                                     )
