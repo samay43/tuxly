@@ -44,7 +44,7 @@ export function Launch({ brain, onRetry, onDone }: LaunchProps) {
       </div>
       <div className="launch-words">
         <h1 translate="no">Tuxly</h1>
-        <p>Your Linux system, explained and fixed — even offline.</p>
+        <p>Understands your Linux system and explains what’s going on.</p>
       </div>
       {brain.status === "down" ? (
         <div className="notice launch-error" role="alert">
