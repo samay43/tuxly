@@ -64,6 +64,9 @@ def _sdk_tool(tool: Tool) -> SdkMcpTool[Any]:
 def build_options(cwd: str) -> ClaudeAgentOptions:
     """SDK options that leave the model with Tuxly's tools and nothing else."""
     return ClaudeAgentOptions(
+        # A plain string replaces the SDK's own system prompt. The SDK still adds a note with the
+        # kernel and working folder to the conversation. Only its simple mode leaves that out,
+        # and simple mode needs an API key, so system.md tells the model not to rely on it.
         system_prompt=load_system_prompt(),
         # The lockdown: no built-in tools, only our server, and refuse anything not listed.
         tools=[],
@@ -75,7 +78,7 @@ def build_options(cwd: str) -> ClaudeAgentOptions:
         strict_mcp_config=True,
         allowed_tools=[TOOL_PREFIX + name for name in TOOLS],
         permission_mode="dontAsk",
-        # Ignore the user's own settings, hooks and skills.
+        # Ignore the user's and the project's settings, CLAUDE.md files, hooks and skills.
         setting_sources=[],
         skills=[],
         # Otherwise "@/some/file" in a question would read that file without using a tool.

@@ -1,6 +1,11 @@
 import asyncio
+import dataclasses
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
+import pytest
 from claude_agent_sdk import (
     AssistantMessage,
     CLINotFoundError,
@@ -16,6 +21,7 @@ from claude_agent_sdk import (
 
 from tuxly_brain.backends import Done, Failed, TextChunk, ToolEnded, ToolStarted, agent_sdk
 from tuxly_brain.backends.agent_sdk import AgentSdkBackend, build_options
+from tuxly_brain.prompts import load_system_prompt
 from tuxly_brain.tools import TOOLS
 
 EXPECTED_TOOLS = {
@@ -41,6 +47,73 @@ def test_options_turn_off_everything_but_our_tools(tmp_path):
     assert options.setting_sources == []
     assert options.skills == []
     assert options.verbatim_prompts is True
+
+
+def test_options_use_only_our_instructions(tmp_path):
+    options = build_options(str(tmp_path))
+    # A plain string replaces the SDK's prompt. A preset would be a dict.
+    assert options.system_prompt == load_system_prompt()
+    assert options.setting_sources == []
+    assert options.add_dirs == []
+
+
+@pytest.fixture
+def fake_api():
+    """A local stand-in for the model's API. It records requests and answers with an error."""
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            self.send_response(400)
+            self.end_headers()
+            self.wfile.write(b'{"type": "error", "error": {"type": "invalid_request_error"}}')
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}", requests
+    server.shutdown()
+    server.server_close()
+
+
+def test_sdk_really_sends_only_our_instructions(tmp_path, monkeypatch, fake_api):
+    """Read what the real SDK sends, with instruction files placed where it could find them."""
+    address, requests = fake_api
+    home, project = tmp_path / "home", tmp_path / "project"
+    for folder in (home / ".claude", project / ".claude"):
+        folder.mkdir(parents=True)
+        (folder / "CLAUDE.md").write_text("PLANTED")
+        (folder / "settings.json").write_text('{"outputStyle": "PLANTED", "language": "PLANTED"}')
+    (project / "CLAUDE.md").write_text("PLANTED")
+    (project / "CLAUDE.local.md").write_text("PLANTED")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+
+    options = build_options(str(project))
+    env = {**options.env, "ANTHROPIC_BASE_URL": address, "ANTHROPIC_API_KEY": "fake"}
+    options = dataclasses.replace(options, env=env)
+
+    async def send():
+        async for _ in query(prompt="hi", options=options):
+            pass
+
+    # The fake API always answers with an error, which the SDK raises.
+    with pytest.raises(Exception, match="API Error"):
+        asyncio.run(asyncio.wait_for(send(), 60))
+
+    chats = [request for request in requests if "messages" in request]
+    assert chats
+    for chat in chats:
+        assert "PLANTED" not in json.dumps(chat)
+        texts = [block["text"] for block in chat["system"]]
+        assert load_system_prompt().strip() in texts[-1]
+        # Apart from ours there are only a version header and one line that names the SDK.
+        assert all(len(text) < 200 for text in texts[:-1])
+        assert len(texts[-1]) < len(load_system_prompt()) + 50
 
 
 def test_sdk_really_exposes_only_our_tools(tmp_path, monkeypatch):
