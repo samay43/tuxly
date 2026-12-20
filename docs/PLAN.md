@@ -1,6 +1,6 @@
 # Tuxly — Project Plan
 
-_Last updated: 2026-12-18_
+_Last updated: 2026-12-20_
 
 ## What it is
 
@@ -22,10 +22,11 @@ Both Linux beginners and experienced users. Same engine, two modes:
 - Diagnose & fix problems (Wi-Fi, sound, display, Bluetooth, drivers, boot)
 - Install & set up software
 - System maintenance (updates, disk cleanup, health checks)
+- Suggest Linux alternatives to Windows apps from a curated list, and install the chosen one from the distribution's repositories or Flathub
 
 **Supported distros:** Fedora, Ubuntu / Debian
 
-**Permissions:** user-chosen in settings. Default is "ask before every change". Until the approval card exists, the agent is **read-only**.
+**Permissions:** user-chosen in settings. Default is "ask before every change". Until the approval flow from Brain upgrades exists, the agent is **read-only**.
 
 **Features**
 
@@ -34,8 +35,9 @@ Both Linux beginners and experienced users. Same engine, two modes:
 - Online / offline indicator (auto-switches)
 - System overview panel (distro, hardware, disk, network)
 - Basic Approve / Deny card for any change
+- "Coming from Windows" learning path: short chapters on files and folders, the terminal, installing software, permissions and dev tools, each linked to official documentation
 
-**Deferred to the OWASP safety project:** permission levels, command allowlists, `pkexec` hardening, activity log, prompt-injection defenses, undo/rollback, dry-run.
+**Deferred to the OWASP safety project:** permission levels, allowlist review, `pkexec` hardening, persistent audit log, prompt-injection defenses, undo/rollback, dry-run. Basic approvals, root actions and the first allowlists come earlier, in Brain upgrades.
 
 ## Interface
 
@@ -57,20 +59,31 @@ Both Linux beginners and experienced users. Same engine, two modes:
 | Offline model | Ollama (binary + model shipped with the app) |
 | Online model (dev/demo) | Claude Agent SDK, using the developer's own Claude Pro login |
 | Online model (users) | Claude API, user's own key (bring-your-own-key) |
-| Storage | SQLite (chat history, activity) |
+| Storage | SQLite (chat history, activity, memory) |
 | Packaging | AppImage (offline/USB), `.rpm`, `.deb` |
 
 **Design rule: one brain, many backends.** Tools are defined once. Model backends (Agent SDK, Ollama, Claude API) are swappable and all use the same tools.
 
 ## Milestones
 
-1. **Brain in the terminal:** Python agent with read-only tools, Agent SDK backend
-2. **The window:** Tauri + React three-panel UI connected over WebSockets
-3. **Offline + online:** Ollama backend, API-key backend, online/offline indicator
-4. **Real capabilities:** fix / install / maintain tools for Fedora and Ubuntu, behind the Approve / Deny card
-5. **Packaging:** AppImage, `.rpm`, `.deb`
+- **M1 — Brain in the terminal** (done): Python agent with read-only tools, Agent SDK backend
+- **Brain upgrades:** allowlisted commands, memory, approvals and root actions, action tools, multi-step plans, vetted installers, project awareness. Starts after the streaming server (#2) and comes before the rest of M2.
+- **M2 — Desktop window:** Tauri + React three-panel UI connected over WebSockets
+- **M3 — Offline + online:** Ollama backend, API-key backend, online/offline indicator
+- **M4 — Real capabilities:** fix / install / maintain tools for Fedora and Ubuntu, behind the Approve / Deny card, and app alternatives
+- **M5 — Packaging:** AppImage, `.rpm`, `.deb`
+- **M6 — Coming from Windows:** learning path and a Guide section in the app
 
 → Then the **OWASP safety project** (see deferred list above).
+
+### Brain upgrades: decisions
+
+Tuxly should be a real assistant for Linux, not only a diagnostic tool. It should understand what the user is working on, remember past work, and set up and fix things on request, always with the user's approval.
+
+- **Root access:** through polkit (`pkexec`). The system shows its own password prompt, so Tuxly never sees, stores or logs the password. The system remembers it for a few minutes (`auth_admin_keep`). Tuxly still asks before every change.
+- **Memory:** stored only on this computer: the machine profile, notes on past tasks, and preferences. The user can view and delete all of it. When an online model is in use, the parts needed for an answer are sent to it.
+- **Awareness:** Level 2 by default: Tuxly reads a folder only when the user points it there. Level 3 (shell history, running apps, recent errors) is opt-in, off by default, and comes with the Settings page.
+- **Installing things:** distribution repositories, Flathub, language package managers (npm, pip, cargo) and a vetted list of official installers. Never arbitrary scripts or URLs.
 
 ## Open decisions
 
