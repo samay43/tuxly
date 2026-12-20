@@ -1,13 +1,14 @@
 # Architecture
 
-🚧 This describes the planned design. So far the tools, the backend interface and the Claude Agent SDK backend exist, used through the `tuxly ask` command. The rest is not built yet.
+🚧 This describes the planned design. So far the tools, the backend interface, the Claude Agent SDK backend and the local server exist. They are used through the `tuxly ask` and `tuxly serve` commands. In the diagram, dashed boxes are not built yet.
 
 ```mermaid
 flowchart TD
     window["Desktop window<br/>Tauri + React"]
     subgraph brain["Python brain (local service)"]
-        server["FastAPI server"]
-        agent["Agent loop"]
+        cli["tuxly ask"]
+        server["FastAPI server<br/>tuxly serve"]
+        guard["Token and origin check"]
         tools["Tools<br/>defined once"]
         interface["Backend interface"]
         db[("SQLite<br/>chat history, activity")]
@@ -17,15 +18,20 @@ flowchart TD
     api["Claude API<br/>online, user's own key"]
     system["Linux system"]
 
-    window <-->|"WebSocket on localhost"| server
-    server <--> agent
+    window <-->|"WebSocket: chat events<br/>REST: system info"| guard
+    guard <--> server
     server --> db
-    agent <--> interface
-    agent --> tools
+    server <-->|"question / events"| interface
+    cli <-->|"question / events"| interface
+    server -->|"system info, no model"| tools
+    interface -->|"tool requests"| tools
     tools --> system
     interface <--> ollama
     interface <--> sdk
     interface <--> api
+
+    classDef planned stroke-dasharray: 5 5
+    class window,db,ollama,api planned
 ```
 
 ## The parts
@@ -39,6 +45,64 @@ flowchart TD
 **Model backends.** Ollama runs a local model with no internet. The Claude backends provide a stronger model when the machine is online.
 
 **Storage.** Chat history and activity will be kept in a local SQLite database.
+
+## Talking to the brain
+
+`tuxly serve` starts the server and prints one line of JSON when it is ready to accept connections:
+
+```json
+{"event": "ready", "host": "127.0.0.1", "port": 43283, "token": "..."}
+```
+
+| Address | What it does |
+|---|---|
+| `GET /health` | Says that the server is up, with its version |
+| `GET /system` | Runs the `system_overview` and `disk_usage` tools directly, without a model, and returns their text |
+| `WebSocket /chat` | Answers questions, with events as they happen |
+
+### Chat messages
+
+Every message is a JSON object with a `type`. The window sends two kinds:
+
+| Type | Fields | Meaning |
+|---|---|---|
+| `ask` | `question` | Ask a question |
+| `stop` | | Cancel the current answer. Ignored if there is none. |
+
+The brain sends:
+
+| Type | Fields | Meaning |
+|---|---|---|
+| `text` | `text` | The next piece of text |
+| `tool_start` | `id`, `name`, `label` | A tool was requested. `label` is meant for people. |
+| `tool_end` | `id`, `name`, `label`, `duration_ms`, `is_error` | The tool with the same `id` has finished |
+| `done` | `answer` | The answer is complete |
+| `error` | `message` | The answer failed. The message says what to do. |
+| `stopped` | | The answer was cancelled |
+| `rejected` | `message` | The last message was not accepted. A running answer continues. |
+
+Each accepted question ends with exactly one `done`, `error` or `stopped`. A connection answers one question at a time, and each question is answered on its own, without the earlier ones.
+
+The model sometimes says something before it uses a tool, such as "Let me check". That arrives as `text` too. `answer` in `done` leaves it out, so use that as the final version.
+
+A full exchange, where `→` is sent by the window and `←` by the brain:
+
+```text
+→ {"type": "ask", "question": "how full are my disks?"}
+← {"type": "tool_start", "id": "toolu_01", "name": "disk_usage", "label": "checking disk usage"}
+← {"type": "tool_end", "id": "toolu_01", "name": "disk_usage", "label": "checking disk usage", "duration_ms": 34, "is_error": false}
+← {"type": "text", "text": "Your system disk is "}
+← {"type": "text", "text": "75% full."}
+← {"type": "done", "answer": "Your system disk is 75% full."}
+```
+
+### Protection
+
+- **This computer only.** The server listens on `127.0.0.1`, so other devices can't reach it.
+- **Token.** Each start creates a new random token, and every request needs it. REST requests send it as `Authorization: Bearer <token>`. The WebSocket also accepts `?token=<token>`, because browser code can't set headers there. Requests are not logged, so the token doesn't end up in a log.
+- **Origin.** Browsers say which page a request comes from. Only the Tauri window's origin, `tauri://localhost`, is accepted. Programs that send no origin only need the token.
+
+Other programs running as the same user are not kept out, because they could read the token from the process that started the server.
 
 ## Design rules
 
