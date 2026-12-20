@@ -8,15 +8,17 @@ from . import (
     disks_and_partitions,
     largest_files,
     largest_folders,
+    machine_profile,
+    memory,
     network_status,
     recent_logs,
     run_readonly,
     services,
     system_overview,
 )
-from .base import Tool, ToolInputError, ToolRefused, ToolResult
+from .base import Tool, ToolFailed, ToolInputError, ToolRefused, ToolResult
 
-__all__ = ["TOOLS", "Tool", "ToolInputError", "ToolRefused", "ToolResult", "run_tool"]
+__all__ = ["TOOLS", "Tool", "ToolFailed", "ToolInputError", "ToolRefused", "ToolResult", "run_tool"]
 
 TOOLS: dict[str, Tool] = {
     tool.name: tool
@@ -31,6 +33,10 @@ TOOLS: dict[str, Tool] = {
         disks_and_partitions.TOOL,
         cleanup_candidates.TOOL,
         run_readonly.TOOL,
+        machine_profile.TOOL,
+        memory.RECALL,
+        memory.ADD_NOTE,
+        memory.SET_PREFERENCE,
     )
 }
 
@@ -52,3 +58,5 @@ def run_tool(name: str, arguments: dict[str, Any]) -> ToolResult:
         return ToolResult(f"Invalid input: {error}", is_error=True)
     except ToolRefused as error:
         return ToolResult(f"Refused: {error}", is_error=True)
+    except ToolFailed as error:
+        return ToolResult(str(error), is_error=True)

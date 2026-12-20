@@ -9,6 +9,10 @@ class ToolInputError(ValueError):
     """The model passed an argument the tool does not accept."""
 
 
+class ToolFailed(Exception):
+    """The tool could not do its job. The message says why."""
+
+
 class ToolRefused(Exception):
     """The request is not allowed. The message is written so that the model can explain it."""
 

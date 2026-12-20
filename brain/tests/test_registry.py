@@ -8,15 +8,19 @@ from tuxly_brain.tools import TOOLS, run_tool
 
 def test_exactly_these_tools_are_registered():
     assert set(TOOLS) == {
+        "add_note",
         "cleanup_candidates",
         "disk_usage",
         "disks_and_partitions",
         "largest_files",
         "largest_folders",
+        "machine_profile",
         "network_status",
+        "recall_memory",
         "recent_logs",
         "run_readonly",
         "services",
+        "set_preference",
         "system_overview",
     }
 
