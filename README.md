@@ -36,7 +36,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 
 ## How it works
 
-This is the planned design. Today, `tuxly ask` stands in for the window and only the online model is connected.
+This is the planned design. Today, `tuxly ask` stands in for the window and only the online model is connected. The brain's local server exists, but there is no window to use it yet.
 
 You will type a request in the desktop window, which passes it to a Python service on your machine, the brain. The brain asks a model what to do, runs tools to inspect the system, and streams the answer back. Tools are defined once, so they behave the same whichever model is in use.
 
@@ -96,6 +96,8 @@ Tuxly checks your system, explains what it found and suggests a fix. It never ru
 **What leaves your machine:** your question and the results of the checks, which can include log lines, IP addresses, hardware names, and the names of your folders and large files, are sent to Claude to produce the answer.
 
 **API key:** the developer setup doesn't need one. If `ANTHROPIC_API_KEY` is set, it is used instead of the login and the API account is charged. Tuxly warns you when that is the case.
+
+**Local server:** `tuxly serve` starts the server that the desktop window will use. It listens on your machine only and prints its port and a one-time token. [The brain's README](brain/README.md#trying-the-server) shows how to try it by hand.
 
 To work on Tuxly itself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 

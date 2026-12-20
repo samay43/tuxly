@@ -1,0 +1,273 @@
+import asyncio
+import json
+import subprocess
+import sys
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+from websockets.exceptions import InvalidStatus
+from websockets.sync.client import connect
+
+from tuxly_brain import server
+from tuxly_brain.backends import (
+    Backend,
+    BackendError,
+    Done,
+    TextChunk,
+    ToolEnded,
+    ToolStarted,
+)
+
+TOKEN = "test-token"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+CHAT = f"/chat?token={TOKEN}"
+LABEL = "checking disk usage"
+
+
+class ScriptedBackend(Backend):
+    """Plays a fixed script chosen by the question, and calls no model."""
+
+    def __init__(self):
+        self.questions = []
+        self.cancelled = False
+
+    async def _events(self, question):
+        self.questions.append(question)
+        yield TextChunk("Hello")
+        match question:
+            case "offline":
+                raise BackendError("No internet connection.")
+            case "crash":
+                raise RuntimeError("secret detail")
+            case "slow":
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    self.cancelled = True
+                    # Like the real SDK, which takes a while to close and can fail doing so.
+                    await asyncio.sleep(0.05)
+                    raise RuntimeError("closing failed")
+        yield ToolStarted("1", "disk_usage", LABEL)
+        yield ToolEnded("1", "disk_usage", LABEL, duration_ms=5, is_error=False)
+        yield Done("Hello")
+        if question == "slow cleanup":
+            await asyncio.sleep(0.05)
+
+
+@pytest.fixture
+def backend():
+    return ScriptedBackend()
+
+
+@pytest.fixture
+def client(backend):
+    with TestClient(server.create_app(backend, TOKEN)) as client:
+        yield client
+
+
+def ask(websocket, question):
+    websocket.send_json({"type": "ask", "question": question})
+
+
+def receive_until_end(websocket):
+    events = [websocket.receive_json()]
+    while events[-1]["type"] not in ("done", "error", "stopped"):
+        events.append(websocket.receive_json())
+    return events
+
+
+def test_events_arrive_in_order(client):
+    with client.websocket_connect(CHAT) as websocket:
+        ask(websocket, "hi")
+        assert receive_until_end(websocket) == [
+            {"type": "text", "text": "Hello"},
+            {"type": "tool_start", "id": "1", "name": "disk_usage", "label": LABEL},
+            {
+                "type": "tool_end",
+                "id": "1",
+                "name": "disk_usage",
+                "label": LABEL,
+                "duration_ms": 5,
+                "is_error": False,
+            },
+            {"type": "done", "answer": "Hello"},
+        ]
+
+
+def test_stop_cancels_the_answer_and_the_chat_continues(client, backend):
+    with client.websocket_connect(CHAT) as websocket:
+        ask(websocket, "slow")
+        assert websocket.receive_json()["type"] == "text"
+        websocket.send_json({"type": "stop"})
+        assert websocket.receive_json() == {"type": "stopped"}
+        ask(websocket, "hi")
+        events = receive_until_end(websocket)
+        assert [event["type"] for event in events] == ["text", "tool_start", "tool_end", "done"]
+        assert backend.cancelled
+
+
+def test_stop_with_nothing_running_is_ignored(client):
+    with client.websocket_connect(CHAT) as websocket:
+        websocket.send_json({"type": "stop"})
+        ask(websocket, "hi")
+        assert websocket.receive_json()["type"] == "text"
+
+
+def test_a_question_right_after_done_is_accepted(client):
+    with client.websocket_connect(CHAT) as websocket:
+        for _ in range(2):
+            ask(websocket, "slow cleanup")
+            assert receive_until_end(websocket)[-1]["type"] == "done"
+
+
+def test_disconnecting_cancels_the_answer(client, backend):
+    with client.websocket_connect(CHAT) as websocket:
+        ask(websocket, "slow")
+        websocket.receive_json()
+    assert backend.cancelled
+
+
+def test_backend_errors_become_error_events(client):
+    with client.websocket_connect(CHAT) as websocket:
+        ask(websocket, "offline")
+        assert receive_until_end(websocket)[-1] == {
+            "type": "error",
+            "message": "No internet connection.",
+        }
+
+
+def test_unexpected_errors_hide_the_details(client):
+    with client.websocket_connect(CHAT) as websocket:
+        ask(websocket, "crash")
+        assert receive_until_end(websocket)[-1] == {
+            "type": "error",
+            "message": server.INTERNAL_ERROR,
+        }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "not json",
+        "[]",
+        '{"type": "ask"}',
+        '{"type": "ask", "question": "  "}',
+        '{"type": "ask", "question": 5}',
+        '{"type": "run", "command": "ls"}',
+        json.dumps({"type": "ask", "question": "x" * (server.MAX_QUESTION_LENGTH + 1)}),
+    ],
+)
+def test_bad_messages_are_rejected_without_asking(client, backend, text):
+    with client.websocket_connect(CHAT) as websocket:
+        websocket.send_text(text)
+        assert websocket.receive_json()["type"] == "rejected"
+        websocket.send_bytes(b"\x00")
+        assert websocket.receive_json()["type"] == "rejected"
+    assert backend.questions == []
+
+
+def test_a_second_question_is_rejected_while_answering(client, backend):
+    with client.websocket_connect(CHAT) as websocket:
+        ask(websocket, "slow")
+        websocket.receive_json()
+        ask(websocket, "hi")
+        assert websocket.receive_json()["type"] == "rejected"
+    assert backend.questions == ["slow"]
+
+
+def test_system_returns_data_without_the_model(client, backend, commands):
+    commands.reply("free", stdout="Mem: 2000 500 1500")
+    response = client.get("/system", headers=AUTH)
+    assert response.status_code == 200
+    assert set(response.json()) == {"distribution", "kernel", "cpu", "memory", "filesystems"}
+    assert response.json()["memory"] == {"total_bytes": 2000, "used_bytes": 500}
+    assert backend.questions == []
+
+
+def test_health(client):
+    assert client.get("/health", headers=AUTH).json()["status"] == "ok"
+
+
+@pytest.mark.parametrize("path", ["/health", "/system", "/unknown", "/docs", "/openapi.json"])
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Authorization": "Bearer wrong"},
+        {"Authorization": "Bearer "},
+        {"Authorization": f"Basic {TOKEN}"},
+        {"Authorization": "Bearer é".encode()},
+    ],
+)
+def test_requests_without_the_right_token_are_rejected(client, commands, path, headers):
+    assert client.get(path, headers=headers).status_code == 401
+    # Only the WebSocket takes the token from the address.
+    assert client.get(f"{path}?token={TOKEN}", headers=headers).status_code == 401
+    assert commands.calls == []
+
+
+@pytest.mark.parametrize("path", ["/chat", "/chat?token=", "/chat?token=wrong"])
+def test_websocket_without_the_right_token_is_rejected(client, path):
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect(path):
+        pass
+
+
+@pytest.mark.parametrize(
+    "origin", ["https://example.com", "http://localhost", "http://127.0.0.1:8000", "null", ""]
+)
+def test_other_origins_are_rejected_even_with_the_token(client, origin):
+    headers = {"Origin": origin}
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect(CHAT, headers=headers):
+        pass
+    assert client.get("/health", headers={**AUTH, **headers}).status_code == 403
+
+
+def test_the_window_can_connect(client):
+    origin = {"Origin": "tauri://localhost"}
+    with client.websocket_connect(CHAT, headers=origin) as websocket:
+        ask(websocket, "hi")
+        assert receive_until_end(websocket)[-1]["type"] == "done"
+    response = client.get("/health", headers={**AUTH, **origin})
+    assert response.headers["access-control-allow-origin"] == "tauri://localhost"
+    preflight = {"Access-Control-Request-Method": "GET"}
+    preflight["Access-Control-Request-Headers"] = "authorization"
+    assert client.options("/system", headers={**origin, **preflight}).status_code == 200
+    preflight["Origin"] = "https://example.com"
+    assert client.options("/system", headers=preflight).status_code == 400
+
+
+def test_listens_on_localhost_only():
+    with server.open_socket() as sock:
+        assert sock.getsockname()[0] == "127.0.0.1"
+
+
+def test_the_real_server():
+    """Start `tuxly serve` itself. It asks no question, so it calls no model."""
+    command = [
+        sys.executable,
+        "-c",
+        "import sys; from tuxly_brain.cli import main; sys.exit(main())",
+    ]
+    process = subprocess.Popen(
+        [*command, "serve"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    try:
+        ready = json.loads(process.stdout.readline())
+        assert ready["event"] == "ready"
+        assert ready["host"] == "127.0.0.1"
+        address = f"127.0.0.1:{ready['port']}"
+        auth = {"Authorization": f"Bearer {ready['token']}"}
+        health = httpx2.get(f"http://{address}/health", headers=auth, timeout=20)
+        assert health.status_code == 200
+        with pytest.raises(InvalidStatus) as refused:
+            connect(f"ws://{address}/chat?token=wrong")
+        assert refused.value.response.status_code == 403
+        with connect(f"ws://{address}/chat?token={ready['token']}") as websocket:
+            websocket.send("not json")
+            assert json.loads(websocket.recv(timeout=10))["type"] == "rejected"
+    finally:
+        process.terminate()
+        _, errors = process.communicate(timeout=20)
+    assert ready["token"] not in errors

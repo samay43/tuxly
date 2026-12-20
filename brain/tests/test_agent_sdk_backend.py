@@ -1,18 +1,27 @@
 import asyncio
+import dataclasses
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import pytest
 from claude_agent_sdk import (
     AssistantMessage,
     CLINotFoundError,
     ResultMessage,
+    StreamEvent,
     SystemMessage,
     TextBlock,
+    ToolResultBlock,
     ToolUseBlock,
+    UserMessage,
     query,
 )
 
-from tuxly_brain.backends import Answer, BackendError, ToolStarted, agent_sdk
+from tuxly_brain.backends import Done, Failed, TextChunk, ToolEnded, ToolStarted, agent_sdk
 from tuxly_brain.backends.agent_sdk import AgentSdkBackend, build_options
+from tuxly_brain.prompts import load_system_prompt
 from tuxly_brain.tools import TOOLS
 
 EXPECTED_TOOLS = {
@@ -38,6 +47,73 @@ def test_options_turn_off_everything_but_our_tools(tmp_path):
     assert options.setting_sources == []
     assert options.skills == []
     assert options.verbatim_prompts is True
+
+
+def test_options_use_only_our_instructions(tmp_path):
+    options = build_options(str(tmp_path))
+    # A plain string replaces the SDK's prompt. A preset would be a dict.
+    assert options.system_prompt == load_system_prompt()
+    assert options.setting_sources == []
+    assert options.add_dirs == []
+
+
+@pytest.fixture
+def fake_api():
+    """A local stand-in for the model's API. It records requests and answers with an error."""
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            self.send_response(400)
+            self.end_headers()
+            self.wfile.write(b'{"type": "error", "error": {"type": "invalid_request_error"}}')
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}", requests
+    server.shutdown()
+    server.server_close()
+
+
+def test_sdk_really_sends_only_our_instructions(tmp_path, monkeypatch, fake_api):
+    """Read what the real SDK sends, with instruction files placed where it could find them."""
+    address, requests = fake_api
+    home, project = tmp_path / "home", tmp_path / "project"
+    for folder in (home / ".claude", project / ".claude"):
+        folder.mkdir(parents=True)
+        (folder / "CLAUDE.md").write_text("PLANTED")
+        (folder / "settings.json").write_text('{"outputStyle": "PLANTED", "language": "PLANTED"}')
+    (project / "CLAUDE.md").write_text("PLANTED")
+    (project / "CLAUDE.local.md").write_text("PLANTED")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+
+    options = build_options(str(project))
+    env = {**options.env, "ANTHROPIC_BASE_URL": address, "ANTHROPIC_API_KEY": "fake"}
+    options = dataclasses.replace(options, env=env)
+
+    async def send():
+        async for _ in query(prompt="hi", options=options):
+            pass
+
+    # The fake API always answers with an error, which the SDK raises.
+    with pytest.raises(Exception, match="API Error"):
+        asyncio.run(asyncio.wait_for(send(), 60))
+
+    chats = [request for request in requests if "messages" in request]
+    assert chats
+    for chat in chats:
+        assert "PLANTED" not in json.dumps(chat)
+        texts = [block["text"] for block in chat["system"]]
+        assert load_system_prompt().strip() in texts[-1]
+        # Apart from ours there are only a version header and one line that names the SDK.
+        assert all(len(text) < 200 for text in texts[:-1])
+        assert len(texts[-1]) < len(load_system_prompt()) + 50
 
 
 def test_sdk_really_exposes_only_our_tools(tmp_path, monkeypatch):
@@ -103,42 +179,68 @@ def ask(monkeypatch, *messages):
     return asyncio.run(collect())
 
 
-def test_ask_yields_progress_then_the_answer(monkeypatch):
+def stream(text):
+    delta = {"type": "text_delta", "text": text}
+    event = {"type": "content_block_delta", "index": 0, "delta": delta}
+    return StreamEvent(uuid="u", session_id="s", event=event)
+
+
+def failure_message(monkeypatch, *messages):
+    [event] = ask(monkeypatch, *messages)
+    assert isinstance(event, Failed)
+    return event.message
+
+
+def test_ask_streams_text_and_tools_then_the_answer(monkeypatch):
     use = ToolUseBlock(id="1", name="mcp__tuxly__services", input={})
+    clock = iter([10.0, 10.25])
+    monkeypatch.setattr(agent_sdk, "time", SimpleNamespace(monotonic=lambda: next(clock)))
     events = ask(
         monkeypatch,
         init(sorted(EXPECTED_TOOLS)),
+        StreamEvent(uuid="u", session_id="s", event={"type": "message_start"}),
+        stream("Let me "),
+        stream("look."),
         AssistantMessage(content=[TextBlock(text="Let me look."), use], model="m"),
+        UserMessage(content=[ToolResultBlock(tool_use_id="1", content="ok")]),
+        stream("All fine."),
+        AssistantMessage(content=[TextBlock(text="All fine.")], model="m"),
         result(result="All fine."),
     )
-    assert events == [ToolStarted("services"), Answer("All fine.")]
+    label = TOOLS["services"].progress
+    assert events == [
+        TextChunk("Let me "),
+        TextChunk("look."),
+        ToolStarted("1", "services", label),
+        ToolEnded("1", "services", label, duration_ms=250, is_error=False),
+        TextChunk("All fine."),
+        Done("All fine."),
+    ]
 
 
 def test_ask_stops_if_an_unexpected_tool_appears(monkeypatch):
-    with pytest.raises(BackendError, match="Bash"):
-        ask(monkeypatch, init([*EXPECTED_TOOLS, "Bash"]), result(result="never shown"))
+    message = failure_message(
+        monkeypatch, init([*EXPECTED_TOOLS, "Bash"]), result(result="never shown")
+    )
+    assert "Bash" in message
 
 
 def test_not_logged_in_explains_what_to_do(monkeypatch):
     failed = AssistantMessage(content=[], model="m", error="authentication_failed")
-    with pytest.raises(BackendError, match="Not logged in(.|\n)*/login"):
-        ask(monkeypatch, failed, result(is_error=True, result="Not logged in"))
+    message = failure_message(monkeypatch, failed, result(is_error=True, result="Not logged in"))
+    assert "Not logged in" in message
+    assert "/login" in message
 
 
 def test_offline_is_explained(monkeypatch):
     failure = {"is_error": True, "result": "API Error", "terminal_reason": "api_error"}
-    with pytest.raises(BackendError, match="needs an internet connection"):
-        ask(monkeypatch, result(**failure))
-    with pytest.raises(BackendError) as error:
-        ask(monkeypatch, result(**failure, api_error_status=529))
-    assert "internet" not in str(error.value)
+    assert "needs an internet connection" in failure_message(monkeypatch, result(**failure))
+    overloaded = failure_message(monkeypatch, result(**failure, api_error_status=529))
+    assert "internet" not in overloaded
 
 
-def test_sdk_errors_become_backend_errors(monkeypatch):
-    with pytest.raises(BackendError, match="Too many turns"):
-        ask(
-            monkeypatch,
-            result(is_error=True, subtype="error_max_turns", errors=["Too many turns"]),
-        )
-    with pytest.raises(BackendError, match="not found"):
-        ask(monkeypatch, CLINotFoundError("Claude Code not found"))
+def test_sdk_errors_become_error_events(monkeypatch):
+    too_many = result(is_error=True, subtype="error_max_turns", errors=["Too many turns"])
+    assert "Too many turns" in failure_message(monkeypatch, too_many)
+    missing = CLINotFoundError("Claude Code not found")
+    assert "not found" in failure_message(monkeypatch, missing)

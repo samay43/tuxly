@@ -1,6 +1,6 @@
 # Tuxly brain
 
-The Python side of Tuxly. It holds the tools and the model backends, and provides the `tuxly ask` command. 🚧 The local server that the desktop window connects to is still to come.
+The Python side of Tuxly. It holds the tools and the model backends, and provides the `tuxly ask` and `tuxly serve` commands.
 
 ## Development setup
 
@@ -22,10 +22,36 @@ pytest
 ## Layout
 
 - `src/tuxly_brain/cli.py`: the `tuxly` command
+- `src/tuxly_brain/server.py`: the local server for the desktop window
 - `src/tuxly_brain/tools/`: the read-only tools and the registry that lists them
 - `src/tuxly_brain/backends/`: the backend interface, and the one backend that exists so far
 - `src/tuxly_brain/prompts/`: the system prompt
 - `tests/`: the tests, which run no system commands and call no model
+
+## Trying the server
+
+Start it in one terminal:
+
+```bash
+tuxly serve --port 8765
+```
+
+It prints one line with the port and a token, which is new on every start. In a second terminal, with the virtual environment active, paste the token:
+
+```bash
+TOKEN="paste the token here"
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8765/health
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8765/system
+websockets "ws://127.0.0.1:8765/chat?token=$TOKEN"
+```
+
+The last command opens a chat. Type a message and press Enter:
+
+```json
+{"type": "ask", "question": "how full are my disks?"}
+```
+
+Send `{"type": "stop"}` to cancel an answer, and press Ctrl+D to leave. The [message format](../docs/architecture.md#talking-to-the-brain) lists every message.
 
 ## Adding a tool
 

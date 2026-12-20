@@ -1,5 +1,27 @@
 """Model backends. Each one connects a model to the shared tool registry."""
 
-from .base import Answer, Backend, BackendError, Event, ToolStarted
+from .base import (
+    Backend,
+    BackendError,
+    Done,
+    Event,
+    Failed,
+    TextChunk,
+    ToolEnded,
+    ToolStarted,
+    event_to_dict,
+    tool_label,
+)
 
-__all__ = ["Answer", "Backend", "BackendError", "Event", "ToolStarted"]
+__all__ = [
+    "Backend",
+    "BackendError",
+    "Done",
+    "Event",
+    "Failed",
+    "TextChunk",
+    "ToolEnded",
+    "ToolStarted",
+    "event_to_dict",
+    "tool_label",
+]

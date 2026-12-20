@@ -2,7 +2,11 @@
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass
+from contextlib import aclosing
+from dataclasses import asdict, dataclass
+from typing import Any, ClassVar
+
+from ..tools import TOOLS
 
 
 class BackendError(Exception):
@@ -10,20 +14,61 @@ class BackendError(Exception):
 
 
 @dataclass(frozen=True)
-class ToolStarted:
-    """The model asked for a tool from the registry."""
+class TextChunk:
+    """A piece of text from the model, as it is written."""
 
-    name: str
-
-
-@dataclass(frozen=True)
-class Answer:
-    """The finished answer."""
-
+    type: ClassVar[str] = "text"
     text: str
 
 
-Event = ToolStarted | Answer
+@dataclass(frozen=True)
+class ToolStarted:
+    """The model asked for a tool from the registry. `id` pairs it with its ToolEnded."""
+
+    type: ClassVar[str] = "tool_start"
+    id: str
+    name: str
+    label: str
+
+
+@dataclass(frozen=True)
+class ToolEnded:
+    type: ClassVar[str] = "tool_end"
+    id: str
+    name: str
+    label: str
+    duration_ms: int
+    is_error: bool
+
+
+@dataclass(frozen=True)
+class Done:
+    """The answer is finished.
+
+    `answer` is the whole final answer, without anything the model said between tools.
+    """
+
+    type: ClassVar[str] = "done"
+    answer: str
+
+
+@dataclass(frozen=True)
+class Failed:
+    """The answer could not be finished. The message is written for the user."""
+
+    type: ClassVar[str] = "error"
+    message: str
+
+
+Event = TextChunk | ToolStarted | ToolEnded | Done | Failed
+
+
+def event_to_dict(event: Event) -> dict[str, Any]:
+    return {"type": event.type, **asdict(event)}
+
+
+def tool_label(name: str) -> str:
+    return TOOLS[name].progress if name in TOOLS else name
 
 
 class Backend(ABC):
@@ -33,6 +78,15 @@ class Backend(ABC):
     `run_tool`. It contains no tool logic of its own.
     """
 
+    async def ask(self, question: str) -> AsyncGenerator[Event, None]:
+        """Yield events as they happen. The last one is always either Done or Failed."""
+        try:
+            async with aclosing(self._events(question)) as events:
+                async for event in events:
+                    yield event
+        except BackendError as error:
+            yield Failed(str(error))
+
     @abstractmethod
-    def ask(self, question: str) -> AsyncGenerator[Event, None]:
-        """Yield a ToolStarted for each tool used, then one Answer. Raises BackendError."""
+    def _events(self, question: str) -> AsyncGenerator[Event, None]:
+        """Yield text and tool events, then Done. Raise BackendError if that isn't possible."""

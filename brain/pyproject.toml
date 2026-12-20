@@ -10,6 +10,9 @@ requires-python = ">=3.11"
 dynamic = ["version"]
 dependencies = [
   "claude-agent-sdk>=0.2.199,<0.3",
+  "fastapi>=0.168",
+  "uvicorn>=0.58",
+  "websockets>=17.0",
 ]
 
 [project.scripts]
@@ -17,6 +20,7 @@ tuxly = "tuxly_brain.cli:main"
 
 [project.optional-dependencies]
 dev = [
+  "httpx2>=2.18",
   "jsonschema>=4.20",
   "pytest>=9.0",
   "ruff>=0.17",
