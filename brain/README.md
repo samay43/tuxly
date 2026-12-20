@@ -59,4 +59,6 @@ Send `{"type": "stop"}` to cancel an answer, and press Ctrl+D to leave. The [mes
 2. Run commands only through `run_command`, with a fixed argument list. Validate every input and raise `ToolInputError` for bad ones.
 3. Add it to `TOOLS` in `tools/__init__.py`. Every backend then offers it automatically.
 
+Often no new tool is needed. The `run_readonly` tool runs any command listed in `tools/allowlist.yaml`, and the notes at the top of that file explain the format. Only add forms that can't change the system, and add the dangerous forms of the same command to the refused ones in `tests/test_run_readonly.py`.
+
 See [the architecture overview](../docs/architecture.md) for how the brain fits into the rest of Tuxly.

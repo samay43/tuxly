@@ -40,7 +40,7 @@ flowchart TD
 
 **Brain (`brain/`).** Runs the agent. It receives messages from the window, asks a model what to do, runs tools and streams the answer back. The connection stays on `localhost` and also carries approval requests and answers.
 
-**Tools.** Functions that inspect the system and, later, change it.
+**Tools.** Functions that inspect the system and, later, change it. Most do one job. `run_readonly` runs any command from `allowlist.yaml`, a reviewed list that says exactly which arguments each command may have.
 
 **Model backends.** Ollama runs a local model with no internet. The Claude backends provide a stronger model when the machine is online.
 
@@ -135,5 +135,7 @@ Other programs running as the same user are not kept out, because they could rea
 **One brain, many backends.** Tools are defined once, and every backend uses the same ones. A backend only translates between the brain and a model, so it must not contain tool logic. This keeps behaviour the same online and offline.
 
 **Read-only first.** Tools can only read the system until the Approve / Deny card exists in milestone 4. After that, the default is to ask before every change.
+
+**Allowed, not filtered.** A command runs only if the list accounts for every one of its arguments. Nothing goes through a shell, and nothing on the list runs as root. Output is limited in time and length, and text that looks like a secret is hidden before a model sees it.
 
 **No password handling.** Root commands will go through the system's own password prompt (polkit / `pkexec`). Tuxly will never see or store the password.

@@ -5,7 +5,11 @@ import pytest
 from tuxly_brain.tools import TOOLS, run_tool
 from tuxly_brain.tools.runner import MAX_OUTPUT_CHARS, run_command, truncate
 
-REQUIRED = {"largest_folders": {"path": "home"}, "largest_files": {"path": "home"}}
+REQUIRED = {
+    "largest_folders": {"path": "home"},
+    "largest_files": {"path": "home"},
+    "run_readonly": {"command": "uptime"},
+}
 
 
 def test_command_missing(commands):

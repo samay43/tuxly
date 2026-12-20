@@ -10,12 +10,13 @@ from . import (
     largest_folders,
     network_status,
     recent_logs,
+    run_readonly,
     services,
     system_overview,
 )
-from .base import Tool, ToolInputError, ToolResult
+from .base import Tool, ToolInputError, ToolRefused, ToolResult
 
-__all__ = ["TOOLS", "Tool", "ToolInputError", "ToolResult", "run_tool"]
+__all__ = ["TOOLS", "Tool", "ToolInputError", "ToolRefused", "ToolResult", "run_tool"]
 
 TOOLS: dict[str, Tool] = {
     tool.name: tool
@@ -29,6 +30,7 @@ TOOLS: dict[str, Tool] = {
         largest_files.TOOL,
         disks_and_partitions.TOOL,
         cleanup_candidates.TOOL,
+        run_readonly.TOOL,
     )
 }
 
@@ -48,3 +50,5 @@ def run_tool(name: str, arguments: dict[str, Any]) -> ToolResult:
         return ToolResult(tool.func(**arguments))
     except ToolInputError as error:
         return ToolResult(f"Invalid input: {error}", is_error=True)
+    except ToolRefused as error:
+        return ToolResult(f"Refused: {error}", is_error=True)

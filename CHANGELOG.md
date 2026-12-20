@@ -6,6 +6,8 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Added
 
+- `run_readonly` tool: Tuxly can run commands from a reviewed list of read-only ones, for questions about sound, Bluetooth, hardware, packages, logs, the network and developer tools.
+- Text that looks like a password, token or key is hidden from tool results before a model sees it.
 - `tuxly serve` command: a local server for the desktop window. It streams answers over a WebSocket and reports on the system over REST, and only accepts connections that have its token.
 - Answers are streamed from the model as events: text, tool progress, the finished answer and errors.
 - Read-only diagnostic tools and `tuxly ask` command.

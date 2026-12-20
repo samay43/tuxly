@@ -1,0 +1,105 @@
+"""Runs one command from the allowlist."""
+
+import os
+import re
+from collections.abc import Sequence
+from typing import Any
+
+from .allowlist import ALLOWLIST
+from .base import Tool, ToolRefused
+from .runner import run_command, section
+
+MAX_ARGUMENTS = 12
+# The list alone already refuses these. Naming them gives the model a clearer answer.
+SHELL_SYNTAX = re.compile(r"[\s|&;<>$`*?\[\](){}!\\'\"~#]")
+
+
+def _check(command: str, arguments: Sequence[str]) -> None:
+    allowed = ALLOWLIST.get(command) if isinstance(command, str) else None
+    if allowed is None:
+        raise ToolRefused(
+            f"{command!r:.80} is not on Tuxly's list of read-only commands. "
+            f"The list has: {', '.join(ALLOWLIST)}."
+        )
+    if isinstance(arguments, str) or not all(isinstance(word, str) for word in arguments):
+        raise ToolRefused('arguments must be a list of words, such as ["status", "bluetooth"].')
+    if len(arguments) > MAX_ARGUMENTS:
+        raise ToolRefused(f"more than {MAX_ARGUMENTS} arguments.")
+    for word in arguments:
+        if SHELL_SYNTAX.search(word):
+            raise ToolRefused(
+                f"{word!r:.80} contains spaces or shell syntax. Tuxly runs one command at a time, "
+                "without a shell, so pipes, redirects, wildcards and chained commands don't work."
+            )
+    if not allowed.allows(arguments):
+        shown = " ".join([command, *arguments])
+        raise ToolRefused(
+            f"`{shown:.200}` is not on Tuxly's list of read-only commands. "
+            f"For {command}, the list has: {allowed.usage()}"
+        )
+
+
+def run_readonly(command: str, arguments: Sequence[str] = ()) -> str:
+    _check(command, arguments)
+    if os.geteuid() == 0:
+        raise ToolRefused("Tuxly is running as root, and never runs these commands as root.")
+    allowed = ALLOWLIST[command]
+    result = run_command(
+        [command, *allowed.before, *arguments],
+        timeout=allowed.timeout,
+        user_path=allowed.user_path,
+    )
+    title = " ".join([command, *arguments])
+    return section(title, result.stdout, result.note, keep_end=allowed.newest_last)
+
+
+def _detail(request: dict[str, Any]) -> str | None:
+    """Show the user the exact command, if it is one that will run."""
+    command, arguments = request.get("command"), request.get("arguments", [])
+    try:
+        _check(command, arguments)
+    except (ToolRefused, TypeError):
+        return None
+    return f"running {' '.join([command, *arguments])}"
+
+
+def _description() -> str:
+    commands = "\n".join(
+        f"- {command.usage()}: {command.description}" for command in ALLOWLIST.values()
+    )
+    return (
+        "Run one read-only command from a fixed list, for details the other tools don't cover. "
+        "It runs without a shell and never as root. Anything not on the list is refused, "
+        "including other options. A command that is not installed is reported as such, which is "
+        "normal for the other distribution's package tools. Developer tools that are set up by a "
+        "shell profile, such as nvm, may not be found.\n\n"
+        f"Allowed, with alternatives separated by |:\n{commands}"
+    )
+
+
+TOOL = Tool(
+    name="run_readonly",
+    description=_description(),
+    progress="asking for a command that is not allowed",
+    detail=_detail,
+    input_schema={
+        "type": "object",
+        "properties": {
+            "command": {
+                "type": "string",
+                "description": "The command's name.",
+                "enum": list(ALLOWLIST),
+            },
+            "arguments": {
+                "type": "array",
+                "description": 'The arguments, one word each, e.g. ["status", "bluetooth"].',
+                "items": {"type": "string"},
+                "maxItems": MAX_ARGUMENTS,
+                "default": [],
+            },
+        },
+        "required": ["command"],
+        "additionalProperties": False,
+    },
+    func=run_readonly,
+)

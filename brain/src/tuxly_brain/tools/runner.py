@@ -9,6 +9,8 @@ import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from .redact import redact
+
 TIMEOUT_SECONDS = 10
 MAX_OUTPUT_CHARS = 8000
 
@@ -29,7 +31,17 @@ class CommandResult:
     returncode: int | None = None
 
 
-def run_command(argv: Sequence[str], timeout: int = TIMEOUT_SECONDS) -> CommandResult:
+def _search_path(user_path: bool) -> str:
+    if not user_path:
+        return SEARCH_PATH
+    # Only full paths, so that a program in the current folder is never picked up.
+    own = [folder for folder in os.environ.get("PATH", "").split(":") if folder.startswith("/")]
+    return ":".join([*own, SEARCH_PATH])
+
+
+def run_command(
+    argv: Sequence[str], timeout: int = TIMEOUT_SECONDS, *, user_path: bool = False
+) -> CommandResult:
     name = argv[0]
     try:
         done = subprocess.run(
@@ -40,7 +52,9 @@ def run_command(argv: Sequence[str], timeout: int = TIMEOUT_SECONDS) -> CommandR
             errors="replace",
             timeout=timeout,
             # A fixed locale keeps the output in English, whatever the desktop language is.
-            env={**os.environ, "PATH": SEARCH_PATH, "LC_ALL": "C.UTF-8"},
+            env={**os.environ, "PATH": _search_path(user_path), "LC_ALL": "C.UTF-8"},
+            # Some tools read settings from the folder they start in.
+            cwd="/",
             check=False,
         )
     except FileNotFoundError:
@@ -76,7 +90,9 @@ def truncate(text: str, *, keep_end: bool = False) -> str:
 
 
 def section(title: str, body: str, note: str = "", *, keep_end: bool = False) -> str:
-    """Format one part of a tool's report."""
+    """Format one part of a tool's report, without secrets."""
+    # Before cutting, so that no half of a secret is left at the edge.
+    body, note = redact(body), redact(note)
     parts = [f"## {title}"]
     if body:
         parts.append(truncate(body, keep_end=keep_end))

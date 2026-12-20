@@ -32,6 +32,7 @@ EXPECTED_TOOLS = {
     "mcp__tuxly__largest_folders",
     "mcp__tuxly__network_status",
     "mcp__tuxly__recent_logs",
+    "mcp__tuxly__run_readonly",
     "mcp__tuxly__services",
     "mcp__tuxly__system_overview",
 }
