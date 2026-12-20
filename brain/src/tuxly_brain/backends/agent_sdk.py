@@ -1,6 +1,5 @@
 """Online backend that uses the Claude Agent SDK and the login already on this machine."""
 
-import asyncio
 import tempfile
 import time
 from collections.abc import AsyncGenerator
@@ -23,7 +22,7 @@ from claude_agent_sdk import (
 )
 
 from ..prompts import load_system_prompt
-from ..tools import TOOLS, Tool, run_tool
+from ..tools import TOOLS, Approve, ChangeTool, Tool, use_tool
 from .base import (
     Backend,
     BackendError,
@@ -47,10 +46,9 @@ OFFLINE_HINT = (
 MAX_RETRIES = "3"
 
 
-def _sdk_tool(tool: Tool) -> SdkMcpTool[Any]:
+def _sdk_tool(tool: Tool | ChangeTool, approve: Approve | None) -> SdkMcpTool[Any]:
     async def handler(arguments: dict[str, Any]) -> dict[str, Any]:
-        # Tools wait on commands, so a thread keeps the event loop free.
-        result = await asyncio.to_thread(run_tool, tool.name, arguments)
+        result = await use_tool(tool.name, arguments, approve)
         return {"content": [{"type": "text", "text": result.text}], "is_error": result.is_error}
 
     return SdkMcpTool(
@@ -61,7 +59,7 @@ def _sdk_tool(tool: Tool) -> SdkMcpTool[Any]:
     )
 
 
-def build_options(cwd: str) -> ClaudeAgentOptions:
+def build_options(cwd: str, approve: Approve | None = None) -> ClaudeAgentOptions:
     """SDK options that leave the model with Tuxly's tools and nothing else."""
     return ClaudeAgentOptions(
         # A plain string replaces the SDK's own system prompt. The SDK still adds a note with the
@@ -72,7 +70,7 @@ def build_options(cwd: str) -> ClaudeAgentOptions:
         tools=[],
         mcp_servers={
             SERVER_NAME: create_sdk_mcp_server(
-                SERVER_NAME, tools=[_sdk_tool(tool) for tool in TOOLS.values()]
+                SERVER_NAME, tools=[_sdk_tool(tool, approve) for tool in TOOLS.values()]
             )
         },
         strict_mcp_config=True,
@@ -117,13 +115,15 @@ def _text_delta(message: StreamEvent) -> str:
 
 
 class AgentSdkBackend(Backend):
-    async def _events(self, question: str) -> AsyncGenerator[Event, None]:
+    async def _events(self, question: str, approve: Approve | None) -> AsyncGenerator[Event, None]:
         login_failed = False
         running: dict[str, tuple[str, str, float]] = {}
         # An empty working folder means no project files can leak into the conversation.
         with tempfile.TemporaryDirectory(prefix="tuxly-") as cwd:
             try:
-                async with aclosing(query(prompt=question, options=build_options(cwd))) as messages:
+                async with aclosing(
+                    query(prompt=question, options=build_options(cwd, approve))
+                ) as messages:
                     async for message in messages:
                         if isinstance(message, SystemMessage) and message.subtype == "init":
                             _check_tools(message.data["tools"])

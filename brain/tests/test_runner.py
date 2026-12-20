@@ -11,8 +11,10 @@ REQUIRED = {
     "run_readonly": {"command": "uptime"},
 }
 
-# These only use Tuxly's own memory.
-COMMAND_TOOLS = sorted(set(TOOLS) - {"recall_memory", "add_note", "set_preference"})
+# The others use Tuxly's own memory, or make changes and have their own tests.
+COMMAND_TOOLS = sorted(
+    set(TOOLS) - {"recall_memory", "add_note", "set_preference", "change_service"}
+)
 
 
 def test_command_missing(commands):

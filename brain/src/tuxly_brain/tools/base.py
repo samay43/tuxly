@@ -1,8 +1,8 @@
 """What a tool is. Nothing here knows about any particular model."""
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 
 class ToolInputError(ValueError):
@@ -33,6 +33,42 @@ class Tool:
     progress: str
     input_schema: dict[str, Any]
     func: Callable[..., str]
+    detail: Callable[[dict[str, Any]], str | None] = lambda arguments: None
+
+
+@dataclass(frozen=True)
+class Change:
+    """One change to the system, ready to be shown to the user and then made.
+
+    Everything here is written by Tuxly, not by the model, except `reason`. `make` runs only after
+    the user has approved, and does exactly what `command` says.
+    """
+
+    command: str
+    explanation: str
+    risk: Literal["low", "medium", "high"]
+    needs_root: bool
+    make: Callable[[], str]
+    reason: str = ""
+
+
+# Shows a change to the user and returns True only if they say yes.
+Approve = Callable[[Change], Awaitable[bool]]
+
+
+@dataclass(frozen=True)
+class ChangeTool:
+    """A tool that changes the system.
+
+    `plan` checks the arguments and returns the change, without making it. It can't be run like a
+    Tool: the only way to make the change is `use_tool`, which asks the user first.
+    """
+
+    name: str
+    description: str
+    progress: str
+    input_schema: dict[str, Any]
+    plan: Callable[..., Change]
     detail: Callable[[dict[str, Any]], str | None] = lambda arguments: None
 
 

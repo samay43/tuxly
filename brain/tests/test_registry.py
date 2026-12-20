@@ -3,12 +3,13 @@ import inspect
 import pytest
 from jsonschema import Draft202012Validator
 
-from tuxly_brain.tools import TOOLS, run_tool
+from tuxly_brain.tools import TOOLS, ChangeTool, run_tool
 
 
 def test_exactly_these_tools_are_registered():
     assert set(TOOLS) == {
         "add_note",
+        "change_service",
         "cleanup_candidates",
         "disk_usage",
         "disks_and_partitions",
@@ -31,7 +32,9 @@ def test_tool_is_fully_described(tool):
     Draft202012Validator.check_schema(tool.input_schema)
     assert tool.input_schema["type"] == "object"
     assert tool.input_schema["additionalProperties"] is False
-    parameters = inspect.signature(tool.func).parameters
+    parameters = inspect.signature(
+        tool.plan if isinstance(tool, ChangeTool) else tool.func
+    ).parameters
     assert set(tool.input_schema["properties"]) == set(parameters)
     required = {name for name, p in parameters.items() if p.default is p.empty}
     assert set(tool.input_schema.get("required", [])) == required

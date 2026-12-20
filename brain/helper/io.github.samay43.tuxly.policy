@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<policyconfig>
+  <vendor>Tuxly</vendor>
+  <vendor_url>https://github.com/samay43/tuxly</vendor_url>
+
+  <action id="io.github.samay43.tuxly.make-change">
+    <description>Make a change to the system with Tuxly</description>
+    <message>Tuxly needs your password to make the change you just approved</message>
+    <defaults>
+      <!-- Only for someone sitting at this computer, not over a remote connection. -->
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <!-- Ask for the password, and remember it for a few minutes. -->
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/tuxly-helper</annotate>
+  </action>
+</policyconfig>
