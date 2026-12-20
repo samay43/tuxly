@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { BrainEvent } from "./brain";
-import { chatReducer, type Turn } from "./chat";
+import { chatReducer, commandOf, type ToolRun, type Turn } from "./chat";
 
 const START: BrainEvent = { type: "tool_start", id: "1", name: "a_tool", label: "checking" };
 const END: BrainEvent = { ...START, type: "tool_end", duration_ms: 34, is_error: false };
@@ -49,4 +49,11 @@ test("trying again replaces the failed turn, and a new chat clears everything", 
   expect(retried).toMatchObject([{ question: "q", status: "answering", tools: [] }]);
   expect(retried[0]?.id).not.toBe(failed[0]?.id);
   expect(chatReducer(retried, { type: "clear" })).toEqual([]);
+});
+
+test("only the label of a command that runs contains a command", () => {
+  const run = (name: string, label: string): ToolRun => ({ id: "1", name, label, status: "done" });
+  expect(commandOf(run("run_readonly", "running lspci -nnk"))).toBe("lspci -nnk");
+  expect(commandOf(run("run_readonly", "asking for a command that is not allowed"))).toBeNull();
+  expect(commandOf(run("services", "running checks"))).toBeNull();
 });

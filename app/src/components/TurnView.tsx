@@ -1,4 +1,4 @@
-import type { ToolRun, Turn } from "../chat";
+import { commandOf, type ToolRun, type Turn } from "../chat";
 import { capitalize, formatDuration } from "../format";
 import { Icon } from "./Icon";
 import { Markdown } from "./Markdown";
@@ -11,6 +11,7 @@ const TOOL_ICONS = {
 } as const;
 
 function ToolLine({ tool }: { tool: ToolRun }) {
+  const command = commandOf(tool);
   return (
     <li className={`tool tool-${tool.status}`}>
       <Icon
@@ -20,7 +21,14 @@ function ToolLine({ tool }: { tool: ToolRun }) {
         className={tool.status === "running" ? "spin" : undefined}
       />
       <span>
-        {capitalize(tool.label)}
+        {command ? (
+          <>
+            Running{" "}
+            <code translate="no">{command}</code>
+          </>
+        ) : (
+          capitalize(tool.label)
+        )}
         {tool.status === "running" && "…"}
         {tool.status === "failed" && " — didn’t work"}
         {tool.status === "stopped" && " — stopped"}

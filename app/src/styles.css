@@ -332,6 +332,11 @@ pre,
   color: var(--text-faint);
 }
 
+.tool code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .tool-done svg {
   color: var(--ok);
 }
@@ -829,9 +834,11 @@ pre,
   font-size: 13px;
 }
 
-.activity .mono {
+.activity-name {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .activity-result {

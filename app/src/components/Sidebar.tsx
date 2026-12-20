@@ -7,9 +7,8 @@ export function Sidebar({ onNewChat }: { onNewChat: () => void }) {
         <Icon name="plus" size={15} />
         New Chat
       </button>
-      <p className="side-note">Chats aren’t saved yet.</p>
       <p className="side-note">
-        Tuxly doesn’t remember earlier questions either, so put all the details in each one.
+        Chats aren’t saved yet. Tuxly keeps short notes about past problems on this computer.
       </p>
     </aside>
   );
