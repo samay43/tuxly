@@ -1,4 +1,4 @@
-import type { ToolRun, Turn } from "../chat";
+import { commandOf, type ToolRun, type Turn } from "../chat";
 import { formatDuration } from "../format";
 
 function result(tool: ToolRun): string {
@@ -18,14 +18,17 @@ export function ActivityPanel({ turns }: { turns: Turn[] }) {
       <p className="card-note">Checks Tuxly ran in this chat</p>
       {runs.length > 0 ? (
         <ol className="activity">
-          {runs.map(({ key, tool }) => (
-            <li key={key}>
-              <span className="mono" translate="no">
-                {tool.name}
-              </span>
-              <span className={`activity-result activity-${tool.status}`}>{result(tool)}</span>
-            </li>
-          ))}
+          {runs.map(({ key, tool }) => {
+            const name = commandOf(tool) ?? tool.name;
+            return (
+              <li key={key}>
+                <span className="mono activity-name" title={name} translate="no">
+                  {name}
+                </span>
+                <span className={`activity-result activity-${tool.status}`}>{result(tool)}</span>
+              </li>
+            );
+          })}
         </ol>
       ) : (
         <p className="card-empty">

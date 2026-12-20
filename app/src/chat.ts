@@ -10,6 +10,16 @@ export interface ToolRun {
   durationMs?: number;
 }
 
+/**
+ * The command in a label such as "running lspci -nnk", or null if the check isn't one command.
+ * `run_readonly` uses another label when it refuses a command.
+ */
+export function commandOf(tool: ToolRun): string | null {
+  const prefix = "running ";
+  if (tool.name !== "run_readonly" || !tool.label.startsWith(prefix)) return null;
+  return tool.label.slice(prefix.length);
+}
+
 export interface Turn {
   id: number;
   question: string;
