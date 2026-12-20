@@ -83,7 +83,7 @@ Tuxly should be a real assistant for Linux, not only a diagnostic tool. It shoul
 - **Root access:** through polkit (`pkexec`). The system shows its own password prompt, so Tuxly never sees, stores or logs the password. The system remembers it for a few minutes (`auth_admin_keep`). Tuxly still asks before every change.
 - **Memory:** stored only on this computer: the machine profile, notes on past tasks, and preferences. The user can view and delete all of it. When an online model is in use, the parts needed for an answer are sent to it.
 - **Awareness:** Level 2 by default: Tuxly reads a folder only when the user points it there. Level 3 (shell history, running apps, recent errors) is opt-in, off by default, and comes with the Settings page.
-- **Installing things:** distribution repositories, Flathub, language package managers (npm, pip, cargo) and a vetted list of official installers. Never arbitrary scripts or URLs.
+- **Installing things:** distribution repositories, Flathub, language package managers (npm, pip, cargo), and a vetted list of official installers and vendor package repositories (starting with Microsoft and Google). Never arbitrary scripts or URLs.
 
 ## Open decisions
 
