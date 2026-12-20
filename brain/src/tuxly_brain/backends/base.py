@@ -6,7 +6,7 @@ from contextlib import aclosing
 from dataclasses import asdict, dataclass
 from typing import Any, ClassVar
 
-from ..tools import TOOLS
+from ..tools import TOOLS, Approve
 
 
 class BackendError(Exception):
@@ -78,18 +78,23 @@ class Backend(ABC):
     """Connects one kind of model to the tool registry.
 
     A backend offers the model every tool in `tuxly_brain.tools.TOOLS` and runs them with
-    `run_tool`. It contains no tool logic of its own.
+    `use_tool`, passing `approve` on. It contains no tool logic of its own.
     """
 
-    async def ask(self, question: str) -> AsyncGenerator[Event, None]:
-        """Yield events as they happen. The last one is always either Done or Failed."""
+    async def ask(
+        self, question: str, approve: Approve | None = None
+    ) -> AsyncGenerator[Event, None]:
+        """Yield events as they happen. The last one is always either Done or Failed.
+
+        `approve` asks the user about each change. Without it, nothing can be changed.
+        """
         try:
-            async with aclosing(self._events(question)) as events:
+            async with aclosing(self._events(question, approve)) as events:
                 async for event in events:
                     yield event
         except BackendError as error:
             yield Failed(str(error))
 
     @abstractmethod
-    def _events(self, question: str) -> AsyncGenerator[Event, None]:
+    def _events(self, question: str, approve: Approve | None) -> AsyncGenerator[Event, None]:
         """Yield text and tool events, then Done. Raise BackendError if that isn't possible."""

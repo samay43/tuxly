@@ -1,8 +1,11 @@
 """The tool registry: the only place that lists what Tuxly can do to a system."""
 
-from typing import Any
+import asyncio
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 from . import (
+    change_service,
     cleanup_candidates,
     disk_usage,
     disks_and_partitions,
@@ -16,11 +19,35 @@ from . import (
     services,
     system_overview,
 )
-from .base import Tool, ToolFailed, ToolInputError, ToolRefused, ToolResult
+from .base import (
+    Approve,
+    Change,
+    ChangeTool,
+    Tool,
+    ToolFailed,
+    ToolInputError,
+    ToolRefused,
+    ToolResult,
+)
+from .redact import redact
 
-__all__ = ["TOOLS", "Tool", "ToolFailed", "ToolInputError", "ToolRefused", "ToolResult", "run_tool"]
+__all__ = [
+    "TOOLS",
+    "Approve",
+    "Change",
+    "ChangeTool",
+    "Tool",
+    "ToolFailed",
+    "ToolInputError",
+    "ToolRefused",
+    "ToolResult",
+    "run_tool",
+    "use_tool",
+]
 
-TOOLS: dict[str, Tool] = {
+T = TypeVar("T")
+
+TOOLS: dict[str, Tool | ChangeTool] = {
     tool.name: tool
     for tool in (
         network_status.TOOL,
@@ -37,26 +64,76 @@ TOOLS: dict[str, Tool] = {
         memory.RECALL,
         memory.ADD_NOTE,
         memory.SET_PREFERENCE,
+        change_service.TOOL,
     )
 }
 
 
-def run_tool(name: str, arguments: dict[str, Any]) -> ToolResult:
-    """Run a tool for a model. Bad requests come back as errors the model can correct."""
-    tool = TOOLS.get(name)
-    if tool is None:
-        return ToolResult(f"There is no tool called {name!r}.", is_error=True)
+NO_ONE_TO_ASK = (
+    "Nothing was changed: there is no one to approve it here. Changes can only be approved when "
+    "`tuxly ask` runs in a terminal. Show the command for the person to run instead."
+)
+SAID_NO = (
+    "Nothing was changed: the person said no. Respect that: don't ask for the same thing again or "
+    "try another way to do it. Finish your answer without it."
+)
+
+
+def _problem(tool: Tool | ChangeTool, arguments: dict[str, Any]) -> str | None:
     unknown = sorted(set(arguments) - set(tool.input_schema["properties"]))
     if unknown:
-        return ToolResult(f"Unknown arguments: {', '.join(unknown)}", is_error=True)
+        return f"Unknown arguments: {', '.join(unknown)}"
     missing = sorted(set(tool.input_schema.get("required", [])) - set(arguments))
     if missing:
-        return ToolResult(f"Missing arguments: {', '.join(missing)}", is_error=True)
+        return f"Missing arguments: {', '.join(missing)}"
+    return None
+
+
+def _call(function: Callable[..., T], **arguments: Any) -> T | ToolResult:
+    """Run part of a tool. Expected problems come back as errors the model can act on."""
     try:
-        return ToolResult(tool.func(**arguments))
+        return function(**arguments)
     except ToolInputError as error:
         return ToolResult(f"Invalid input: {error}", is_error=True)
     except ToolRefused as error:
         return ToolResult(f"Refused: {error}", is_error=True)
     except ToolFailed as error:
         return ToolResult(str(error), is_error=True)
+
+
+def run_tool(name: str, arguments: dict[str, Any]) -> ToolResult:
+    """Run a tool that changes nothing. A ChangeTool is refused, and needs `use_tool`."""
+    tool = TOOLS.get(name)
+    if tool is None:
+        return ToolResult(f"There is no tool called {name!r}.", is_error=True)
+    if isinstance(tool, ChangeTool):
+        return ToolResult(NO_ONE_TO_ASK, is_error=True)
+    if problem := _problem(tool, arguments):
+        return ToolResult(problem, is_error=True)
+    result = _call(tool.func, **arguments)
+    return result if isinstance(result, ToolResult) else ToolResult(result)
+
+
+async def use_tool(
+    name: str, arguments: dict[str, Any], approve: Approve | None = None
+) -> ToolResult:
+    """Run any tool for a model. Every backend goes through here.
+
+    A change is made only if `approve` returns True for it. Without `approve`, none is.
+    """
+    tool = TOOLS.get(name)
+    if not isinstance(tool, ChangeTool):
+        # Tools wait on commands, so a thread keeps the event loop free.
+        return await asyncio.to_thread(run_tool, name, arguments)
+    if problem := _problem(tool, arguments):
+        return ToolResult(problem, is_error=True)
+    change = _call(tool.plan, **arguments)
+    if isinstance(change, ToolResult):
+        return change
+    if approve is None:
+        return ToolResult(NO_ONE_TO_ASK, is_error=True)
+    # Only a real True counts, so a mistake elsewhere can't turn into a yes.
+    if await approve(change) is not True:
+        return ToolResult(SAID_NO, is_error=True)
+    result = await asyncio.to_thread(_call, change.make)
+    return result if isinstance(result, ToolResult) else ToolResult(redact(result))

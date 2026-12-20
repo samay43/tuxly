@@ -26,6 +26,7 @@ from tuxly_brain.tools import TOOLS
 
 EXPECTED_TOOLS = {
     "mcp__tuxly__add_note",
+    "mcp__tuxly__change_service",
     "mcp__tuxly__cleanup_candidates",
     "mcp__tuxly__disk_usage",
     "mcp__tuxly__disks_and_partitions",
@@ -146,11 +147,11 @@ def test_sdk_really_exposes_only_our_tools(tmp_path, monkeypatch):
 
 def test_handler_passes_results_and_errors_through(commands):
     commands.reply("systemctl", stdout="")
-    good = asyncio.run(agent_sdk._sdk_tool(TOOLS["services"]).handler({}))
+    good = asyncio.run(agent_sdk._sdk_tool(TOOLS["services"], None).handler({}))
     assert good["is_error"] is False
     assert "No failed services." in good["content"][0]["text"]
 
-    bad = asyncio.run(agent_sdk._sdk_tool(TOOLS["recent_logs"]).handler({"lines": 0}))
+    bad = asyncio.run(agent_sdk._sdk_tool(TOOLS["recent_logs"], None).handler({"lines": 0}))
     assert bad["is_error"] is True
 
 

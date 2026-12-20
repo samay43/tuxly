@@ -27,11 +27,12 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - ✅ **Explain disk space** with read-only tools for disk usage, the largest folders and files, partitions, and what could be cleaned up
 - ✅ **Look into sound, Bluetooth, hardware and packages** with a [reviewed list](brain/src/tuxly_brain/tools/allowlist.yaml) of read-only commands
 - ✅ **Remember this computer** and past problems, in a file that stays on your machine
+- ✅ **Start, stop and restart services** after you approve the exact command in the terminal
 - 🚧 **Diagnose and fix problems** with Wi-Fi, sound, display, Bluetooth, drivers and boot
 - 🚧 **Install and set up software** by asking for it in plain language
 - 🚧 **Maintain the system** with updates, disk cleanup and health checks
 - 🚧 **Work offline** with a local model, and switch to an online one when available
-- 🚧 **Ask before every change** with an Approve / Deny card showing the command and its risk
+- 🚧 **Approve changes in the window** with an Approve / Deny card showing the command and its risk
 - 🚧 **Beginner and expert modes** for plain explanations or exact commands
 - 🚧 **System overview** of your distribution, hardware, disk and network
 - 🚧 **Chat history** saved on your machine
@@ -93,7 +94,7 @@ Then ask a question:
 tuxly ask "why is my wifi not working?"
 ```
 
-Tuxly checks your system, explains what it found and suggests a fix. It never runs the fix or changes anything on your system itself. Questions about folder sizes can take a minute.
+Tuxly checks your system, explains what it found and suggests a fix. The only thing it can change is a system service, such as restarting Bluetooth. It shows you the exact command first and does nothing unless you type `y`. That needs [one more setup step](brain/README.md#setting-up-changes-that-need-root). For everything else it shows you the command to run yourself. Questions about folder sizes can take a minute.
 
 **What leaves your machine:** your question and the results of the checks, which can include log lines, IP addresses, hardware names, installed packages, Bluetooth devices, network connection names, and the names of your folders and large files, are sent to Claude to produce the answer. Tuxly hides text that looks like a password, token or key first, but it can't recognise every secret.
 

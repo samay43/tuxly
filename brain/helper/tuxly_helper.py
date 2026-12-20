@@ -1,0 +1,386 @@
+#!/usr/bin/python3 -I
+"""The only part of Tuxly that runs as root.
+
+It is installed as /usr/local/libexec/tuxly-helper and started through pkexec, so the system asks
+for the password and neither this program nor the rest of Tuxly ever sees it.
+
+It reads one request as JSON from standard input, does that one thing, and prints the result as
+JSON. It trusts nothing it is sent: everything is checked here again, whatever Tuxly checked
+before. It uses only Python's standard library, and works with Python 3.10 and newer.
+"""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import syslog
+import tempfile
+import time
+from pathlib import Path
+
+# Raise this when the requests change. Tuxly then asks for the helper to be installed again.
+VERSION = 1
+MAX_REQUEST_BYTES = 256 * 1024
+MAX_FILE_BYTES = 64 * 1024
+MAX_OUTPUT_CHARS = 8000
+MAX_PACKAGES = 20
+COMMAND_TIMEOUT = 120
+# Stopping a package manager halfway can break the system, so this is only a last resort.
+PACKAGE_TIMEOUT = 2 * 60 * 60
+
+BACKUPS = Path("/var/backups/tuxly")
+ENVIRONMENT = {
+    "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
+    "HOME": "/root",
+    "LC_ALL": "C.UTF-8",
+    "DEBIAN_FRONTEND": "noninteractive",
+}
+
+
+class Refused(Exception):
+    """The request is not allowed."""
+
+
+class Failed(Exception):
+    """The request is allowed, but didn't work."""
+
+
+def find_program(name):
+    return shutil.which(name, path=ENVIRONMENT["PATH"])
+
+
+def run(argv, timeout=COMMAND_TIMEOUT):
+    """Run a command without a shell and return its output. Raises Failed if it fails."""
+    try:
+        done = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+            errors="replace",
+            env=ENVIRONMENT,
+            cwd="/",
+            timeout=timeout,
+            # Ctrl+C in Tuxly must not reach a package manager in the middle of its work.
+            start_new_session=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        raise Failed(f"{argv[0]} is not installed.") from None
+    except subprocess.TimeoutExpired:
+        raise Failed(f"{argv[0]} did not finish within {timeout} seconds.") from None
+    output = done.stdout.strip()[-MAX_OUTPUT_CHARS:]
+    if done.returncode != 0:
+        raise Failed(f"{argv[0]} exited with code {done.returncode}.\n{output}")
+    return output
+
+
+# Packages
+
+
+# No "/" or ":" keeps out files and web addresses, and no "*" or "@" keeps out whole groups.
+PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9+._-]{0,127}")
+
+
+def check_packages(packages):
+    if not isinstance(packages, list) or not 1 <= len(packages) <= MAX_PACKAGES:
+        raise Refused(f"packages must be a list of 1 to {MAX_PACKAGES} names.")
+    for name in packages:
+        # apt reads a "-" at the end as "remove this one instead".
+        if not isinstance(name, str) or not PACKAGE.fullmatch(name) or name.endswith("-"):
+            raise Refused("A package name is not valid.")
+
+
+def require_exact_names(packages, known):
+    """apt treats a name it doesn't know as a pattern, which could match many packages."""
+    for name in packages:
+        if not known(name):
+            raise Failed(f"There is no package called {name}.")
+
+
+def apt_knows(name):
+    return name in run(["apt-cache", "pkgnames", name]).splitlines()
+
+
+def is_installed(name):
+    if find_program("dnf"):
+        query = ["rpm", "-q", "--", name]
+    else:
+        query = ["dpkg-query", "-W", "--", name]
+    try:
+        run(query)
+    except Failed:
+        return False
+    return True
+
+
+def install_packages(packages):
+    check_packages(packages)
+    if find_program("dnf"):
+        return run(["dnf", "-y", "install", *packages], PACKAGE_TIMEOUT)
+    if find_program("apt-get"):
+        require_exact_names(packages, apt_knows)
+        return run(["apt-get", "-y", "install", *packages], PACKAGE_TIMEOUT)
+    raise Failed("This distribution is not supported yet.")
+
+
+def remove_packages(packages):
+    check_packages(packages)
+    require_exact_names(packages, is_installed)
+    if find_program("dnf"):
+        return run(["dnf", "-y", "remove", *packages], PACKAGE_TIMEOUT)
+    if find_program("apt-get"):
+        return run(["apt-get", "-y", "remove", *packages], PACKAGE_TIMEOUT)
+    raise Failed("This distribution is not supported yet.")
+
+
+# Services
+
+OPERATIONS = ("start", "stop", "restart", "enable", "disable")
+# Always with the ending, so a target such as poweroff.target can't be meant.
+SERVICE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@:-]{0,127}\.(?:service|socket|timer)")
+# These open a root shell, or turn the computer off.
+FORBIDDEN_SERVICES = re.compile(
+    r"(?:debug-shell|emergency|rescue|"
+    r"systemd-(?:poweroff|reboot|halt|kexec|soft-reboot|suspend.*|hibernate.*|hybrid-sleep))"
+    r"\.service"
+)
+
+
+def change_service(operation, service):
+    if operation not in OPERATIONS:
+        raise Refused(f"operation must be one of: {', '.join(OPERATIONS)}.")
+    if not isinstance(service, str) or not SERVICE.fullmatch(service):
+        raise Refused("The service name is not valid.")
+    if FORBIDDEN_SERVICES.fullmatch(service):
+        raise Refused(f"{service} can't be changed through Tuxly.")
+    return run(["systemctl", "--no-pager", operation, service])
+
+
+# Files
+#
+# Being able to write any file as root is the same as being root, so only these can be written.
+# Folders whose files can start programs are left out on purpose: systemd units, udev rules,
+# modprobe.d (install lines), sysctl.d (core_pattern), cron, profile.d, sudoers and PAM.
+
+
+HOSTS_ENTRY = re.compile(r"[0-9A-Fa-f.:]+(?:%[a-z0-9]+)?(?:\s+[A-Za-z0-9._-]+)+")
+
+
+def check_hosts(new, old):
+    for line in new.splitlines():
+        entry = line.partition("#")[0].strip()
+        if entry and not HOSTS_ENTRY.fullmatch(entry):
+            raise Refused("/etc/hosts can only have comments, and addresses followed by names.")
+
+
+def check_grub_settings(new, old):
+    """This file is run as a shell script by root, so only plain settings may be added.
+
+    Distributions ship lines that do run commands, so lines that are already there can stay.
+    """
+    existing = set(old.splitlines())
+    plain = r"[A-Za-z0-9 _.,:=/@%+-]*"
+    setting = re.compile(rf"GRUB_[A-Z0-9_]+=(?:\"{plain}\"|'{plain}'|{plain.replace(' ', '')})")
+    for line in new.splitlines():
+        # A "\" at the end of a comment or a line would join it with the next one.
+        is_comment = re.fullmatch(r"\s*(?:#[^\\]*)?", line)
+        if line not in existing and not is_comment and not setting.fullmatch(line):
+            raise Refused(f"This line is not a plain GRUB setting: {line[:100]}")
+
+
+def check_sections(*allowed):
+    """For files in INI format: only allow these sections."""
+
+    def check(new, old):
+        section = None
+        for line in new.splitlines():
+            line = line.strip()
+            if not line or line[0] in "#;":
+                continue
+            if line.startswith("["):
+                section = line
+                if not any(re.fullmatch(pattern, section) for pattern in allowed):
+                    raise Refused(f"The section {section[:100]} can't be written.")
+            elif section is None or "=" not in line:
+                raise Refused("Every setting must be name=value, inside a section.")
+
+    return check
+
+
+FILES = [
+    (re.compile(r"/etc/hosts"), check_hosts),
+    (re.compile(r"/etc/default/grub"), check_grub_settings),
+    (
+        re.compile(r"/etc/NetworkManager/conf\.d/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.conf"),
+        check_sections(r"\[connection[A-Za-z0-9_.-]*\]", r"\[device[A-Za-z0-9_.-]*\]"),
+    ),
+    (
+        re.compile(r"/etc/systemd/logind\.conf\.d/[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.conf"),
+        check_sections(r"\[Login\]"),
+    ),
+]
+
+
+def read_current(path):
+    """Return the file's bytes, or None if it doesn't exist. Refuses links and special files."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise Refused(f"{path} is not an ordinary file.") from None
+    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        os.close(descriptor)
+        raise Refused(f"{path} is not an ordinary file.")
+    with open(descriptor, "rb") as file:
+        return file.read(MAX_FILE_BYTES + 1)
+
+
+def back_up(path):
+    folder = BACKUPS / f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
+    BACKUPS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder.mkdir(mode=0o700)
+    target = folder / path.lstrip("/")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(path, target, follow_symlinks=False)
+    owner = os.lstat(path)
+    os.chown(target, owner.st_uid, owner.st_gid)
+    return str(target)
+
+
+def write_file(path, content, expected_sha256):
+    """Replace a file, if it is still the one the user saw when approving.
+
+    `expected_sha256` is the hash of the current content, or None for a new file.
+    """
+    if not isinstance(path, str):
+        raise Refused("path must be text.")
+    check = next((check for pattern, check in FILES if pattern.fullmatch(path)), None)
+    if check is None:
+        raise Refused(f"{path[:200]} is not a file that Tuxly can write.")
+    if not isinstance(content, str) or len(content.encode()) > MAX_FILE_BYTES:
+        raise Refused(f"The content must be text of at most {MAX_FILE_BYTES} bytes.")
+    if not all(char.isprintable() or char in "\n\t" for char in content):
+        raise Refused("The content has characters that are not plain text.")
+
+    current = read_current(path)
+    if current is not None and len(current) > MAX_FILE_BYTES:
+        raise Refused(f"{path} is too large.")
+    if expected_sha256 != (None if current is None else hashlib.sha256(current).hexdigest()):
+        raise Failed(f"{path} has changed since it was shown. Nothing was written.")
+    check(content, "" if current is None else current.decode("utf-8", "replace"))
+
+    folder = os.path.dirname(path)
+    if not os.path.isdir(folder):
+        os.makedirs(folder, mode=0o755)
+    backup = None if current is None else back_up(path)
+    # Written next to the file and then renamed, so there is never a half-written one.
+    descriptor, temporary = tempfile.mkstemp(dir=folder, prefix=".tuxly-")
+    try:
+        with open(descriptor, "w", encoding="utf-8") as file:
+            file.write(content)
+            file.flush()
+            os.fsync(file.fileno())
+        if current is None:
+            os.chmod(temporary, 0o644)
+        else:
+            owner = os.lstat(path)
+            os.chown(temporary, owner.st_uid, owner.st_gid)
+            # Also copies the SELinux label.
+            shutil.copystat(path, temporary)
+            os.utime(temporary)
+        os.replace(temporary, path)
+    except BaseException:
+        os.unlink(temporary)
+        raise
+    return f"Wrote {path}.", backup
+
+
+# Other commands that need root. They take no arguments.
+
+
+def rebuild_boot_menu():
+    if find_program("update-grub"):
+        return run(["update-grub"])
+    return run(["grub2-mkconfig", "-o", "/boot/grub2/grub.cfg"])
+
+
+def reload_services():
+    return run(["systemctl", "daemon-reload"])
+
+
+# The name of each action, what does it, and exactly which fields it takes.
+ACTIONS = {
+    "install_packages": (install_packages, {"packages"}),
+    "remove_packages": (remove_packages, {"packages"}),
+    "change_service": (change_service, {"operation", "service"}),
+    "write_file": (write_file, {"path", "content", "expected_sha256"}),
+    "rebuild_boot_menu": (rebuild_boot_menu, set()),
+    "reload_services": (reload_services, set()),
+}
+
+
+def handle(text):
+    """Do what the request says and return the reply."""
+    try:
+        request = json.loads(text)
+    except (ValueError, RecursionError):
+        raise Refused("The request is not valid JSON.") from None
+    if not isinstance(request, dict):
+        raise Refused("The request must be an object.")
+    if request.pop("version", None) != VERSION:
+        return {"status": "outdated", "message": f"This helper has version {VERSION}."}
+    name = request.pop("action", None)
+    if not isinstance(name, str) or name not in ACTIONS:
+        raise Refused("Unknown action.")
+    function, fields = ACTIONS[name]
+    if set(request) != fields:
+        raise Refused(f"{name} takes exactly these fields: {sorted(fields)}.")
+    # The log shows what was asked, but never the content of a file.
+    shown = {key: value for key, value in request.items() if key != "content"}
+    log(f"user {os.environ.get('PKEXEC_UID')} asked for {name} {json.dumps(shown)[:500]}")
+    result = function(**request)
+    message, backup = result if isinstance(result, tuple) else (result, None)
+    return {"status": "ok", "message": message, "backup": backup}
+
+
+def log(message):
+    syslog.syslog(syslog.LOG_AUTHPRIV | syslog.LOG_NOTICE, message)
+
+
+def main():
+    if os.geteuid() != 0 or "PKEXEC_UID" not in os.environ:
+        print("This is a part of Tuxly, and is only started through pkexec.", file=sys.stderr)
+        return 2
+    if len(sys.argv) != 1:
+        print("This program takes no arguments.", file=sys.stderr)
+        return 2
+    os.umask(0o022)
+    syslog.openlog("tuxly-helper")
+    # Once approved, finish the change even if Tuxly is closed.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+    data = sys.stdin.buffer.read(MAX_REQUEST_BYTES + 1)
+    try:
+        if len(data) > MAX_REQUEST_BYTES:
+            raise Refused("The request is too large.")
+        reply = handle(data.decode("utf-8", "replace"))
+    except Refused as error:
+        reply = {"status": "refused", "message": str(error)}
+    except (Failed, OSError) as error:
+        reply = {"status": "failed", "message": str(error)}
+    log(f"result: {reply['status']}")
+    print(json.dumps(reply))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

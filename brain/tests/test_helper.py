@@ -1,0 +1,396 @@
+"""Tests for the program that runs as root. None of them runs it as root or changes the system."""
+
+import ast
+import hashlib
+import importlib.util
+import json
+import subprocess
+import sys
+import xml.etree.ElementTree as ElementTree
+from pathlib import Path
+
+import pytest
+
+from tuxly_brain.tools import root_helper
+
+FOLDER = Path(__file__).parent.parent / "helper"
+SOURCE = FOLDER / "tuxly_helper.py"
+GRUB = """\
+GRUB_TIMEOUT=5
+GRUB_DISTRIBUTOR="$(sed 's, release .*$,,g' /etc/system-release)"
+GRUB_CMDLINE_LINUX="rhgb quiet"
+"""
+
+
+@pytest.fixture
+def helper(monkeypatch):
+    spec = importlib.util.spec_from_file_location("tuxly_helper", SOURCE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.calls = []
+    module.logged = []
+
+    def run(argv, timeout=0):
+        module.calls.append(argv)
+        return "done"
+
+    monkeypatch.setattr(module, "run", run)
+    monkeypatch.setattr(module, "log", module.logged.append)
+    monkeypatch.setattr(module, "find_program", lambda name: name == "dnf")
+    return module
+
+
+@pytest.fixture
+def files(helper, monkeypatch, tmp_path):
+    """Let the helper write in a temporary folder in place of /etc."""
+    check = {pattern.pattern: check for pattern, check in helper.FILES}
+    target = tmp_path / "grub"
+    monkeypatch.setattr(
+        helper, "FILES", [(helper.re.compile(str(target)), check["/etc/default/grub"])]
+    )
+    monkeypatch.setattr(helper, "BACKUPS", tmp_path / "backups")
+    target.write_text(GRUB)
+    target.chmod(0o640)
+    return target
+
+
+def ask(helper, action, **fields):
+    return helper.handle(json.dumps({"version": helper.VERSION, "action": action, **fields}))
+
+
+def sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def test_allowed_actions_run_fixed_commands(helper, monkeypatch):
+    ask(helper, "install_packages", packages=["vlc", "gcc-c++"])
+    ask(helper, "change_service", operation="restart", service="bluetooth.service")
+    ask(helper, "reload_services")
+    ask(helper, "rebuild_boot_menu")
+    assert helper.calls == [
+        ["dnf", "-y", "install", "vlc", "gcc-c++"],
+        ["systemctl", "--no-pager", "restart", "bluetooth.service"],
+        ["systemctl", "daemon-reload"],
+        ["grub2-mkconfig", "-o", "/boot/grub2/grub.cfg"],
+    ]
+
+
+def test_apt_only_gets_names_that_exist(helper, monkeypatch):
+    monkeypatch.setattr(helper, "find_program", lambda name: name in ("apt-get", "update-grub"))
+
+    def run(argv, timeout=0):
+        helper.calls.append(argv)
+        if argv[0] == "dpkg-query" and argv[-1] != "vlc":
+            raise helper.Failed("not installed")
+        return "vlc\nvlc-bin"
+
+    monkeypatch.setattr(helper, "run", run)
+    ask(helper, "install_packages", packages=["vlc"])
+    ask(helper, "remove_packages", packages=["vlc"])
+    ask(helper, "rebuild_boot_menu")
+    changes = [argv for argv in helper.calls if argv[0] in ("apt-get", "update-grub")]
+    assert changes == [
+        ["apt-get", "-y", "install", "vlc"],
+        ["apt-get", "-y", "remove", "vlc"],
+        ["update-grub"],
+    ]
+    helper.calls.clear()
+    # apt would read these as a pattern, or as "install" instead of "remove".
+    for action, name in [("install_packages", "vl."), ("remove_packages", "vlc+")]:
+        with pytest.raises(helper.Failed, match="no package called"):
+            ask(helper, action, packages=[name])
+    assert not [argv for argv in helper.calls if argv[0] == "apt-get"]
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "",
+        "not json",
+        "[]",
+        "5",
+        "[" * 100_000,
+        '{"version": 1}',
+        '{"version": 1, "action": "run", "command": "id"}',
+        '{"version": 1, "action": "shell"}',
+        '{"version": 1, "action": ["reload_services"]}',
+        '{"version": 1, "action": "handle"}',
+        '{"version": 1, "action": "reload_services", "extra": 1}',
+        '{"version": 1, "action": "rebuild_boot_menu", "output": "/etc/passwd"}',
+        '{"version": 1, "action": "install_packages"}',
+        '{"version": 1, "action": "install_packages", "packages": ["vlc"], "options": ["-x"]}',
+    ],
+)
+def test_unknown_requests_are_refused(helper, request_text):
+    with pytest.raises(helper.Refused):
+        helper.handle(request_text)
+    assert helper.calls == []
+
+
+def test_another_version_is_reported(helper):
+    for version in (0, 2, None, "1"):
+        reply = helper.handle(json.dumps({"version": version, "action": "reload_services"}))
+        assert reply["status"] == "outdated"
+    assert helper.calls == []
+    assert helper.VERSION == root_helper.VERSION
+
+
+@pytest.mark.parametrize("action", ["install_packages", "remove_packages"])
+@pytest.mark.parametrize(
+    "packages",
+    [
+        [],
+        "vlc",
+        None,
+        [5],
+        ["vlc"] * 21,
+        [""],
+        ["-y"],
+        ["--installroot=/tmp"],
+        ["/tmp/evil.rpm"],
+        ["./evil.deb"],
+        ["https://example.com/evil.rpm"],
+        ["@development-tools"],
+        ["lib*"],
+        ["vlc;id"],
+        ["vlc\n"],
+        ["vlc id"],
+        ["bash-"],
+        ["vlc", "$(id)"],
+    ],
+)
+def test_bad_packages_are_refused(helper, action, packages):
+    with pytest.raises(helper.Refused):
+        ask(helper, action, packages=packages)
+    assert helper.calls == []
+
+
+@pytest.mark.parametrize(
+    ("operation", "service"),
+    [
+        ("mask", "bluetooth.service"),
+        ("edit", "bluetooth.service"),
+        ("link", "bluetooth.service"),
+        (["restart"], "bluetooth.service"),
+        ("restart", "bluetooth"),
+        ("start", "poweroff.target"),
+        ("start", "rescue.target"),
+        ("start", "systemd-poweroff.service"),
+        ("enable", "debug-shell.service"),
+        ("start", "emergency.service"),
+        ("enable", "/tmp/evil.service"),
+        ("enable", "../evil.service"),
+        ("restart", "-H.service"),
+        ("restart", "*.service"),
+        ("restart", "a.service b.service"),
+        ("restart", "a.service\n"),
+        ("restart", None),
+    ],
+)
+def test_bad_service_changes_are_refused(helper, operation, service):
+    with pytest.raises(helper.Refused):
+        ask(helper, "change_service", operation=operation, service=service)
+    assert helper.calls == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/etc/passwd",
+        "/etc/shadow",
+        "/etc/sudoers",
+        "/etc/sudoers.d/x",
+        "/etc/systemd/system/x.service",
+        "/etc/udev/rules.d/x.rules",
+        "/etc/modprobe.d/x.conf",
+        "/etc/sysctl.d/x.conf",
+        "/etc/cron.d/x",
+        "/etc/profile.d/x.sh",
+        "/etc/ld.so.preload",
+        "/etc/environment",
+        "/etc/pam.d/sudo",
+        "/etc/polkit-1/rules.d/x.rules",
+        "/usr/local/libexec/tuxly-helper",
+        "/root/.ssh/authorized_keys",
+        "/etc/default/grub.d/../../passwd",
+        "/etc/NetworkManager/conf.d/../dispatcher.d/x.conf",
+        "/etc/NetworkManager/conf.d/.conf",
+        "/etc/NetworkManager/conf.d/a/b.conf",
+        "/etc/hosts\n",
+        "etc/hosts",
+        "",
+        None,
+    ],
+)
+def test_other_files_are_refused(helper, path):
+    with pytest.raises(helper.Refused):
+        ask(helper, "write_file", path=path, content="", expected_sha256=None)
+
+
+def test_a_file_is_written_with_a_backup(helper, files, tmp_path):
+    new = GRUB.replace("TIMEOUT=5", "TIMEOUT=10") + "# A comment\n\nGRUB_DEFAULT='saved'\n"
+    reply = ask(helper, "write_file", path=str(files), content=new, expected_sha256=sha(GRUB))
+    assert reply["status"] == "ok"
+    assert files.read_text() == new
+    assert files.stat().st_mode & 0o777 == 0o640
+    backup = Path(reply["backup"])
+    assert backup.read_text() == GRUB
+    assert backup.is_relative_to(tmp_path / "backups")
+    assert (tmp_path / "backups").stat().st_mode & 0o777 == 0o700
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["backups", "grub"]
+    # The log says what happened, without the content.
+    assert any("write_file" in line for line in helper.logged)
+    assert not any("GRUB_" in line for line in helper.logged)
+
+
+def test_a_new_file_has_no_backup(helper, files):
+    files.unlink()
+    reply = ask(
+        helper, "write_file", path=str(files), content="GRUB_TIMEOUT=1\n", expected_sha256=None
+    )
+    assert reply["backup"] is None
+    assert files.stat().st_mode & 0o777 == 0o644
+
+
+def test_a_file_that_changed_since_approval_is_left_alone(helper, files):
+    for expected in (sha("something else"), None, 5):
+        with pytest.raises(helper.Failed, match="has changed"):
+            ask(
+                helper,
+                "write_file",
+                path=str(files),
+                content="GRUB_TIMEOUT=1\n",
+                expected_sha256=expected,
+            )
+    assert files.read_text() == GRUB
+
+
+def test_links_and_special_files_are_refused(helper, files, tmp_path):
+    secret = tmp_path / "secret"
+    secret.write_text("x")
+    for make in (lambda: files.symlink_to(secret), files.mkdir, lambda: helper.os.mkfifo(files)):
+        files.rmdir() if files.is_dir() else files.unlink(missing_ok=True)
+        make()
+        with pytest.raises(helper.Refused, match="ordinary file"):
+            ask(helper, "write_file", path=str(files), content="", expected_sha256=sha("x"))
+    assert secret.read_text() == "x"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'GRUB_TIMEOUT="$(id)"',
+        "GRUB_TIMEOUT=`id`",
+        'GRUB_TIMEOUT="5"; id',
+        "GRUB_TIMEOUT=5 id",
+        "GRUB_TIMEOUT=$HOME",
+        'GRUB_TIMEOUT="5',
+        "GRUB_TIMEOUT=5 \\",
+        "# comment \\",
+        "PATH=/tmp",
+        "id",
+        ". /tmp/evil",
+        "export GRUB_TIMEOUT=5",
+        "GRUB_TIMEOUT=5 # \x00",
+        "GRUB_TIMEOUT=5\r",
+        "GRUB_TIMEOUT=5\u2028id",
+    ],
+)
+def test_the_grub_file_can_not_run_commands(helper, files, line):
+    with pytest.raises(helper.Refused):
+        ask(
+            helper,
+            "write_file",
+            path=str(files),
+            content=f"{GRUB}{line}\n",
+            expected_sha256=sha(GRUB),
+        )
+    assert files.read_text() == GRUB
+
+
+def content_check(helper, path):
+    return next(check for pattern, check in helper.FILES if pattern.fullmatch(path))
+
+
+def test_other_files_have_their_contents_checked(helper):
+    hosts = content_check(helper, "/etc/hosts")
+    hosts("# Mine\n127.0.0.1 localhost me.local # here\n\nfe80::1%lo0 x\n", "")
+    network = content_check(helper, "/etc/NetworkManager/conf.d/wifi-powersave.conf")
+    network("[connection]\nwifi.powersave = 2\n", "")
+    login = content_check(helper, "/etc/systemd/logind.conf.d/lid.conf")
+    login("# Lid\n[Login]\nHandleLidSwitch=ignore\n", "")
+    for check, bad in [
+        (hosts, "127.0.0.1"),
+        (hosts, "$(id) x"),
+        (network, "[main]\nauth-polkit=false"),
+        (network, "wifi.powersave=2"),
+        (network, "[connection]\nnonsense"),
+        (login, "[Service]\nExecStart=/bin/sh"),
+        (login, "[Login] \n[Manager]"),
+    ]:
+        with pytest.raises(helper.Refused):
+            check(bad, "")
+
+
+def test_content_limits(helper, files):
+    for content in ["x" * (helper.MAX_FILE_BYTES + 1), "\x1b[2J", 5, None]:
+        with pytest.raises(helper.Refused):
+            ask(
+                helper,
+                "write_file",
+                path=str(files),
+                content=content,
+                expected_sha256=sha(GRUB),
+            )
+
+
+def test_commands_are_locked_down(monkeypatch, commands, helper):
+    spec = importlib.util.spec_from_file_location("fresh_helper", SOURCE)
+    fresh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fresh)
+    seen = {}
+
+    def fake_run(argv, **options):
+        seen.update(options)
+        return subprocess.CompletedProcess(argv, 1, "broken")
+
+    monkeypatch.setattr(fresh.subprocess, "run", fake_run)
+    monkeypatch.setenv("LD_PRELOAD", "/tmp/evil.so")
+    with pytest.raises(fresh.Failed, match="exited with code 1"):
+        fresh.run(["systemctl", "status"])
+    assert not seen.get("shell")
+    assert seen["env"] == fresh.ENVIRONMENT
+    assert seen["start_new_session"] is True
+    assert seen["stdin"] == subprocess.DEVNULL
+
+
+def test_it_only_runs_as_root_through_pkexec():
+    done = subprocess.run(
+        [sys.executable, "-I", SOURCE], input="{}", capture_output=True, text=True, timeout=20
+    )
+    assert done.returncode == 2
+    assert "only started through pkexec" in done.stderr
+
+
+def test_it_needs_nothing_but_the_standard_library():
+    tree = ast.parse(SOURCE.read_text(), feature_version=(3, 10))
+    modules = {
+        name.name.split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import | ast.ImportFrom)
+        for name in (node.names if isinstance(node, ast.Import) else [ast.alias(node.module)])
+    }
+    assert modules <= sys.stdlib_module_names
+    # -I ignores the user's Python settings and folders.
+    assert SOURCE.read_text().startswith("#!/usr/bin/python3 -I\n")
+
+
+def test_the_policy_asks_for_an_administrator():
+    [action] = ElementTree.parse(FOLDER / "io.github.samay43.tuxly.policy").iter("action")
+    defaults = {item.tag: item.text for item in action.find("defaults")}
+    assert defaults == {
+        "allow_any": "no",
+        "allow_inactive": "no",
+        "allow_active": "auth_admin_keep",
+    }
+    assert action.find("annotate").text == root_helper.HELPER

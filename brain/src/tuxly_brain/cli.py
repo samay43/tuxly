@@ -9,6 +9,7 @@ from contextlib import aclosing
 
 from . import __version__
 from .backends import Backend, Done, Failed, ToolStarted
+from .terminal import terminal_approval
 
 API_KEY_WARNING = (
     "warning: ANTHROPIC_API_KEY is set, so it will be used instead of your Claude login and the "
@@ -37,7 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"tuxly {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
     ask = commands.add_parser(
-        "ask", help="ask a question about this system", description="Looks, but changes nothing."
+        "ask", help="ask a question about this system", description="Asks you before every change."
     )
     ask.add_argument("question", type=_question, help='for example "why is my wifi not working?"')
     serve = commands.add_parser(
@@ -100,7 +101,7 @@ def run_memory(args: argparse.Namespace) -> int:
 
 async def ask(backend: Backend, question: str) -> int:
     """Print the answer to stdout, and progress to stderr so that it can be piped away."""
-    async with aclosing(backend.ask(question)) as events:
+    async with aclosing(backend.ask(question, terminal_approval())) as events:
         async for event in events:
             match event:
                 case ToolStarted(label=label):

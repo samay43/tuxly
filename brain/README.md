@@ -25,6 +25,8 @@ pytest
 - `src/tuxly_brain/server.py`: the local server for the desktop window
 - `src/tuxly_brain/tools/`: the tools, the registry that lists them, and Tuxly's memory
 - `src/tuxly_brain/backends/`: the backend interface, and the one backend that exists so far
+- `src/tuxly_brain/terminal.py`: asks for approval in the terminal
+- `helper/`: the program that makes changes as root, and its polkit policy
 - `src/tuxly_brain/prompts/`: the system prompt
 - `tests/`: the tests, which run no system commands and call no model
 
@@ -61,6 +63,33 @@ Set `XDG_DATA_HOME` to a temporary folder to keep your own memory out of it:
 XDG_DATA_HOME=$(mktemp -d) tuxly ask "which Wi-Fi chip do I have?"
 ```
 
+## Setting up changes that need root
+
+Without this step, Tuxly can still look at everything, but changes fail with a message that says so.
+
+Tuxly itself never runs as root. A small separate program does, `helper/tuxly_helper.py`. Read it before you install it. Then run these two commands from this folder. They copy the program and its policy to places that only root can change:
+
+```bash
+sudo install -D -o root -g root -m 755 helper/tuxly_helper.py /usr/local/libexec/tuxly-helper
+sudo install -o root -g root -m 644 helper/io.github.samay43.tuxly.policy /usr/share/polkit-1/actions/
+```
+
+Run them again whenever the files in `helper/` change. To try it:
+
+```bash
+tuxly ask "restart the Bluetooth service"
+```
+
+Answer `y`, and the system shows its own password prompt. It remembers the password for a few minutes, but only for that run of Tuxly, and Tuxly still asks before every change.
+
+Every request is written to the system log, which you can read with `journalctl -t tuxly-helper`. Old versions of files are kept in `/var/backups/tuxly`.
+
+To remove it:
+
+```bash
+sudo rm /usr/local/libexec/tuxly-helper /usr/share/polkit-1/actions/io.github.samay43.tuxly.policy
+```
+
 ## Adding a tool
 
 1. Create a module in `tools/` with a function that returns text, and a `TOOL` that describes it.
@@ -68,5 +97,7 @@ XDG_DATA_HOME=$(mktemp -d) tuxly ask "which Wi-Fi chip do I have?"
 3. Add it to `TOOLS` in `tools/__init__.py`. Every backend then offers it automatically.
 
 Often no new tool is needed. The `run_readonly` tool runs any command listed in `tools/allowlist.yaml`, and the notes at the top of that file explain the format. Only add forms that can't change the system, and add the dangerous forms of the same command to the refused ones in `tests/test_run_readonly.py`.
+
+A tool that changes something is a `ChangeTool`. Its `plan` function checks the arguments and returns a `Change` with the exact command, an explanation and a risk, without doing anything. Tuxly writes these texts itself, so the model can't describe a change as something else. `use_tool` asks the user and then makes the change. If it needs root, add an action to the helper too, and check everything there again.
 
 See [the architecture overview](../docs/architecture.md) for how the brain fits into the rest of Tuxly.

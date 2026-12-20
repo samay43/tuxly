@@ -33,7 +33,7 @@ class ScriptedBackend(Backend):
         self.questions = []
         self.cancelled = False
 
-    async def _events(self, question):
+    async def _events(self, question, approve):
         self.questions.append(question)
         yield TextChunk("Hello")
         match question:

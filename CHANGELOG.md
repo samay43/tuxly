@@ -6,6 +6,8 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Added
 
+- Changes with approval: Tuxly can start, stop, restart, enable or disable a system service. It shows the exact command, what it does and the risk, and does nothing without a `y`.
+- A small helper for changes that need root, started through polkit, so the system asks for the password and Tuxly never sees it. It has to be installed separately.
 - Local memory: Tuxly remembers what computer it runs on, short notes about past problems, and your preferences. `tuxly memory show` lists everything, and `tuxly memory clear` deletes it.
 - `run_readonly` tool: Tuxly can run commands from a reviewed list of read-only ones, for questions about sound, Bluetooth, hardware, packages, logs, the network and developer tools.
 - Text that looks like a password, token or key is hidden from tool results before a model sees it.
