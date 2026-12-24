@@ -7,8 +7,10 @@ import re
 import secrets
 import socket
 from collections import OrderedDict
+from collections.abc import Awaitable, Callable
 from contextlib import aclosing
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 import uvicorn
 from fastapi import FastAPI, WebSocket
@@ -22,6 +24,8 @@ from . import __version__
 from .backends import Backend, Done, Event, Failed, event_to_dict
 from .backends.conversation import Conversation
 from .system_info import system_info
+from .tools import Change, ToolResult
+from .tools.redact import redact
 
 HOST = "127.0.0.1"
 # The origins a Tauri window has on Linux: in a build, and in development, where the page comes
@@ -30,6 +34,10 @@ ALLOWED_ORIGINS = ("tauri://localhost", "http://localhost:1420")
 MAX_QUESTION_LENGTH = 10_000
 MAX_MESSAGE_BYTES = 64 * 1024
 MAX_CHATS = 20
+# Long enough to read a list of packages or look something up. After that, the system may no
+# longer be as it was when the change was worked out.
+APPROVAL_TIMEOUT = 10 * 60
+MAX_RESULT_CHARS = 2000
 CHAT_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 INTERNAL_ERROR = (
     "Something went wrong inside Tuxly. Try again, or restart Tuxly if it keeps failing."
@@ -98,18 +106,37 @@ class Conversations:
         return conversation
 
 
-def _parse(text: str | None) -> tuple[str, str | None] | None:
-    """Return the question and its chat, or None for a stop message.
+@dataclass(frozen=True)
+class Ask:
+    question: str
+    chat_id: str | None
 
-    Raises ValueError for anything else.
-    """
+
+@dataclass(frozen=True)
+class Stop:
+    pass
+
+
+@dataclass(frozen=True)
+class Decision:
+    """The user's answer to the approval request with this ID."""
+
+    request_id: str
+    approved: bool
+
+
+def _parse(text: str | None) -> Ask | Stop | Decision:
+    """Read a message from the window. Raises ValueError if it isn't one."""
     try:
         message = json.loads(text or "")
     except ValueError:
         raise ValueError("The message is not valid JSON.") from None
     match message:
         case {"type": "stop"}:
-            return None
+            return Stop()
+        case {"type": "decision", "id": str(request_id)}:
+            # Only a real true is a yes. Anything else in its place is a no.
+            return Decision(request_id, message.get("approved") is True)
         case {"type": "ask", "question": str(question)} if question.strip():
             if len(question) > MAX_QUESTION_LENGTH:
                 raise ValueError(f"The question is longer than {MAX_QUESTION_LENGTH} characters.")
@@ -118,23 +145,171 @@ def _parse(text: str | None) -> tuple[str, str | None] | None:
                 isinstance(chat_id, str) and CHAT_ID.fullmatch(chat_id)
             ):
                 raise ValueError("The chat ID may only have letters, digits and dashes.")
-            return question.strip(), chat_id
-    raise ValueError('Send {"type": "ask", "question": "..."} or {"type": "stop"}.')
+            return Ask(question.strip(), chat_id)
+    raise ValueError("The message must be a question, a decision or a stop message.")
+
+
+Outcome = Literal["approved", "denied", "expired", "stopped"]
+
+
+def _describe(change: Change) -> dict[str, Any]:
+    """Everything the user needs to decide. `kind` tells the window which card to show."""
+    return {
+        "kind": "change",
+        "command": change.command,
+        "explanation": change.explanation,
+        "risk": change.risk,
+        "needs_root": change.needs_root,
+        "reason": change.reason,
+        "details": change.details,
+    }
+
+
+def _ended(request_id: str, outcome: Outcome) -> dict[str, Any]:
+    return {"type": "approval_end", "id": request_id, "outcome": outcome}
+
+
+def _result(request_id: str, result: ToolResult | None) -> dict[str, Any]:
+    """How an approved change went. The end of a long text says the most."""
+    message = {"type": "approval_result", "id": request_id}
+    if result is None:
+        return {**message, "outcome": "unknown", "text": ""}
+    # Already redacted by the tools. This makes sure of it.
+    text = redact(result.text)
+    if len(text) > MAX_RESULT_CHARS:
+        text = f"[...]\n{text[-MAX_RESULT_CHARS:]}"
+    return {**message, "outcome": "failed" if result.is_error else "done", "text": text}
+
+
+class Approvals:
+    """Asks the window about each change in one answer.
+
+    Whatever goes wrong means no: only a true with the ID of the open request, on the same
+    connection and in time, is a yes. The window is told how every request ended.
+    """
+
+    def __init__(self, send: Callable[[dict[str, Any]], Awaitable[None]], timeout: float) -> None:
+        self.send = send
+        self.timeout = timeout
+        # The model can ask for several changes at once. They are shown one by one.
+        self.lock = asyncio.Lock()
+        self.closed = False
+        # The request on screen. Its ID works once, because it is gone after the first reply.
+        self.open: tuple[str, asyncio.Future[bool]] | None = None
+        # Approved changes that are being made, with the ID of their request.
+        self.approved: list[tuple[Change, str]] = []
+        self.sending: set[asyncio.Task[bool]] = set()
+
+    async def approve(self, change: Change) -> bool:
+        # What the window has no card for can't be shown in full, so it can't be approved. That
+        # includes a special kind of Change, which could do more than the card says.
+        if type(change) is not Change:
+            logger.error("The window can't show a %s", type(change).__name__)
+            return False
+        async with self.lock:
+            if self.closed:
+                return False
+            request_id = secrets.token_urlsafe(16)
+            reply: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+            self.open = (request_id, reply)
+            request = {"type": "approval", "id": request_id, "timeout_s": self.timeout}
+            outcome: Outcome = "stopped"
+            try:
+                # Not wait_for: in Python 3.11 it can lose a cancellation that comes together with
+                # the reply, and the change would be made after a stop.
+                async with asyncio.timeout(self.timeout):
+                    if await self._tell({**request, **_describe(change)}):
+                        outcome = "approved" if await reply else "denied"
+            except TimeoutError:
+                outcome = "expired"
+            except asyncio.CancelledError:
+                # Only this change was given up, or the window would have been told already.
+                if self._take_open():
+                    self._tell_later(_ended(request_id, "stopped"))
+                raise
+            self.open = None
+            told = await self._tell(_ended(request_id, outcome))
+            # Stop can come between the reply and this line. Then nothing was made yet.
+            if outcome != "approved" or not told or self.closed:
+                return False
+            self.approved.append((change, request_id))
+            return True
+
+    async def report(self, change: Change, result: ToolResult | None) -> None:
+        """Tell the window how an approved change went."""
+        for entry in self.approved:
+            if entry[0] is change:
+                self.approved.remove(entry)
+                message = _result(entry[1], result)
+                if result is None:
+                    self._tell_later(message)
+                else:
+                    await self._tell(message)
+                return
+
+    def decide(self, decision: Decision) -> bool:
+        """Pass on the user's answer. Returns False if no such request is open."""
+        if self.open is None:
+            return False
+        request_id, reply = self.open
+        if request_id != decision.request_id or reply.done():
+            return False
+        reply.set_result(decision.approved)
+        return True
+
+    def close(self) -> str | None:
+        """Say no to everything from now on. Returns the ID of the request that was open."""
+        self.closed = True
+        return self._take_open()
+
+    def _take_open(self) -> str | None:
+        if self.open is None:
+            return None
+        request_id, reply = self.open
+        self.open = None
+        if not reply.done():
+            reply.set_result(False)
+        return request_id
+
+    async def _tell(self, message: dict[str, Any]) -> bool:
+        """Send a message, unless the answer is over. Returns False if it can't have arrived."""
+        if self.closed:
+            return False
+        try:
+            await self.send(message)
+        except (WebSocketDisconnect, RuntimeError):
+            # Starlette raises RuntimeError when the connection is already closed.
+            return False
+        return True
+
+    def _tell_later(self, message: dict[str, Any]) -> None:
+        """For a task that was cancelled, which shouldn't wait for anything any more."""
+        task = asyncio.create_task(self._tell(message))
+        self.sending.add(task)
+        task.add_done_callback(self.sending.discard)
 
 
 class Chat:
     """One WebSocket connection, which answers one question at a time."""
 
     def __init__(
-        self, websocket: WebSocket, backend: Backend, conversations: Conversations
+        self,
+        websocket: WebSocket,
+        backend: Backend,
+        conversations: Conversations,
+        approval_timeout: float,
     ) -> None:
         self.websocket = websocket
         self.backend = backend
         self.conversations = conversations
+        self.approval_timeout = approval_timeout
         # For questions without a chat ID. It lasts as long as the connection.
         self.own_conversation = Conversation()
         # The answer being written, or None once its last event is sent or it was stopped.
         self.current: asyncio.Task[None] | None = None
+        # Belongs to the current answer, so no request can outlive it or be answered from another
+        # connection.
+        self.approvals = Approvals(websocket.send_json, approval_timeout)
         # Also holds answers that are over but still cleaning up, which can take seconds.
         self.tasks: set[asyncio.Task[None]] = set()
 
@@ -149,6 +324,7 @@ class Chat:
         except WebSocketDisconnect:
             pass
         finally:
+            self.approvals.close()
             for task in self.tasks:
                 task.cancel()
 
@@ -158,18 +334,28 @@ class Chat:
         except ValueError as error:
             await self._reject(str(error))
             return
-        if message is None:
-            await self._stop()
-        elif self.current is not None:
-            await self._reject("Tuxly is still answering. Wait, or send a stop message first.")
-        else:
-            question, chat_id = message
-            conversation = (
-                self.own_conversation if chat_id is None else self.conversations.get(chat_id)
-            )
-            self.current = asyncio.create_task(self._answer(question, conversation))
-            self.tasks.add(self.current)
-            self.current.add_done_callback(self.tasks.discard)
+        match message:
+            case Stop():
+                await self._stop()
+            case Decision():
+                if not self.approvals.decide(message):
+                    await self._reject("This request is no longer open, so nothing was approved.")
+            case Ask() if self.current is not None:
+                await self._reject("Tuxly is still answering. Wait, or send a stop message first.")
+            case Ask():
+                self._start(message)
+
+    def _start(self, message: Ask) -> None:
+        conversation = (
+            self.own_conversation
+            if message.chat_id is None
+            else self.conversations.get(message.chat_id)
+        )
+        self.approvals = Approvals(self.websocket.send_json, self.approval_timeout)
+        answer = self._answer(message.question, conversation, self.approvals)
+        self.current = asyncio.create_task(answer)
+        self.tasks.add(self.current)
+        self.current.add_done_callback(self.tasks.discard)
 
     async def _reject(self, message: str) -> None:
         await self.websocket.send_json({"type": "rejected", "message": message})
@@ -177,13 +363,19 @@ class Chat:
     async def _stop(self) -> None:
         if self.current is None:
             return
+        # First, because it can take a while until the tool that waits for a reply is cancelled.
+        request_id = self.approvals.close()
         self.current.cancel()
         self.current = None
+        if request_id is not None:
+            await self.websocket.send_json(_ended(request_id, "stopped"))
         await self.websocket.send_json({"type": "stopped"})
 
-    async def _answer(self, question: str, conversation: Conversation) -> None:
+    async def _answer(
+        self, question: str, conversation: Conversation, approvals: Approvals
+    ) -> None:
         try:
-            answer = self.backend.ask(question, conversation=conversation)
+            answer = self.backend.ask(question, approvals.approve, conversation, approvals.report)
             async with aclosing(answer) as events:
                 async for event in events:
                     await self._send(event)
@@ -192,6 +384,8 @@ class Chat:
         except Exception:
             logger.exception("The answer failed")
             await self._send(Failed(INTERNAL_ERROR, "internal"))
+        finally:
+            approvals.close()
 
     async def _send(self, event: Event) -> None:
         """Send an event, unless its answer is already over. So each answer ends exactly once."""
@@ -199,10 +393,14 @@ class Chat:
             return
         if isinstance(event, Done | Failed):
             self.current = None
+            # The model can fail while the user is still deciding.
+            request_id = self.approvals.close()
+            if request_id is not None:
+                await self.websocket.send_json(_ended(request_id, "stopped"))
         await self.websocket.send_json(event_to_dict(event))
 
 
-def create_app(backend: Backend, token: str) -> FastAPI:
+def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_TIMEOUT) -> FastAPI:
     conversations = Conversations()
     # The interactive docs are off because they would need a way around the token.
     app = FastAPI(title="Tuxly", docs_url=None, redoc_url=None, openapi_url=None)
@@ -227,7 +425,7 @@ def create_app(backend: Backend, token: str) -> FastAPI:
 
     @app.websocket("/chat")
     async def chat(websocket: WebSocket) -> None:
-        await Chat(websocket, backend, conversations).run()
+        await Chat(websocket, backend, conversations, approval_timeout).run()
 
     return app
 

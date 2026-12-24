@@ -53,6 +53,8 @@ The last command opens a chat. Type a message and press Enter:
 {"type": "ask", "question": "how full are my disks?"}
 ```
 
+If the model wants to change something, you get an `approval` message. Nothing happens until you answer it with its ID, `{"type": "decision", "id": "...", "approved": false}`.
+
 Follow-up questions on the same connection see the earlier ones. Send `{"type": "stop"}` to cancel an answer, and press Ctrl+D to leave. The [message format](../docs/architecture.md#talking-to-the-brain) lists every message.
 
 ## Testing with a separate memory
