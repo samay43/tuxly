@@ -1,7 +1,7 @@
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { ChangeRequest } from "../brain";
 import type { Approval, ApprovalStatus } from "../chat";
-import { formatWait, revealHidden } from "../format";
+import { countLines, formatWait, revealHidden } from "../format";
 import { Icon } from "./Icon";
 
 /** A click meant for whatever was here a moment ago, such as the last card, must not approve. */
@@ -61,20 +61,68 @@ function Outcome({ approval, needsRoot }: { approval: Approval; needsRoot: boole
   );
 }
 
+/** One by one, so that the rest of a long line is indented and isn't taken for a new line. */
+function Lines({ text }: { text: string }) {
+  return revealHidden(text)
+    .replace(/\n$/, "")
+    .split("\n")
+    .map((line, index) => (
+      <span key={index} className="approval-line">
+        {/* An empty one would have no height. */}
+        {line || "\n"}
+      </span>
+    ));
+}
+
 /** Always plain text. Focusable, so that the keyboard can scroll it. */
 function Output({ label, text }: { label: string; text: string }) {
+  const box = useRef<HTMLPreElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  const [atEnd, setAtEnd] = useState(false);
+
+  // Many desktops hide the scroll bar, so the end of a long text could go unnoticed.
+  function look() {
+    const { scrollTop, scrollHeight, clientHeight } = box.current!;
+    setScrolls(scrollHeight - clientHeight > 4);
+    setAtEnd(scrollHeight - scrollTop - clientHeight <= 4);
+  }
+
+  useEffect(() => {
+    const observer = new ResizeObserver(look);
+    observer.observe(box.current!);
+    return () => observer.disconnect();
+  }, [text]);
+
   return (
-    <pre className="approval-details" tabIndex={0} role="region" aria-label={label}>
-      {revealHidden(text)}
-    </pre>
+    <>
+      <pre
+        className="approval-details"
+        ref={box}
+        onScroll={look}
+        tabIndex={0}
+        role="region"
+        aria-label={label}
+      >
+        <Lines text={text} />
+      </pre>
+      {scrolls && (
+        // Keeps its place at the end of the text, so that the buttons don't move while scrolling.
+        <p className={`approval-more${atEnd ? " approval-more-seen" : ""}`} aria-hidden="true">
+          ↓ There is more. Scroll down in the box to see all of it.
+        </p>
+      )}
+    </>
   );
 }
 
 function ChangeBody({ change, decided }: { change: ChangeRequest; decided: boolean }) {
+  const heading = `What changes, ${countLines(change.details)}`;
   return (
     <>
       <pre className="approval-command" translate="no">
-        <code>{revealHidden(change.command)}</code>
+        <code>
+          <Lines text={change.command} />
+        </code>
       </pre>
       <dl className="approval-facts">
         <div>
@@ -91,13 +139,13 @@ function ChangeBody({ change, decided }: { change: ChangeRequest; decided: boole
       {change.details &&
         (decided ? (
           <details>
-            <summary>What changes</summary>
-            <Output label="What changes" text={change.details} />
+            <summary>{heading}</summary>
+            <Output label={heading} text={change.details} />
           </details>
         ) : (
           <div>
-            <h3>What changes</h3>
-            <Output label="What changes" text={change.details} />
+            <h3>{heading}</h3>
+            <Output label={heading} text={change.details} />
           </div>
         ))}
     </>

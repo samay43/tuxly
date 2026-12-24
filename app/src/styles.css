@@ -757,18 +757,27 @@ pre,
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--code-header);
-  /* Text in another script must not reorder the rest of a command. */
+  /* In the order it is written, because a script from right to left reorders what is around it. */
   direction: ltr;
-  unicode-bidi: isolate;
+  unicode-bidi: bidi-override;
 }
 
-/* Wrapped, so that no part of the command is out of sight. */
-.approval-command {
+/* Wrapped, so that nothing is out of sight at the side. */
+:is(.approval-command, .approval-details) {
   padding: 10px 12px;
-  font-size: 13px;
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.approval-line {
+  display: block;
+  padding-left: 3ch;
+  text-indent: -3ch;
+}
+
+.approval-command {
+  font-size: 13px;
 }
 
 .approval-facts {
@@ -785,14 +794,21 @@ pre,
   overflow-wrap: anywhere;
 }
 
-/* Not wrapped, because lists of packages come in columns. */
 .approval-details {
   max-height: 260px;
-  padding: 10px 12px;
   overflow: auto;
   overscroll-behavior: contain;
   font-size: 12px;
-  line-height: 1.55;
+}
+
+.approval-more {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.approval-more-seen {
+  visibility: hidden;
 }
 
 .approval-warning {
