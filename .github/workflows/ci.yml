@@ -50,10 +50,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install the distribution's own packages
+        id: setup
         run: scripts/distro-tests.sh setup
       - name: Test
         run: scripts/distro-tests.sh suite
+      # Also after a failed test, because the two show different problems.
       - name: Run the real read-only commands
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: scripts/distro-tests.sh commands
 
   app:

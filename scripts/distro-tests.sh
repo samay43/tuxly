@@ -101,7 +101,13 @@ if [ ! -e /run/.containerenv ] && [ ! -e /.dockerenv ]; then
 fi
 case ${1:-all} in
   setup | suite | commands) "$1" ;;
-  all) setup && suite && commands ;;
+  all)
+    setup
+    status=0
+    suite || status=1
+    commands || status=1
+    exit "$status"
+    ;;
   *)
     echo "Usage: $0 [setup|suite|commands]" >&2
     exit 2
