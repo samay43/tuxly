@@ -1,6 +1,6 @@
 /** The state of the chat on screen, built only from the brain's events. */
 
-import type { BrainEvent } from "./brain";
+import type { BrainEvent, ErrorKind } from "./brain";
 
 export interface ToolRun {
   id: string;
@@ -11,13 +11,13 @@ export interface ToolRun {
 }
 
 /**
- * The command in a label such as "running lspci -nnk", or null if the check isn't one command.
+ * The command in a label such as "running lspci -nnk" or, once it has finished, "ran lspci -nnk".
+ * Null if the check isn't one command.
  * `run_readonly` uses another label when it refuses a command.
  */
 export function commandOf(tool: ToolRun): string | null {
-  const prefix = "running ";
-  if (tool.name !== "run_readonly" || !tool.label.startsWith(prefix)) return null;
-  return tool.label.slice(prefix.length);
+  if (tool.name !== "run_readonly") return null;
+  return /^(?:running|ran) (.+)$/.exec(tool.label)?.[1] ?? null;
 }
 
 export interface Turn {
@@ -26,7 +26,7 @@ export interface Turn {
   text: string;
   tools: ToolRun[];
   status: "answering" | "done" | "failed" | "stopped";
-  error?: string;
+  error?: { message: string; kind: ErrorKind };
 }
 
 export type ChatAction =
@@ -67,6 +67,7 @@ function applyEvent(turn: Turn, event: BrainEvent): Turn {
           tool.id === event.id
             ? {
                 ...tool,
+                label: event.label,
                 status: event.is_error ? "failed" : "done",
                 durationMs: event.duration_ms,
               }
@@ -79,8 +80,9 @@ function applyEvent(turn: Turn, event: BrainEvent): Turn {
     case "stopped":
       return end(turn, "stopped");
     case "error":
+      return { ...end(turn, "failed"), error: { message: event.message, kind: event.kind } };
     case "rejected":
-      return { ...end(turn, "failed"), error: event.message };
+      return { ...end(turn, "failed"), error: { message: event.message, kind: "other" } };
   }
 }
 

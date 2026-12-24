@@ -4,7 +4,7 @@ import re
 import shutil
 from typing import Any
 
-from .base import Change, ChangeTool, ToolFailed, ToolInputError
+from .base import Change, ChangeTool, Label, ToolFailed, ToolInputError
 from .changing import REASON, check_reason, shorten
 from .root_helper import ask_helper
 from .runner import SEARCH_PATH, run_command, truncate
@@ -117,14 +117,16 @@ def system_packages(operation: str, packages: list[str], reason: str) -> Change:
     )
 
 
-def _detail(arguments: dict[str, Any]) -> str | None:
+def _detail(arguments: dict[str, Any]) -> Label | None:
     try:
         names = ", ".join(check_names(arguments.get("packages")))
     except ToolInputError:
         return None
-    if arguments.get("operation") not in OPERATIONS:
+    operation = arguments.get("operation")
+    if operation not in OPERATIONS:
         return None
-    return f"checking what it takes to {arguments['operation']} {names}"
+    done = {"install": "installed", "remove": "removed"}[operation]
+    return Label(f"checking what it takes to {operation} {names}", f"{done} {names}")
 
 
 TOOL = ChangeTool(
@@ -136,6 +138,7 @@ TOOL = ChangeTool(
         "code) and Google Chrome (package google-chrome-stable), use add_vendor_repository first."
     ),
     progress="checking a change to the installed packages",
+    finished="changed the installed packages",
     detail=_detail,
     input_schema={
         "type": "object",

@@ -57,6 +57,7 @@ TOOL = Tool(
         "is near zero. A warning there about running as root is expected and harmless."
     ),
     progress="checking disk usage",
+    finished="checked disk usage",
     input_schema={"type": "object", "properties": {}, "additionalProperties": False},
     func=disk_usage,
 )

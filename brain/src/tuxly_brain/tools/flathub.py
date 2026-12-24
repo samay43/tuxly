@@ -116,6 +116,7 @@ SEARCH = Tool(
         "means published by its own developer. Sends the search words to flathub.org."
     ),
     progress="searching Flathub",
+    finished="searched Flathub",
     input_schema={
         "type": "object",
         "properties": {"query": {"type": "string", "maxLength": MAX_SEARCH}},
@@ -133,6 +134,7 @@ TOOL = ChangeTool(
         "and it happens only if they say yes."
     ),
     progress="preparing a change to a Flatpak app",
+    finished="changed a Flatpak app",
     input_schema={
         "type": "object",
         "properties": {

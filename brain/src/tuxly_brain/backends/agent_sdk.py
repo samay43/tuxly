@@ -21,7 +21,7 @@ from claude_agent_sdk import (
     query,
 )
 
-from ..tools import TOOLS, ChangeTool, Tool
+from ..tools import TOOLS, ChangeTool, Label, Tool
 from .base import (
     Backend,
     BackendError,
@@ -95,17 +95,19 @@ def _check_tools(available: list[str]) -> None:
     """Stop if the SDK offers the model anything beyond our registry."""
     unexpected = set(available) - {TOOL_PREFIX + name for name in TOOLS}
     if unexpected:
-        raise BackendError(f"Stopped: unexpected tools were enabled: {sorted(unexpected)}")
+        raise BackendError(
+            f"Stopped: unexpected tools were enabled: {sorted(unexpected)}", "internal"
+        )
 
 
-def _failure_text(message: ResultMessage, login_failed: bool) -> str:
+def _failure(message: ResultMessage, login_failed: bool) -> BackendError:
     text = message.result or "; ".join(message.errors or []) or message.subtype
     if login_failed:
-        return f"{text}\n{LOGIN_HINT}"
+        return BackendError(f"{text}\n{LOGIN_HINT}", "login")
     # A failed request with no HTTP status never reached the server.
     if message.terminal_reason == "api_error" and message.api_error_status is None:
-        return f"{OFFLINE_HINT}\nDetails: {text}"
-    return text
+        return BackendError(f"{OFFLINE_HINT}\nDetails: {text}", "offline")
+    return BackendError(text)
 
 
 def _text_delta(message: StreamEvent) -> str:
@@ -118,7 +120,7 @@ def _text_delta(message: StreamEvent) -> str:
 class AgentSdkBackend(Backend):
     async def _events(self, request: Request) -> AsyncGenerator[Event, None]:
         login_failed = False
-        running: dict[str, tuple[str, str, float]] = {}
+        running: dict[str, tuple[str, Label, float]] = {}
         # An empty working folder means no project files can leak into the conversation.
         with tempfile.TemporaryDirectory(prefix="tuxly-") as cwd:
             try:
@@ -138,7 +140,7 @@ class AgentSdkBackend(Backend):
                                     name = block.name.removeprefix(TOOL_PREFIX)
                                     label = tool_label(name, block.input)
                                     running[block.id] = (name, label, time.monotonic())
-                                    yield ToolStarted(block.id, name, label)
+                                    yield ToolStarted(block.id, name, label.running)
                         elif isinstance(message, UserMessage):
                             for block in message.content:
                                 if isinstance(block, ToolResultBlock):
@@ -146,13 +148,13 @@ class AgentSdkBackend(Backend):
                                     yield ToolEnded(
                                         block.tool_use_id,
                                         name,
-                                        label,
+                                        label.running if block.is_error else label.finished,
                                         duration_ms=round((time.monotonic() - started) * 1000),
                                         is_error=bool(block.is_error),
                                     )
                         elif isinstance(message, ResultMessage):
                             if message.is_error:
-                                raise BackendError(_failure_text(message, login_failed))
+                                raise _failure(message, login_failed)
                             yield Done(message.result or "")
             except ClaudeSDKError as error:
                 raise BackendError(str(error)) from error

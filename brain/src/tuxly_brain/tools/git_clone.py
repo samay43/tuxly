@@ -3,7 +3,7 @@
 import re
 from typing import Any
 
-from .base import Change, ChangeTool, ToolFailed, ToolInputError, ToolRefused
+from .base import Change, ChangeTool, Label, ToolFailed, ToolInputError, ToolRefused
 from .changing import REASON, commands_change, home_path, is_hidden, short
 from .web import CODE_HOSTS, check_url
 
@@ -69,11 +69,12 @@ def clone_repository(url: str, reason: str, folder: str = "~/Projects") -> Chang
     )
 
 
-def _detail(arguments: dict[str, Any]) -> str | None:
+def _detail(arguments: dict[str, Any]) -> Label | None:
     try:
-        return f"preparing to clone {_repository(arguments.get('url'))[1]}"
+        name = _repository(arguments.get("url"))[1]
     except (ToolInputError, ToolRefused, ToolFailed):
         return None
+    return Label(f"preparing to clone {name}", f"cloned {name}")
 
 
 TOOL = ChangeTool(
@@ -83,6 +84,7 @@ TOOL = ChangeTool(
         f"Only https:// addresses on {', '.join(CODE_HOSTS)}. Never overwrites a folder."
     ),
     progress="preparing to clone a repository",
+    finished="cloned a repository",
     detail=_detail,
     input_schema={
         "type": "object",

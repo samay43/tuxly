@@ -64,6 +64,7 @@ TOOL = Tool(
         "Other filesystems mounted inside are not searched. It can take up to a minute."
     ),
     progress="looking for large files (this can take a minute)",
+    finished="looked for large files",
     input_schema={
         "type": "object",
         "properties": {

@@ -88,6 +88,7 @@ LIST = Tool(
         "contents. Hidden folders can't be listed."
     ),
     progress="looking inside a folder",
+    finished="looked inside a folder",
     input_schema={
         "type": "object",
         "properties": {"path": {"type": "string", "description": "For example ~/Projects/tuxly."}},
@@ -101,6 +102,7 @@ CREATE = ChangeTool(
     name="create_folder",
     description="Create a folder in the person's home folder, if they approve.",
     progress="preparing to create a folder",
+    finished="created a folder",
     input_schema={
         "type": "object",
         "properties": {

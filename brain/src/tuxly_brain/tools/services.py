@@ -38,6 +38,7 @@ TOOL = Tool(
         "Covers system services only, not the user's own session services."
     ),
     progress="checking services",
+    finished="checked services",
     input_schema={
         "type": "object",
         "properties": {

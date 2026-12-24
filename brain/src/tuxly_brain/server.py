@@ -191,7 +191,7 @@ class Chat:
             pass
         except Exception:
             logger.exception("The answer failed")
-            await self._send(Failed(INTERNAL_ERROR))
+            await self._send(Failed(INTERNAL_ERROR, "internal"))
 
     async def _send(self, event: Event) -> None:
         """Send an event, unless its answer is already over. So each answer ends exactly once."""

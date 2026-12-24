@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from .allowlist import ALLOWLIST
-from .base import Tool, ToolRefused
+from .base import Label, Tool, ToolRefused
 from .runner import run_command, section
 
 MAX_ARGUMENTS = 12
@@ -53,14 +53,15 @@ def run_readonly(command: str, arguments: Sequence[str] = ()) -> str:
     return section(title, result.stdout, result.note, keep_end=allowed.newest_last)
 
 
-def _detail(request: dict[str, Any]) -> str | None:
+def _detail(request: dict[str, Any]) -> Label | None:
     """Show the user the exact command, if it is one that will run."""
     command, arguments = request.get("command"), request.get("arguments", [])
     try:
         _check(command, arguments)
     except (ToolRefused, TypeError):
         return None
-    return f"running {' '.join([command, *arguments])}"
+    shown = " ".join([command, *arguments])
+    return Label(f"running {shown}", f"ran {shown}")
 
 
 def _description() -> str:
@@ -81,6 +82,7 @@ TOOL = Tool(
     name="run_readonly",
     description=_description(),
     progress="asking for a command that is not allowed",
+    finished="asked for a command that is not allowed",
     detail=_detail,
     input_schema={
         "type": "object",

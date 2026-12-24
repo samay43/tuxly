@@ -18,22 +18,32 @@ class ToolRefused(Exception):
 
 
 @dataclass(frozen=True)
+class Label:
+    """What the user reads about one use of a tool, while it runs and once it has worked."""
+
+    running: str
+    finished: str
+
+
+@dataclass(frozen=True)
 class Tool:
     """A read-only check that a model can ask for.
 
     `func` takes the arguments described by `input_schema` and returns text. It must validate
     them itself, because not every backend enforces the schema.
 
-    `progress` tells the user what is happening. `detail` can replace it for one request. It sees
-    the arguments before they are checked, so it returns None unless it recognises them.
+    `progress` tells the user what is happening, and `finished` what was done, once it worked.
+    `detail` can replace both for one request. It sees the arguments before they are checked, so
+    it returns None unless it recognises them.
     """
 
     name: str
     description: str
     progress: str
+    finished: str
     input_schema: dict[str, Any]
     func: Callable[..., str]
-    detail: Callable[[dict[str, Any]], str | None] = lambda arguments: None
+    detail: Callable[[dict[str, Any]], Label | None] = lambda arguments: None
 
 
 @dataclass(frozen=True)
@@ -64,15 +74,17 @@ class ChangeTool:
     """A tool that changes the system.
 
     `plan` checks the arguments and returns the change, without making it. It can't be run like a
-    Tool: the only way to make the change is `use_tool`, which asks the user first.
+    Tool: the only way to make the change is `use_tool`, which asks the user first. `finished` is
+    only shown when the change was made.
     """
 
     name: str
     description: str
     progress: str
+    finished: str
     input_schema: dict[str, Any]
     plan: Callable[..., Change]
-    detail: Callable[[dict[str, Any]], str | None] = lambda arguments: None
+    detail: Callable[[dict[str, Any]], Label | None] = lambda arguments: None
 
 
 @dataclass(frozen=True)

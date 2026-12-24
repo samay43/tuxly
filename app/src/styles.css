@@ -398,6 +398,15 @@ pre,
   padding-left: 20px;
 }
 
+/* Steps with a command or more text in them need room, unlike short points. */
+.answer li > :is(p, .code-block, .table-scroll) {
+  margin: 0 0 8px;
+}
+
+.answer li > .code-block {
+  margin: 8px 0 14px;
+}
+
 .answer code {
   padding: 1px 5px;
   border-radius: 4px;

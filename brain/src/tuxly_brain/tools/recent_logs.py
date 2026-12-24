@@ -43,6 +43,7 @@ TOOL = Tool(
         "sshd on Fedora and ssh on Ubuntu and Debian."
     ),
     progress="reading recent logs",
+    finished="read recent logs",
     input_schema={
         "type": "object",
         "properties": {

@@ -165,6 +165,7 @@ TOOL = Tool(
         "on other drives are not counted, and kernel sizes leave out files in /boot."
     ),
     progress="measuring what could be cleaned up",
+    finished="measured what could be cleaned up",
     input_schema={"type": "object", "properties": {}, "additionalProperties": False},
     func=cleanup_candidates,
 )

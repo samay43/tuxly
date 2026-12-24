@@ -26,6 +26,9 @@ export interface SystemInfo {
   filesystems: Filesystem[];
 }
 
+/** Why there is no answer. */
+export type ErrorKind = "offline" | "login" | "internal" | "other";
+
 export type BrainEvent =
   | { type: "text"; text: string }
   | { type: "tool_start"; id: string; name: string; label: string }
@@ -38,7 +41,7 @@ export type BrainEvent =
       is_error: boolean;
     }
   | { type: "done"; answer: string }
-  | { type: "error"; message: string }
+  | { type: "error"; message: string; kind: ErrorKind }
   | { type: "stopped" }
   | { type: "rejected"; message: string };
 
@@ -115,13 +118,13 @@ export function ask(
         break;
       case "rejected":
         // Each socket carries one question, so a refusal means that there will be no answer.
-        finish({ type: "error", message: event.message });
+        finish({ type: "error", message: event.message, kind: "other" });
         break;
       default:
         onEvent(event);
     }
   };
-  socket.onclose = () => finish({ type: "error", message: LOST_CONNECTION });
+  socket.onclose = () => finish({ type: "error", message: LOST_CONNECTION, kind: "other" });
 
   return {
     stop() {

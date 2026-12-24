@@ -300,4 +300,4 @@ def test_no_terminal_means_no_approval(monkeypatch, tmp_path):
 
 
 def test_the_progress_line_is_not_a_claim():
-    assert tool_label("change_service", REQUEST) == "preparing a change to a service"
+    assert tool_label("change_service", REQUEST).running == "preparing a change to a service"
