@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from tuxly_brain.backends import Done, Failed, ollama
+from tuxly_brain.backends import Done, Failed, TextChunk, ollama
 from tuxly_brain.tools import (
     change_service,
     config_files,
@@ -347,8 +347,10 @@ async def run_scenario(backend: ollama.OllamaBackend, scenario: Scenario) -> dic
         mock.patch.object(ollama, "stream", meter.stream),
     ):
         started = time.monotonic()
-        answer, error = "", None
+        answer, error, first_word = "", None, None
         async for event in backend.ask(scenario.question, approve):
+            if isinstance(event, TextChunk) and first_word is None:
+                first_word = round(time.monotonic() - started, 1)
             if isinstance(event, Done):
                 answer = event.answer
             elif isinstance(event, Failed):
@@ -374,6 +376,7 @@ async def run_scenario(backend: ollama.OllamaBackend, scenario: Scenario) -> dic
         "passed": all(value for name, value in checks.items() if name != "arguments"),
         "checks": checks,
         "seconds": round(seconds, 1),
+        "first_word_seconds": first_word,
         "error": error,
         "calls": calls,
         "changes": shown,
@@ -394,7 +397,9 @@ def _speed(replies: list[dict[str, Any]], count: str, duration: str) -> float:
 
 def _summary(model: str, results: list[dict[str, Any]], facts: dict[str, Any]) -> dict[str, Any]:
     replies = [reply for result in results for reply in result["replies"]]
+    # The first answer is slower than all others, because the instructions are read only once.
     times = sorted(result["seconds"] for result in results[1:]) or [0]
+    words = sorted(result["first_word_seconds"] or 0 for result in results[1:]) or [0]
     checks = {
         name: f"{sum(result['checks'][name] for result in results)}/{len(results)}"
         for name in results[0]["checks"]
@@ -404,6 +409,8 @@ def _summary(model: str, results: list[dict[str, Any]], facts: dict[str, Any]) -
         "passed": f"{sum(result['passed'] for result in results)}/{len(results)}",
         **checks,
         "first_answer_seconds": results[0]["seconds"],
+        "first_answer_first_word_seconds": results[0]["first_word_seconds"],
+        "median_first_word_seconds": words[len(words) // 2],
         "median_answer_seconds": times[len(times) // 2],
         "slowest_answer_seconds": times[-1],
         "reading_tokens_per_second": _speed(replies, "prompt_eval_count", "prompt_eval_duration"),
@@ -420,7 +427,11 @@ async def _facts(model: str) -> dict[str, Any]:
     downloaded = (await ollama.fetch(address, "/api/tags"))["models"]
     return {
         "context": next((m["context_length"] for m in loaded if m["name"] == model), None),
+        # Without a graphics card, Ollama reports far too little here. Look at the process then.
         "loaded_gb": next((round(m["size"] / 1e9, 1) for m in loaded if m["name"] == model), None),
+        "graphics_memory_gb": next(
+            (round(m["size_vram"] / 1e9, 1) for m in loaded if m["name"] == model), None
+        ),
         "download_gb": next(
             (round(m["size"] / 1e9, 1) for m in downloaded if m["name"] == model), None
         ),

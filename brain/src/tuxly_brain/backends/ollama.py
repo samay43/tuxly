@@ -53,7 +53,9 @@ CUT = "\n[... cut to fit the offline model ...]\n"
 # With less than this, there is no space for a question and what the checks find.
 MIN_ROOM = 6_000
 
-MAX_STEPS = 20
+# Small models sometimes keep checking the same things. After some steps they are told to answer.
+MAX_STEPS = 15
+STEPS_BEFORE_REMINDER = 12
 MAX_UNREADABLE = 2
 MAX_EMPTY = 1
 # A follow-up question is answered much faster while the model is still loaded.
@@ -105,6 +107,7 @@ UNREADABLE = (
     "If you meant to use a tool, call it again with valid arguments. Otherwise answer now."
 )
 
+ENOUGH = "You have checked enough. Answer the question now, based on what the tools showed."
 NOTHING_WRITTEN = "Now answer the question, based on what the tools showed."
 
 
@@ -311,6 +314,8 @@ class OllamaBackend(Backend):
                     is_error=result.is_error,
                 )
                 messages.append(_tool_message(call, result))
+            if step + 1 >= STEPS_BEFORE_REMINDER:
+                messages.append({"role": "user", "content": ENOUGH})
         raise BackendError(TOO_MANY_STEPS)
 
     async def _chat(

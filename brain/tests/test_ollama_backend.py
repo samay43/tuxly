@@ -371,6 +371,14 @@ def test_an_endless_answer_is_an_error(fake):
     assert "too long" in failure().message
 
 
+def test_a_model_that_keeps_checking_is_told_to_answer(fake, commands):
+    fake.replies = [calls(("services", {}))] * ollama.STEPS_BEFORE_REMINDER + [text("It is full.")]
+    assert ask()[-1] == Done("It is full.")
+    told = [{"role": "user", "content": ollama.ENOUGH}]
+    assert fake.chats[-1]["messages"][-1:] == told
+    assert fake.chats[-2]["messages"][-1:] != told
+
+
 def test_an_empty_answer_gets_one_reminder(fake):
     fake.replies = [text(" \n"), text("Your disk is fine.")]
     assert ask()[-1] == Done("Your disk is fine.")

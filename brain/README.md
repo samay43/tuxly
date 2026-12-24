@@ -24,11 +24,12 @@ pytest
 - `src/tuxly_brain/cli.py`: the `tuxly` command
 - `src/tuxly_brain/server.py`: the local server for the desktop window
 - `src/tuxly_brain/tools/`: the tools, the registry that lists them, and Tuxly's memory
-- `src/tuxly_brain/backends/`: the backend interface, the conversation of a chat, and the one backend that exists so far
+- `src/tuxly_brain/backends/`: the backend interface, the conversation of a chat, and the backends: `agent_sdk.py` (online) and `ollama.py` (offline)
 - `src/tuxly_brain/terminal.py`: asks for approval in the terminal
 - `helper/`: the program that makes changes as root, and its polkit policy
 - `src/tuxly_brain/prompts/`: the system prompt, with one part for single questions and one for chats
 - `tests/`: the tests, which run no system commands and call no model
+- `evals/`: compares offline models on made-up problems. It needs a running Ollama, so CI doesn't run it.
 
 ## Trying the server
 
@@ -62,6 +63,16 @@ Set `XDG_DATA_HOME` to a temporary folder to keep your own memory out of it:
 ```bash
 XDG_DATA_HOME=$(mktemp -d) tuxly ask "which Wi-Fi chip do I have?"
 ```
+
+## Testing the offline model
+
+`tuxly ask --offline` needs Ollama and a model, see [Offline use](../docs/offline.md). To compare models with Tuxly's real prompt and tools, on a made-up computer where nothing is read or changed:
+
+```bash
+python evals/offline_model.py granite4.1:3b --runs 3
+```
+
+The **Offline model** workflow does the same on GitHub's runners, and also checks that Tuxly answers without any network. Start it by hand from the Actions tab.
 
 ## Setting up changes that need root
 
