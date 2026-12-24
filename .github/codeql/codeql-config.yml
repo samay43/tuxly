@@ -1,0 +1,6 @@
+# What CodeQL looks for. Exceptions for single findings are in scripts/security/exceptions.toml.
+# Don't turn off a whole rule here without a comment that says why.
+name: Tuxly
+queries:
+  # Also rules that are a bit less certain, because Tuxly makes changes as root.
+  - uses: security-extended

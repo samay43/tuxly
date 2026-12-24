@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import memory_store
 from .base import Change, ChangeTool, Tool, ToolFailed, ToolInputError, ToolRefused
-from .changing import REASON, check_reason, home, home_path, short
+from .changing import REASON, check_reason, home, home_path, new_file_mode, short
 from .redact import HIDDEN, redact
 from .root_helper import ask_helper
 from .runner import section
@@ -167,7 +167,7 @@ def _write_own(file: Path, content: str, current: bytes | None) -> str | None:
             with open(descriptor, "w", encoding="utf-8", newline="") as opened:
                 opened.write(content)
             if current is None:
-                os.chmod(temporary, 0o644)
+                os.chmod(temporary, new_file_mode())
             else:
                 shutil.copystat(file, temporary)
                 os.utime(temporary)
