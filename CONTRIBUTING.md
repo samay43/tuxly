@@ -60,19 +60,19 @@ The ordinary tests use sample output, so they can't show that a command works th
 
 | Container | What `latest` means | In December 2026 |
 |---|---|---|
-| `fedora:latest` | The newest stable release | Fedora 45, Python 3.14 |
+| `fedora:latest` | The newest stable release | Fedora 45, Python 3.15 |
 | `ubuntu:latest` | The newest long-term support (LTS) release | Ubuntu 26.04 LTS, Python 3.14 |
 
 `latest` moves to a new release by itself. A job can then fail without a change in this repository, which is how we learn that a command has changed. Older releases, Ubuntu's releases between two LTS ones, and Debian are not tested.
 
-To run the same thing on your computer, use [Podman](https://podman.io/) from the repository's folder. It takes some minutes and about 3 GB of disk space, which `--rm` frees again. The repository is mounted read-only:
+To run the same thing on your computer, use [Podman](https://podman.io/) from the repository's folder. **Have at least 3 GB of free disk space for each**, and run them one after the other. `--rm` frees it again, apart from the images (up to 200 MB each), which `podman rmi fedora:latest ubuntu:latest` removes. The repository is mounted read-only:
 
 ```bash
 podman run --rm --security-opt label=disable -v "$PWD:/src:ro" fedora:latest /src/scripts/distro-tests.sh
 podman run --rm --security-opt label=disable -v "$PWD:/src:ro" ubuntu:latest /src/scripts/distro-tests.sh
 ```
 
-An ordinary `pytest` never runs these checks.
+If you don't have the space, let the pull request run them. An ordinary `pytest` never does.
 
 If you use a new command in Tuxly, add its package for both distributions to `scripts/distro-tests.sh`. If it can't work in a container, for example because it needs systemd or hardware, add exactly how it fails, and why, to `brain/distro_tests/expectations.py`. It still runs, and any other error fails the job. Nothing in there is skipped.
 

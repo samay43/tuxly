@@ -77,6 +77,11 @@ EXPECTED = (
     ),
     Expected(r"rfkill list", r"rfkill: cannot open /dev/rfkill: .*", NO_HARDWARE),
     Expected(
+        r"lsusb$",
+        r"(?:unable to initialize usb spec)?",
+        "the computers that run CI have no USB, which lsusb reports as an error",
+    ),
+    Expected(
         r"lsblk(?: -f)? /dev/vda",
         r"lsblk: /dev/vda: (?:No such file or directory|not a block device)",
         NO_HARDWARE,

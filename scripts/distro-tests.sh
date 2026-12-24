@@ -23,7 +23,7 @@ fedora_packages=(
   wireplumber pulseaudio-utils bluez iproute NetworkManager systemd-resolved flatpak dbus-daemon
   # Developer tools
   python3 python3-pip nodejs nodejs-npm git-core docker-cli podman gcc make
-  java-latest-openjdk-headless rust cargo ruby php-cli golang
+  java-latest-openjdk-headless rust cargo /usr/bin/ruby php-cli golang
   # For this script
   tar
 )
@@ -62,7 +62,9 @@ setup() {
   . /etc/os-release
   case $ID in
     fedora)
-      dnf -y --setopt=install_weak_deps=False --setopt=retries=5 install "${fedora_packages[@]}"
+      # A mirror that is too slow is given up after a few seconds, and dnf takes the next one.
+      dnf -y --setopt=install_weak_deps=False --setopt=retries=5 --setopt=timeout=10 \
+        --setopt=minrate=200k --setopt=max_parallel_downloads=10 install "${fedora_packages[@]}"
       ;;
     ubuntu)
       export DEBIAN_FRONTEND=noninteractive
