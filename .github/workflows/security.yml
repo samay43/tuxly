@@ -36,6 +36,8 @@ jobs:
         include:
           - { name: Python, language: python }
           - { name: TypeScript, language: javascript-typescript }
+          # Little code of our own, but it starts the brain and hands over its token. Takes about
+          # five minutes, because CodeQL reads all of Tauri to understand it.
           - { name: Rust, language: rust }
           - { name: Workflows, language: actions }
     steps:

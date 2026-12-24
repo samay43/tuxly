@@ -51,6 +51,68 @@ docs: explain backend interface
 3. Keep it to one change. Smaller pull requests are easier to review.
 4. CI must be green before merging.
 
+## Security scans
+
+Every pull request, every push to `main` and a weekly run check four things. They are in [`security.yml`](.github/workflows/security.yml), and any finding without an exception fails its check.
+
+| Check | What it looks at | What fails |
+|---|---|---|
+| CodeQL | Python, TypeScript, Rust and the workflows | Every finding |
+| Dependencies (Python) | What `brain/pyproject.toml` installs today, with the `dev` extra | Every known vulnerability |
+| Dependencies (npm) | `app/package-lock.json` | Every known vulnerability in what ships in the window, and high or critical ones in development tools |
+| Secrets (gitleaks) | All commits, also secrets that were removed again later | Every secret |
+
+A check can start failing without a change from you, when a new vulnerability is published. Then the fix belongs in its own pull request.
+
+### When a check fails
+
+The end of the job's log lists the findings. Look at each one before deciding:
+
+- **A secret:** if it is real, revoke it at the service first. It is public from the moment it is pushed, and deleting it in a later commit doesn't help. Then tell the maintainer, privately as described in [SECURITY.md](SECURITY.md) if it isn't yours. If it is only in your own branch, remove it from the commits as well.
+- **A vulnerable dependency:** update it. For a Python package that another one brings in, raise the lower limit in `brain/pyproject.toml`. For npm, try `npm audit fix` in `app/`, or `overrides` in `package.json`.
+- **A CodeQL finding:** follow the data it describes. If an attacker, a web page or a model could control it, fix it and add a test. If you found a vulnerability that is already on `main`, report it privately instead of explaining it in a pull request.
+
+### False positives and accepted findings
+
+If a finding is wrong, or can't do harm in Tuxly, add an exception with a reason that someone else can check. "False positive" alone is not a reason.
+
+- For dependencies and CodeQL: [`scripts/security/exceptions.toml`](scripts/security/exceptions.toml). An exception covers one advisory in one package, or one rule on one line of code.
+- For secrets: [`.gitleaks.toml`](.gitleaks.toml). Allow the exact text in the exact file, never a whole folder or rule. Comments such as `gitleaks:allow` are ignored on purpose. Tests that need something like a secret can put it together while they run, and then need no exception.
+
+CodeQL's findings are also in the repository's **Security** tab. After merging an exception, the maintainer dismisses the alert there with the same reason. Dismissing it only there doesn't make the check pass.
+
+The log says when an exception isn't used any more. Remove it then.
+
+### Running the scans yourself
+
+From the root of the repository, with Python 3.11 or newer:
+
+```bash
+# Needs gitleaks: https://github.com/gitleaks/gitleaks/releases
+python3 scripts/security/check.py secrets
+
+# Needs npm
+python3 scripts/security/check.py npm
+
+# Needs pip-audit, for example from: pipx install pip-audit
+python3 scripts/security/check.py python brain/.venv/lib/python3*/site-packages
+```
+
+The last one also looks at `pip` itself, which the check in CI leaves out. If only `pip` is reported, update it in your environment.
+
+CodeQL is a large download, so it is easier to let the pull request run it. With the [CodeQL CLI](https://docs.github.com/en/code-security/codeql-cli) installed:
+
+```bash
+codeql database create /tmp/tuxly-codeql --language=python --build-mode=none
+mkdir -p /tmp/tuxly-results
+codeql database analyze /tmp/tuxly-codeql --download --format=sarif-latest \
+  --output=/tmp/tuxly-results/python.sarif \
+  codeql/python-queries:codeql-suites/python-security-extended.qls
+python3 scripts/security/check.py codeql /tmp/tuxly-results
+```
+
+`python3 scripts/security/test_check.py` shows that the scans still catch something. It makes up a secret and vulnerable packages in a temporary folder. Each job runs its part of it first.
+
 ## Ground rules for code
 
 - **Nothing changes without approval.** A tool that changes something must be a `ChangeTool`, so that the user sees the exact change and says yes first.
