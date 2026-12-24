@@ -113,7 +113,7 @@ export function Chat({ chat, brain, onRestart }: ChatProps) {
             onStop={() => andFocus(chat.stop)}
           />
           <div className="hints">
-            <span>Read-only: Tuxly checks and suggests, but never changes your system.</span>
+            <span>This window is read-only: Tuxly can’t change your system here.</span>
             <span>Enter to send · Shift+Enter for a new line</span>
           </div>
         </div>

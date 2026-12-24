@@ -1,3 +1,4 @@
+import type { ErrorKind } from "../brain";
 import { commandOf, type ToolRun, type Turn } from "../chat";
 import { capitalize, formatDuration } from "../format";
 import { Icon } from "./Icon";
@@ -9,6 +10,13 @@ const TOOL_ICONS = {
   failed: "cross",
   stopped: "dash",
 } as const;
+
+const ERROR_TITLES: Record<ErrorKind, string> = {
+  offline: "Can’t reach the online model",
+  login: "You need to log in first",
+  internal: "Something went wrong in Tuxly",
+  other: "Tuxly couldn’t answer",
+};
 
 function ToolLine({ tool }: { tool: ToolRun }) {
   const command = commandOf(tool);
@@ -23,7 +31,7 @@ function ToolLine({ tool }: { tool: ToolRun }) {
       <span>
         {command ? (
           <>
-            Running{" "}
+            {tool.status === "done" ? "Ran" : "Running"}{" "}
             <code translate="no">{command}</code>
           </>
         ) : (
@@ -67,7 +75,8 @@ export function TurnView({ turn, onRetry }: TurnViewProps) {
       )}
       {turn.status === "done" && turn.text.includes("```") && (
         <p className="fine-print">
-          Tuxly doesn’t run fixes yet — copy the command and run it yourself.
+          Tuxly can’t run commands from this window yet. Copy the ones you want and run them in a
+          terminal.
         </p>
       )}
       {turn.status === "stopped" && <p className="fine-print">You stopped this answer.</p>}
@@ -75,8 +84,8 @@ export function TurnView({ turn, onRetry }: TurnViewProps) {
         <div className="notice" role="alert">
           <Icon name="warning" size={20} />
           <div>
-            <h2>Tuxly couldn’t answer</h2>
-            <p>{turn.error}</p>
+            <h2>{ERROR_TITLES[turn.error?.kind ?? "other"]}</h2>
+            <p>{turn.error?.message}</p>
             {onRetry && (
               <button type="button" className="button-primary" onClick={onRetry}>
                 Try Again
