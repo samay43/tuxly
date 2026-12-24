@@ -1,0 +1,142 @@
+"""The package manager's real answers, which Tuxly shows before anything is installed or removed."""
+
+import asyncio
+import importlib.util
+import re
+from pathlib import Path
+
+import pytest
+
+from tuxly_brain.tools import ToolFailed, developer_packages, flathub, system_packages, use_tool
+from tuxly_brain.tools.runner import run_command
+from tuxly_brain.tools.system_packages import package_manager, preview
+
+MANAGERS = {"fedora": "dnf", "ubuntu": "apt-get"}
+# Has the same name everywhere, needs other packages, and scripts/distro-tests.sh leaves it out.
+NEW = "vlc"
+NONE = "tuxly-no-such-package"
+# A library, and the program that has to go with it. The script installs both, for `lspci`.
+LIBRARY = {"fedora": "pciutils-libs", "ubuntu": "libpci3"}
+PROGRAM = "pciutils"
+# What only says how far the package manager got.
+NOISE = re.compile(
+    r"^(?:Updating and loading|Repositories loaded|Operation aborted|NOTE:|Reading |Building |"
+    r"Solving |(?:Inst|Remv|Conf) )|locking is deactivated",
+    re.M,
+)
+
+
+@pytest.fixture(autouse=True)
+def no_helper(monkeypatch):
+    """Nothing may get as far as the root helper."""
+
+    def refuse(action, **fields):
+        raise AssertionError(f"The helper was asked for {action}.")
+
+    monkeypatch.setattr(system_packages, "ask_helper", refuse)
+
+
+@pytest.fixture
+def manager(distribution):
+    assert package_manager() == MANAGERS[distribution]
+    return package_manager()
+
+
+def _installed(name: str) -> bool:
+    query = ["rpm", "-q", "--", name] if package_manager() == "dnf" else ["dpkg-query", "-W", name]
+    return run_command(query).returncode == 0
+
+
+def test_what_an_install_would_do(ran, manager):
+    plan, removed = preview(manager, "install", [NEW])
+    assert removed == []
+    assert not NOISE.search(plan), plan
+    # The package itself, and at least one that it needs.
+    assert re.search(rf"^ .*\b{NEW}\b", plan, re.M)
+    assert len(set(re.findall(rf"\b{NEW}-[a-z-]+", plan))) > 1
+    assert ran[-1].argv[:2] in (("dnf", "--assumeno"), ("apt-get", "--simulate"))
+
+
+def test_what_a_removal_would_do(ran, manager, distribution):
+    library = LIBRARY[distribution]
+    plan, removed = preview(manager, "remove", [library])
+    assert {library, PROGRAM} <= set(removed)
+    assert not NOISE.search(plan), plan
+    # The package manager counts them too.
+    [count] = re.findall(r"^ Removing: +(\d+) packages|(\d+) to remove", plan, re.M)
+    assert len(removed) == int("".join(count))
+    # A wrongly read line would hardly be the name of an installed package.
+    assert all(map(_installed, removed))
+
+
+def test_the_whole_question_and_a_no(ran, distribution):
+    shown = []
+
+    async def say_no(change):
+        shown.append(change)
+        return False
+
+    library = LIBRARY[distribution]
+    arguments = {"operation": "remove", "packages": [library], "reason": "A test."}
+    result = asyncio.run(use_tool("system_packages", arguments, say_no))
+    assert result.is_error and "said no" in result.text
+    [change] = shown
+    assert change.command == f"{MANAGERS[distribution]} -y remove {library}"
+    assert re.search(r"\d+ more are removed with it", change.explanation)
+    assert PROGRAM in change.details
+    assert _installed(library)
+
+
+def test_removing_the_shell_is_refused_or_a_high_risk(ran, distribution):
+    if distribution == "fedora":
+        with pytest.raises(ToolFailed, match="protected"):
+            system_packages.system_packages("remove", ["bash"], "A test.")
+    else:
+        change = system_packages.system_packages("remove", ["bash"], "A test.")
+        assert change.risk == "high"
+        assert "essential" in change.details
+
+
+def test_nothing_to_do(ran, manager):
+    with pytest.raises(ToolFailed, match="(?s)Nothing was changed.*(?:already|Nothing to do)"):
+        preview(manager, "install", ["bash"])
+    with pytest.raises(ToolFailed, match=f"(?s)Nothing was changed.*{NONE}"):
+        preview(manager, "install", [NONE])
+
+
+def test_what_the_root_helper_looks_up(ran, distribution):
+    source = Path(__file__).parent.parent / "helper" / "tuxly_helper.py"
+    spec = importlib.util.spec_from_file_location("tuxly_helper", source)
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    assert helper.is_installed("bash")
+    assert not helper.is_installed(NONE)
+    if distribution == "ubuntu":
+        assert helper.apt_knows(NEW)
+        # Only the start of a name, which apt itself would take for a pattern.
+        assert not helper.apt_knows(NEW[:-1])
+
+
+def test_what_other_installers_look_up(ran, distribution):
+    assert flathub._remote_command()[0][:2] == ["flatpak", "remote-add"]
+    with pytest.raises(ToolFailed, match="not installed for this user"):
+        flathub.flatpak_app("remove", "org.example.App", "A test.")
+    if distribution == "ubuntu":
+        with pytest.raises(ToolFailed, match="virtual environment"):
+            developer_packages.developer_packages("pip", ["black"], "A test.")
+    else:
+        change = developer_packages.developer_packages("pip", ["black"], "A test.")
+        assert "--user black" in change.command
+
+
+@pytest.mark.parametrize("operation", ["install", "remove"])
+def test_a_missing_option_is_noticed(operation, manager, monkeypatch):
+    """`preview` reads the output even after an error, so it must not mistake one for a plan."""
+    real = system_packages.run_command
+
+    def broken(argv, *args):
+        return real([argv[0], "--tuxly-gone", *argv[2:]], *args)
+
+    monkeypatch.setattr(system_packages, "run_command", broken)
+    with pytest.raises(ToolFailed, match="tuxly-gone"):
+        preview(manager, operation, ["bash"])
