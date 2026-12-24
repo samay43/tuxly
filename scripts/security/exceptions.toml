@@ -10,7 +10,7 @@
 # [[codeql]]
 # id = "py/path-injection"        # the rule
 # where = "brain/src/..."         # the file
-# line = "the_code(on, that, line)"
+# line = "the_code(on, that, line)" # covers one finding, so a second one needs its own entry
 # reason = "..."
 
 [[codeql]]
@@ -32,3 +32,10 @@ id = "py/incomplete-url-substring-sanitization"
 where = "brain/tests/test_packages.py"
 line = 'assert result.is_error and "example.com" in result.text'
 reason = "A test that looks for the address in an error message. It doesn't check an address."
+
+[[codeql]]
+id = "py/clear-text-logging-sensitive-data"
+where = "brain/src/tuxly_brain/cli.py"
+line = "print(API_KEY_WARNING, file=sys.stderr)"
+reason = """Prints a fixed text from the top of the same file. The rule goes by the words API_KEY in \
+its name. The key itself is only checked for being there, and never becomes part of the text."""

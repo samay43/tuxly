@@ -5,6 +5,7 @@ itself never has a secret or a vulnerable dependency in it.
 """
 
 import json
+import os
 import secrets
 import string
 import subprocess
@@ -13,6 +14,7 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 import check
 
@@ -29,6 +31,18 @@ class InTemporaryFolder(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.folder = Path(temporary.name)
+
+    def pretend(self, tool, report, code):
+        """Replace a scanner with a program that prints this report."""
+        programs = self.folder / "programs"
+        programs.mkdir(exist_ok=True)
+        (programs / "report.json").write_text(json.dumps(report))
+        program = programs / tool
+        program.write_text(f'#!/bin/sh\ncat "{programs}/report.json"\nexit {code}\n')
+        program.chmod(0o755)
+        path = mock.patch.dict(os.environ, PATH=f"{programs}:{os.environ['PATH']}")
+        path.start()
+        self.addCleanup(path.stop)
 
 
 class Exceptions(InTemporaryFolder):
@@ -87,6 +101,14 @@ class Python(InTemporaryFolder):
         skipped = [f.where for f in check.python_findings(self.folder) if "not-audited" in f.ids]
         self.assertEqual(skipped, ["tuxly-no-such-package"])
 
+    def test_a_report_that_does_not_add_up_is_not_a_clean_result(self):
+        report = {"dependencies": [{"name": "a", "version": "1", "vulns": []}]}
+        self.pretend("pip-audit", report, 0)
+        self.assertEqual(check.python_findings(self.folder), [])
+        self.pretend("pip-audit", report, 1)
+        with self.assertRaises(check.ScanFailed):
+            check.python_findings(self.folder)
+
     def test_an_empty_folder_is_not_a_clean_result(self):
         with self.assertRaises(check.ScanFailed):
             check.python_findings(self.folder)
@@ -115,6 +137,30 @@ class Npm(InTemporaryFolder):
         self.assertEqual(self.blocking(), {True, False})
         self.assertFalse(judged(check.npm_findings(self.folder))[0])
 
+    def test_a_report_that_does_not_add_up_is_not_a_clean_result(self):
+        advisory = {
+            "url": "https://github.com/advisories/GHSA-1",
+            "name": "a",
+            "range": "<2",
+            "severity": "high",
+            "title": "Bad",
+        }
+
+        def report(**packages):
+            vulnerable = {name: {"via": via} for name, via in packages.items()}
+            total = {"dependencies": {"total": 3}}
+            return {"vulnerabilities": vulnerable, "metadata": total}
+
+        self.pretend("npm", report(), 0)
+        self.assertEqual(check.npm_findings(self.folder), [])
+        # b and c are only affected because they use a.
+        self.pretend("npm", report(a=[advisory], b=["a"], c=["b"]), 1)
+        self.assertEqual([f.where for f in check.npm_findings(self.folder)], ["a"])
+        for packages in ({}, {"b": []}, {"b": ["c"], "c": ["b"]}, {"a": [advisory], "b": ["x"]}):
+            self.pretend("npm", report(**packages), 1)
+            with self.subTest(packages), self.assertRaises(check.ScanFailed):
+                check.npm_findings(self.folder)
+
     def test_a_missing_lock_file_is_not_a_clean_result(self):
         (self.folder / "package.json").write_text('{"name": "bait", "version": "1.0.0"}')
         with self.assertRaises(check.ScanFailed):
@@ -131,7 +177,10 @@ class Secrets(InTemporaryFolder):
         settings = ("user.name=Test", "user.email=test@example.invalid", "commit.gpgsign=false")
         options = [option for setting in settings for option in ("-c", setting)]
         command = ["git", *options, *arguments]
-        subprocess.run(command, cwd=self.folder, check=True, capture_output=True)
+        result = subprocess.run(
+            command, cwd=self.folder, check=True, capture_output=True, text=True
+        )
+        return result.stdout.strip()
 
     def commit(self, name, text):
         file = self.folder / name
@@ -168,6 +217,21 @@ class Secrets(InTemporaryFolder):
     def test_a_comment_cannot_hide_a_secret(self):
         self.commit("notes.txt", f"token = {self.token()} # gitleaks:allow")
         self.assertEqual(self.found(), {"notes.txt"})
+
+    def test_an_ignore_file_cannot_hide_a_secret(self):
+        self.commit("notes.txt", f"token = {self.token()}")
+        commit = self.git("rev-parse", "HEAD")
+        ignore = f"{commit}:notes.txt:github-pat:1\n"
+        with tempfile.TemporaryDirectory() as elsewhere:
+            Path(elsewhere, ".gitleaksignore").write_text(ignore)
+            before = Path.cwd()
+            self.addCleanup(os.chdir, before)
+            os.chdir(elsewhere)
+            self.assertEqual(self.found(), {"notes.txt"})
+            os.chdir(before)
+        (self.folder / ".gitleaksignore").write_text(ignore)
+        with self.assertRaises(check.ScanFailed):
+            self.found()
 
     def test_the_exception_only_covers_the_placeholder(self):
         name = "brain/tests/test_redact.py"
@@ -206,20 +270,19 @@ class Secrets(InTemporaryFolder):
 
 
 class Codeql(InTemporaryFolder):
-    def write(self, *results):
-        report = {"version": "2.1.0", "runs": [{"results": list(results)}]}
-        (self.folder / "python.sarif").write_text(json.dumps(report))
+    def write(self, *results, successful=True):
+        run = {"invocations": [{"executionSuccessful": successful}], "results": list(results)}
+        (self.folder / "python.sarif").write_text(json.dumps({"runs": [run]}))
 
     def test_a_result_fails_unless_it_has_an_exception(self):
         (self.folder / "a.py").write_text("import os\n\n    bait()\n")
         place = {"artifactLocation": {"uri": "a.py"}, "region": {"startLine": 3}}
-        self.write(
-            {
-                "ruleId": "py/bait",
-                "message": {"text": "Bad."},
-                "locations": [{"physicalLocation": place}],
-            }
-        )
+        result = {
+            "ruleId": "py/bait",
+            "message": {"text": "Bad."},
+            "locations": [{"physicalLocation": place}],
+        }
+        self.write(result)
         findings = check.codeql_findings(self.folder, self.folder)
         passed, output = judged(findings)
         self.assertFalse(passed)
@@ -228,6 +291,9 @@ class Codeql(InTemporaryFolder):
         self.assertTrue(judged(findings, [entry])[0])
         # Another finding of the same rule in the same file is not covered.
         self.assertFalse(judged(findings, [entry | {"line": "other()"}])[0])
+        # Nor is the same code in a second place, until someone looked at that as well.
+        self.assertFalse(judged(findings * 2, [entry])[0])
+        self.assertTrue(judged(findings * 2, [entry, entry])[0])
 
     def test_no_results_pass(self):
         self.write()
@@ -236,6 +302,13 @@ class Codeql(InTemporaryFolder):
     def test_missing_results_are_not_a_clean_result(self):
         with self.assertRaises(check.ScanFailed):
             check.codeql_findings(self.folder)
+        self.write(successful=False)
+        with self.assertRaises(check.ScanFailed):
+            check.codeql_findings(self.folder)
+        for runs in ([], [{"results": []}], [{"results": [], "invocations": []}]):
+            (self.folder / "python.sarif").write_text(json.dumps({"runs": runs}))
+            with self.subTest(runs), self.assertRaises(check.ScanFailed):
+                check.codeql_findings(self.folder)
 
 
 if __name__ == "__main__":

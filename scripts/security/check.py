@@ -52,25 +52,30 @@ def read_exceptions(kind: str, path: Path = EXCEPTIONS) -> list[dict[str, str]]:
 
 def judge(findings: list[Finding], exceptions: list[dict[str, str]]) -> bool:
     """Prints every finding and says whether the check passes."""
-    passed, used = True, []
+    passed, used = True, set()
     for finding in findings:
-        matching = [
-            entry
-            for entry in exceptions
-            if entry["id"] in finding.ids
-            and entry["where"] == finding.where
-            and entry.get("line", "") == finding.line
-        ]
-        used += matching
-        if matching:
-            print(f"accepted  {finding.text}\n          reason: {matching[0]['reason']}")
+        for number, entry in enumerate(exceptions):
+            # The same code can be right in one place and wrong in another, so an exception for
+            # code only counts once. An advisory for a package is the same problem everywhere.
+            if (
+                entry["id"] in finding.ids
+                and entry["where"] == finding.where
+                and entry.get("line", "") == finding.line
+                and not (finding.line and number in used)
+            ):
+                used.add(number)
+                break
+        else:
+            entry = None
+        if entry:
+            print(f"accepted  {finding.text}\n          reason: {entry['reason']}")
         elif finding.blocks:
             passed = False
             print(f"FAILED    {finding.text}")
         else:
             print(f"note      {finding.text}")
-    for entry in exceptions:
-        if entry not in used:
+    for number, entry in enumerate(exceptions):
+        if number not in used:
             print(f"note      the exception for {entry['id']} in {entry['where']} isn't used here")
     print("No findings that need action." if passed else "See CONTRIBUTING.md, Security scans.")
     return passed
@@ -83,7 +88,8 @@ def _run(command: list[str], folder: Path | None = None) -> subprocess.Completed
         raise ScanFailed(f"{command[0]} is not installed") from error
 
 
-def _run_json(command: list[str], folder: Path | None = None) -> dict[str, Any]:
+def _audit(command: list[str], folder: Path | None = None) -> tuple[dict[str, Any], bool]:
+    """Returns the report, and whether the tool says that it found something."""
     # Both audit tools exit with 1 for findings and for errors, so only their output can tell.
     result = _run(command, folder)
     try:
@@ -92,12 +98,12 @@ def _run_json(command: list[str], folder: Path | None = None) -> dict[str, Any]:
         data = None
     if not isinstance(data, dict) or "error" in data:
         raise ScanFailed(f"{command[0]} failed:\n{result.stderr or result.stdout}")
-    return data
+    return data, result.returncode != 0
 
 
 def python_findings(site_packages: Path) -> list[Finding]:
     """Audits the packages that are installed in a folder."""
-    report = _run_json(
+    report, found = _audit(
         ["pip-audit", "--path", str(site_packages), "--format=json", "--progress-spinner=off"]
     )
     findings, audited = [], 0
@@ -117,20 +123,32 @@ def python_findings(site_packages: Path) -> list[Finding]:
             findings.append(Finding(ids, name, text))
     if not audited:
         raise ScanFailed(f"found no packages to audit in {site_packages}")
+    if found and not any(package.get("vulns") for package in report["dependencies"]):
+        raise ScanFailed("pip-audit reports a problem, but doesn't say which one")
     return list(dict.fromkeys(findings))
 
 
 def _npm_advisories(folder: Path, *options: str) -> dict[tuple[str, str], dict[str, Any]]:
-    report = _run_json(["npm", "audit", "--package-lock-only", "--json", *options], folder)
+    report, found = _audit(["npm", "audit", "--package-lock-only", "--json", *options], folder)
     if not report["metadata"]["dependencies"]["total"]:
         raise ScanFailed(f"found no packages to audit in {folder}")
-    # A string instead of an advisory points to another package, which has its own entry.
-    return {
+    packages = {name: package["via"] for name, package in report["vulnerabilities"].items()}
+    advisories = {
         (advisory["url"].rsplit("/", 1)[-1], advisory["name"]): advisory
-        for package in report["vulnerabilities"].values()
-        for advisory in package["via"]
+        for causes in packages.values()
+        for advisory in causes
         if isinstance(advisory, dict)
     }
+    # A string instead of an advisory names another package that causes the problem. Following
+    # those has to lead to an advisory for every package, or something was left out.
+    explained = {name for name, via in packages.items() if any(isinstance(c, dict) for c in via)}
+    while more := {n for n in packages.keys() - explained if explained.intersection(packages[n])}:
+        explained |= more
+    if unexplained := packages.keys() - explained:
+        raise ScanFailed(f"npm doesn't say what is wrong with {', '.join(sorted(unexplained))}")
+    if found and not advisories:
+        raise ScanFailed("npm reports a problem, but doesn't say which one")
+    return advisories
 
 
 def npm_findings(folder: Path) -> list[Finding]:
@@ -155,7 +173,15 @@ def codeql_findings(results: Path, repository: Path = REPOSITORY) -> list[Findin
         raise ScanFailed(f"found no CodeQL results in {results}")
     findings = []
     for file in files:
-        for run in json.loads(file.read_text(encoding="utf-8"))["runs"]:
+        runs = json.loads(file.read_text(encoding="utf-8"))["runs"]
+        finished = [
+            run.get("invocations")
+            and all(invocation["executionSuccessful"] is True for invocation in run["invocations"])
+            for run in runs
+        ]
+        if not finished or not all(finished):
+            raise ScanFailed(f"{file.name} is from a CodeQL run that didn't finish")
+        for run in runs:
             for result in run["results"]:
                 place = result["locations"][0]["physicalLocation"]
                 path = place["artifactLocation"]["uri"]
@@ -172,6 +198,9 @@ def secret_findings(folder: Path, every_branch: bool = False) -> list[Finding]:
     shallow = _run(["git", "rev-parse", "--is-shallow-repository"], folder)
     if shallow.stdout.strip() != "false":
         raise ScanFailed(f"{folder} is not a Git repository with its full history")
+    # gitleaks always reads this file, and it can't hold a reason.
+    if (folder / ".gitleaksignore").exists():
+        raise ScanFailed("exceptions belong in .gitleaks.toml, with a reason. Not .gitleaksignore")
     # Without first-parent, Git shows no changes for merges, and what was added in one is missed.
     commits = f"--full-history --diff-merges=first-parent {'--all' if every_branch else 'HEAD'}"
     with tempfile.TemporaryDirectory() as temporary:
@@ -190,8 +219,10 @@ def secret_findings(folder: Path, every_branch: bool = False) -> list[Finding]:
                 "--exit-code=0",
                 "--report-format=json",
                 f"--report-path={report}",
-                str(folder),
-            ]
+                str(folder.resolve()),
+            ],
+            # It would also read a .gitleaksignore in the folder it is started from.
+            Path(temporary),
         )
         # When Git fails, gitleaks only logs it and reports that all is well.
         if result.returncode or result.stderr.strip() or not report.exists():

@@ -57,10 +57,16 @@ Every pull request, every push to `main` and a weekly run check four things. The
 
 | Check | What it looks at | What fails |
 |---|---|---|
-| CodeQL | Python, TypeScript, Rust and the workflows | Every finding |
+| CodeQL | All of the Python, TypeScript, Rust and workflow code, not only what a pull request changes | Every finding of the `security-extended` rules |
 | Dependencies (Python) | What `brain/pyproject.toml` installs today, with the `dev` extra | Every known vulnerability |
 | Dependencies (npm) | `app/package-lock.json` | Every known vulnerability in what ships in the window, and high or critical ones in development tools |
-| Secrets (gitleaks) | All commits, also secrets that were removed again later | Every secret |
+| Secrets (gitleaks) | All commits, also secrets that were removed again later | Every secret it recognises |
+
+What they don't cover:
+
+- **Rust dependencies.** Nothing checks `app/src-tauri/Cargo.lock` for known vulnerabilities yet.
+- **Some files for secrets.** gitleaks skips binary files, and by default also files that are usually generated or not text, such as `package-lock.json`, `node_modules`, pictures, fonts and PDFs. Look at those yourself before committing them.
+- **What a model asks for.** CodeQL follows data from the network, but doesn't know that a tool's input comes from a model and can't be trusted either. Reviewing a new tool is still needed.
 
 A check can start failing without a change from you, when a new vulnerability is published. Then the fix belongs in its own pull request.
 
@@ -76,12 +82,12 @@ The end of the job's log lists the findings. Look at each one before deciding:
 
 If a finding is wrong, or can't do harm in Tuxly, add an exception with a reason that someone else can check. "False positive" alone is not a reason.
 
-- For dependencies and CodeQL: [`scripts/security/exceptions.toml`](scripts/security/exceptions.toml). An exception covers one advisory in one package, or one rule on one line of code.
-- For secrets: [`.gitleaks.toml`](.gitleaks.toml). Allow the exact text in the exact file, never a whole folder or rule. Comments such as `gitleaks:allow` are ignored on purpose. Tests that need something like a secret can put it together while they run, and then need no exception.
+- For dependencies and CodeQL: [`scripts/security/exceptions.toml`](scripts/security/exceptions.toml). An exception covers one advisory in one package, or one CodeQL finding on one line of code. If the same line is found twice, each needs its own entry.
+- For secrets: [`.gitleaks.toml`](.gitleaks.toml). Allow the exact text in the exact file, never a whole folder or rule. Comments such as `gitleaks:allow` are ignored on purpose, and a `.gitleaksignore` file makes the check fail, because neither needs a reason. Tests that need something like a secret can put it together while they run, and then need no exception.
 
 CodeQL's findings are also in the repository's **Security** tab. After merging an exception, the maintainer dismisses the alert there with the same reason. Dismissing it only there doesn't make the check pass.
 
-The log says when an exception isn't used any more. Remove it then.
+The log says when an exception isn't used. Remove it if that is also so in the job for its language, because every CodeQL job reads the same list.
 
 ### Running the scans yourself
 
