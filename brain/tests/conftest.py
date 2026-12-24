@@ -1,6 +1,18 @@
+import asyncio
 import subprocess
 
 import pytest
+
+from tuxly_brain.tools import (
+    TOOLS,
+    ChangeTool,
+    change_service,
+    config_files,
+    system_packages,
+    use_tool,
+    vendor_repositories,
+)
+from tuxly_brain.tools.root_helper import Reply
 
 
 class FakeCommands:
@@ -36,3 +48,52 @@ def commands(monkeypatch):
     fake = FakeCommands()
     monkeypatch.setattr("tuxly_brain.tools.runner.subprocess.run", fake)
     return fake
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """An empty home folder, so that no test touches the real one."""
+    folder = tmp_path / "home"
+    folder.mkdir()
+    monkeypatch.setenv("HOME", str(folder))
+    return folder
+
+
+@pytest.fixture
+def helper_requests(monkeypatch):
+    """Record what would be sent to the root helper, instead of sending it."""
+    requests = []
+
+    def ask_helper(action, **fields):
+        requests.append({"action": action, **fields})
+        return Reply("done", "/var/backups/tuxly/x/file" if action == "write_file" else None)
+
+    for module in (change_service, config_files, system_packages, vendor_repositories):
+        monkeypatch.setattr(module, "ask_helper", ask_helper)
+    return requests
+
+
+class Approver:
+    """Answers the question that the user would see, and remembers what was shown."""
+
+    def __init__(self, answer=True):
+        self.answer = answer
+        self.shown = []
+
+    async def __call__(self, change):
+        self.shown.append(change)
+        return self.answer
+
+
+@pytest.fixture
+def act():
+    """Use a tool like a model does. Returns the result and the changes that were shown."""
+
+    def use(name, answer=True, /, **arguments):
+        approver = Approver(answer)
+        if isinstance(TOOLS[name], ChangeTool):
+            arguments = {"reason": "You asked for it.", **arguments}
+        result = asyncio.run(use_tool(name, arguments, approver))
+        return result, approver.shown
+
+    return use

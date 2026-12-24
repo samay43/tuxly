@@ -3,8 +3,10 @@
 import asyncio
 import json
 import logging
+import re
 import secrets
 import socket
+from collections import OrderedDict
 from contextlib import aclosing
 from typing import Any
 
@@ -18,6 +20,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from . import __version__
 from .backends import Backend, Done, Event, Failed, event_to_dict
+from .backends.conversation import Conversation
 from .system_info import system_info
 
 HOST = "127.0.0.1"
@@ -26,6 +29,8 @@ HOST = "127.0.0.1"
 ALLOWED_ORIGINS = ("tauri://localhost", "http://localhost:1420")
 MAX_QUESTION_LENGTH = 10_000
 MAX_MESSAGE_BYTES = 64 * 1024
+MAX_CHATS = 20
+CHAT_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 INTERNAL_ERROR = (
     "Something went wrong inside Tuxly. Try again, or restart Tuxly if it keeps failing."
 )
@@ -75,8 +80,29 @@ class LocalOnlyGuard:
         return None
 
 
-def _parse(text: str | None) -> str | None:
-    """Return the question, or None for a stop message. Raises ValueError for anything else."""
+class Conversations:
+    """The chats that are open in the window, by the ID it gave them.
+
+    The window uses a new connection for each question, so a chat can't belong to a connection.
+    Only the last few are kept, because a chat that is over is never used again.
+    """
+
+    def __init__(self) -> None:
+        self.chats: OrderedDict[str, Conversation] = OrderedDict()
+
+    def get(self, chat_id: str) -> Conversation:
+        conversation = self.chats.setdefault(chat_id, Conversation())
+        self.chats.move_to_end(chat_id)
+        while len(self.chats) > MAX_CHATS:
+            self.chats.popitem(last=False)
+        return conversation
+
+
+def _parse(text: str | None) -> tuple[str, str | None] | None:
+    """Return the question and its chat, or None for a stop message.
+
+    Raises ValueError for anything else.
+    """
     try:
         message = json.loads(text or "")
     except ValueError:
@@ -87,16 +113,26 @@ def _parse(text: str | None) -> str | None:
         case {"type": "ask", "question": str(question)} if question.strip():
             if len(question) > MAX_QUESTION_LENGTH:
                 raise ValueError(f"The question is longer than {MAX_QUESTION_LENGTH} characters.")
-            return question.strip()
+            chat_id = message.get("chat")
+            if chat_id is not None and not (
+                isinstance(chat_id, str) and CHAT_ID.fullmatch(chat_id)
+            ):
+                raise ValueError("The chat ID may only have letters, digits and dashes.")
+            return question.strip(), chat_id
     raise ValueError('Send {"type": "ask", "question": "..."} or {"type": "stop"}.')
 
 
 class Chat:
     """One WebSocket connection, which answers one question at a time."""
 
-    def __init__(self, websocket: WebSocket, backend: Backend) -> None:
+    def __init__(
+        self, websocket: WebSocket, backend: Backend, conversations: Conversations
+    ) -> None:
         self.websocket = websocket
         self.backend = backend
+        self.conversations = conversations
+        # For questions without a chat ID. It lasts as long as the connection.
+        self.own_conversation = Conversation()
         # The answer being written, or None once its last event is sent or it was stopped.
         self.current: asyncio.Task[None] | None = None
         # Also holds answers that are over but still cleaning up, which can take seconds.
@@ -118,16 +154,20 @@ class Chat:
 
     async def _handle(self, text: str | None) -> None:
         try:
-            question = _parse(text)
+            message = _parse(text)
         except ValueError as error:
             await self._reject(str(error))
             return
-        if question is None:
+        if message is None:
             await self._stop()
         elif self.current is not None:
             await self._reject("Tuxly is still answering. Wait, or send a stop message first.")
         else:
-            self.current = asyncio.create_task(self._answer(question))
+            question, chat_id = message
+            conversation = (
+                self.own_conversation if chat_id is None else self.conversations.get(chat_id)
+            )
+            self.current = asyncio.create_task(self._answer(question, conversation))
             self.tasks.add(self.current)
             self.current.add_done_callback(self.tasks.discard)
 
@@ -141,9 +181,10 @@ class Chat:
         self.current = None
         await self.websocket.send_json({"type": "stopped"})
 
-    async def _answer(self, question: str) -> None:
+    async def _answer(self, question: str, conversation: Conversation) -> None:
         try:
-            async with aclosing(self.backend.ask(question)) as events:
+            answer = self.backend.ask(question, conversation=conversation)
+            async with aclosing(answer) as events:
                 async for event in events:
                     await self._send(event)
         except WebSocketDisconnect:
@@ -162,6 +203,7 @@ class Chat:
 
 
 def create_app(backend: Backend, token: str) -> FastAPI:
+    conversations = Conversations()
     # The interactive docs are off because they would need a way around the token.
     app = FastAPI(title="Tuxly", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(LocalOnlyGuard, token=token)
@@ -185,7 +227,7 @@ def create_app(backend: Backend, token: str) -> FastAPI:
 
     @app.websocket("/chat")
     async def chat(websocket: WebSocket) -> None:
-        await Chat(websocket, backend).run()
+        await Chat(websocket, backend, conversations).run()
 
     return app
 

@@ -21,13 +21,14 @@ from claude_agent_sdk import (
     query,
 )
 
-from ..prompts import load_system_prompt
-from ..tools import TOOLS, Approve, ChangeTool, Tool, use_tool
+from ..tools import TOOLS, ChangeTool, Tool
 from .base import (
     Backend,
     BackendError,
     Done,
     Event,
+    Request,
+    RunTool,
     TextChunk,
     ToolEnded,
     ToolStarted,
@@ -36,7 +37,7 @@ from .base import (
 
 SERVER_NAME = "tuxly"
 TOOL_PREFIX = f"mcp__{SERVER_NAME}__"
-MAX_TURNS = 15
+MAX_TURNS = 30
 LOGIN_HINT = "Log in by running `claude` in a terminal and typing /login, then try again."
 OFFLINE_HINT = (
     "Could not reach the model. Tuxly needs an internet connection for now; "
@@ -46,9 +47,9 @@ OFFLINE_HINT = (
 MAX_RETRIES = "3"
 
 
-def _sdk_tool(tool: Tool | ChangeTool, approve: Approve | None) -> SdkMcpTool[Any]:
+def _sdk_tool(tool: Tool | ChangeTool, run_tool: RunTool) -> SdkMcpTool[Any]:
     async def handler(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await use_tool(tool.name, arguments, approve)
+        result = await run_tool(tool.name, arguments)
         return {"content": [{"type": "text", "text": result.text}], "is_error": result.is_error}
 
     return SdkMcpTool(
@@ -59,18 +60,18 @@ def _sdk_tool(tool: Tool | ChangeTool, approve: Approve | None) -> SdkMcpTool[An
     )
 
 
-def build_options(cwd: str, approve: Approve | None = None) -> ClaudeAgentOptions:
+def build_options(cwd: str, request: Request) -> ClaudeAgentOptions:
     """SDK options that leave the model with Tuxly's tools and nothing else."""
     return ClaudeAgentOptions(
         # A plain string replaces the SDK's own system prompt. The SDK still adds a note with the
         # kernel and working folder to the conversation. Only its simple mode leaves that out,
         # and simple mode needs an API key, so system.md tells the model not to rely on it.
-        system_prompt=load_system_prompt(),
+        system_prompt=request.system_prompt,
         # The lockdown: no built-in tools, only our server, and refuse anything not listed.
         tools=[],
         mcp_servers={
             SERVER_NAME: create_sdk_mcp_server(
-                SERVER_NAME, tools=[_sdk_tool(tool, approve) for tool in TOOLS.values()]
+                SERVER_NAME, tools=[_sdk_tool(tool, request.run_tool) for tool in TOOLS.values()]
             )
         },
         strict_mcp_config=True,
@@ -115,14 +116,14 @@ def _text_delta(message: StreamEvent) -> str:
 
 
 class AgentSdkBackend(Backend):
-    async def _events(self, question: str, approve: Approve | None) -> AsyncGenerator[Event, None]:
+    async def _events(self, request: Request) -> AsyncGenerator[Event, None]:
         login_failed = False
         running: dict[str, tuple[str, str, float]] = {}
         # An empty working folder means no project files can leak into the conversation.
         with tempfile.TemporaryDirectory(prefix="tuxly-") as cwd:
             try:
                 async with aclosing(
-                    query(prompt=question, options=build_options(cwd, approve))
+                    query(prompt=request.prompt, options=build_options(cwd, request))
                 ) as messages:
                     async for message in messages:
                         if isinstance(message, SystemMessage) and message.subtype == "init":

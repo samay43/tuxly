@@ -7,8 +7,14 @@ from typing import Any, TypeVar
 from . import (
     change_service,
     cleanup_candidates,
+    config_files,
+    developer_packages,
     disk_usage,
     disks_and_partitions,
+    download,
+    flathub,
+    folders,
+    git_clone,
     largest_files,
     largest_folders,
     machine_profile,
@@ -18,6 +24,8 @@ from . import (
     run_readonly,
     services,
     system_overview,
+    system_packages,
+    vendor_repositories,
 )
 from .base import (
     Approve,
@@ -64,14 +72,25 @@ TOOLS: dict[str, Tool | ChangeTool] = {
         memory.RECALL,
         memory.ADD_NOTE,
         memory.SET_PREFERENCE,
+        folders.LIST,
+        config_files.READ,
+        flathub.SEARCH,
         change_service.TOOL,
+        system_packages.TOOL,
+        flathub.TOOL,
+        developer_packages.TOOL,
+        vendor_repositories.TOOL,
+        config_files.TOOL,
+        git_clone.TOOL,
+        folders.CREATE,
+        download.TOOL,
     )
 }
 
 
 NO_ONE_TO_ASK = (
     "Nothing was changed: there is no one to approve it here. Changes can only be approved when "
-    "`tuxly ask` runs in a terminal. Show the command for the person to run instead."
+    "`tuxly ask` or `tuxly chat` runs in a terminal. Say so, and show the command to run instead."
 )
 SAID_NO = (
     "Nothing was changed: the person said no. Respect that: don't ask for the same thing again or "
@@ -98,7 +117,8 @@ def _call(function: Callable[..., T], **arguments: Any) -> T | ToolResult:
     except ToolRefused as error:
         return ToolResult(f"Refused: {error}", is_error=True)
     except ToolFailed as error:
-        return ToolResult(str(error), is_error=True)
+        # It can have the output of a command in it.
+        return ToolResult(redact(str(error)), is_error=True)
 
 
 def run_tool(name: str, arguments: dict[str, Any]) -> ToolResult:
@@ -127,7 +147,8 @@ async def use_tool(
         return await asyncio.to_thread(run_tool, name, arguments)
     if problem := _problem(tool, arguments):
         return ToolResult(problem, is_error=True)
-    change = _call(tool.plan, **arguments)
+    # Looking up what would change can take a while, for example with a package manager.
+    change = await asyncio.to_thread(_call, tool.plan, **arguments)
     if isinstance(change, ToolResult):
         return change
     if approve is None:
@@ -135,5 +156,9 @@ async def use_tool(
     # Only a real True counts, so a mistake elsewhere can't turn into a yes.
     if await approve(change) is not True:
         return ToolResult(SAID_NO, is_error=True)
-    result = await asyncio.to_thread(_call, change.make)
+    try:
+        result = await asyncio.to_thread(_call, change.make)
+    except asyncio.CancelledError:
+        change.cancel()
+        raise
     return result if isinstance(result, ToolResult) else ToolResult(redact(result))

@@ -3,5 +3,7 @@
 from importlib.resources import files
 
 
-def load_system_prompt() -> str:
-    return files(__name__).joinpath("system.md").read_text(encoding="utf-8")
+def load_system_prompt(*, chat: bool = False) -> str:
+    """`chat` tells the model that the person can reply, and that it sees what was said before."""
+    parts = ("system.md", "chat.md" if chat else "single.md")
+    return "\n".join(files(__name__).joinpath(part).read_text(encoding="utf-8") for part in parts)

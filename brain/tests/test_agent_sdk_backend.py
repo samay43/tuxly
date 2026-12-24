@@ -19,32 +19,45 @@ from claude_agent_sdk import (
     query,
 )
 
-from tuxly_brain.backends import Done, Failed, TextChunk, ToolEnded, ToolStarted, agent_sdk
+from tuxly_brain.backends import Done, Failed, Request, TextChunk, ToolEnded, ToolStarted, agent_sdk
 from tuxly_brain.backends.agent_sdk import AgentSdkBackend, build_options
 from tuxly_brain.prompts import load_system_prompt
-from tuxly_brain.tools import TOOLS
+from tuxly_brain.tools import TOOLS, use_tool
 
 EXPECTED_TOOLS = {
     "mcp__tuxly__add_note",
+    "mcp__tuxly__add_vendor_repository",
     "mcp__tuxly__change_service",
     "mcp__tuxly__cleanup_candidates",
+    "mcp__tuxly__clone_repository",
+    "mcp__tuxly__create_folder",
+    "mcp__tuxly__developer_packages",
     "mcp__tuxly__disk_usage",
     "mcp__tuxly__disks_and_partitions",
+    "mcp__tuxly__download_file",
+    "mcp__tuxly__edit_config_file",
+    "mcp__tuxly__flatpak_app",
     "mcp__tuxly__largest_files",
     "mcp__tuxly__largest_folders",
+    "mcp__tuxly__list_folder",
     "mcp__tuxly__machine_profile",
     "mcp__tuxly__network_status",
+    "mcp__tuxly__read_config_file",
     "mcp__tuxly__recall_memory",
     "mcp__tuxly__recent_logs",
     "mcp__tuxly__run_readonly",
+    "mcp__tuxly__search_flathub",
     "mcp__tuxly__services",
     "mcp__tuxly__set_preference",
     "mcp__tuxly__system_overview",
+    "mcp__tuxly__system_packages",
 }
+
+REQUEST = Request(prompt="hi", system_prompt=load_system_prompt(), run_tool=use_tool)
 
 
 def test_options_turn_off_everything_but_our_tools(tmp_path):
-    options = build_options(str(tmp_path))
+    options = build_options(str(tmp_path), REQUEST)
     assert options.tools == []
     assert set(options.allowed_tools) == EXPECTED_TOOLS
     assert list(options.mcp_servers) == ["tuxly"]
@@ -56,7 +69,7 @@ def test_options_turn_off_everything_but_our_tools(tmp_path):
 
 
 def test_options_use_only_our_instructions(tmp_path):
-    options = build_options(str(tmp_path))
+    options = build_options(str(tmp_path), REQUEST)
     # A plain string replaces the SDK's prompt. A preset would be a dict.
     assert options.system_prompt == load_system_prompt()
     assert options.setting_sources == []
@@ -99,7 +112,7 @@ def test_sdk_really_sends_only_our_instructions(tmp_path, monkeypatch, fake_api)
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.setenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
 
-    options = build_options(str(project))
+    options = build_options(str(project), REQUEST)
     env = {**options.env, "ANTHROPIC_BASE_URL": address, "ANTHROPIC_API_KEY": "fake"}
     options = dataclasses.replace(options, env=env)
 
@@ -134,7 +147,7 @@ def test_sdk_really_exposes_only_our_tools(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
 
     async def announced_tools():
-        messages = query(prompt="hi", options=build_options(str(tmp_path)))
+        messages = query(prompt="hi", options=build_options(str(tmp_path), REQUEST))
         try:
             async for message in messages:
                 if isinstance(message, SystemMessage) and message.subtype == "init":
@@ -147,11 +160,11 @@ def test_sdk_really_exposes_only_our_tools(tmp_path, monkeypatch):
 
 def test_handler_passes_results_and_errors_through(commands):
     commands.reply("systemctl", stdout="")
-    good = asyncio.run(agent_sdk._sdk_tool(TOOLS["services"], None).handler({}))
+    good = asyncio.run(agent_sdk._sdk_tool(TOOLS["services"], use_tool).handler({}))
     assert good["is_error"] is False
     assert "No failed services." in good["content"][0]["text"]
 
-    bad = asyncio.run(agent_sdk._sdk_tool(TOOLS["recent_logs"], None).handler({"lines": 0}))
+    bad = asyncio.run(agent_sdk._sdk_tool(TOOLS["recent_logs"], use_tool).handler({"lines": 0}))
     assert bad["is_error"] is True
 
 

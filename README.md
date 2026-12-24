@@ -27,9 +27,14 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - ✅ **Explain disk space** with read-only tools for disk usage, the largest folders and files, partitions, and what could be cleaned up
 - ✅ **Look into sound, Bluetooth, hardware and packages** with a [reviewed list](brain/src/tuxly_brain/tools/allowlist.yaml) of read-only commands
 - ✅ **Remember this computer** and past problems, in a file that stays on your machine
-- ✅ **Start, stop and restart services** after you approve the exact command in the terminal
+- ✅ **Make changes after you approve them** in the terminal, each with the exact command, what it does and its risk:
+  - install and remove software: dnf, apt, Flathub, pip, npm and cargo, plus VS Code and Chrome from their vendors
+  - start, stop and restart services
+  - edit some config files, with a backup
+  - clone git repositories, create folders and download files in your home folder
+- ✅ **Have a conversation** with follow-up questions, in the window or with `tuxly chat`
 - 🚧 **Diagnose and fix problems** with Wi-Fi, sound, display, Bluetooth, drivers and boot
-- 🚧 **Install and set up software** by asking for it in plain language
+- 🚧 **Set up whole tools**, such as a development environment, from one request
 - 🚧 **Maintain the system** with updates, disk cleanup and health checks
 - 🚧 **Work offline** with a local model, and switch to an online one when available
 - 🚧 **Approve changes in the window** with an Approve / Deny card showing the command and its risk
@@ -94,17 +99,25 @@ Then ask a question:
 tuxly ask "why is my wifi not working?"
 ```
 
-Tuxly checks your system, explains what it found and suggests a fix. The only thing it can change is a system service, such as restarting Bluetooth. It shows you the exact command first and does nothing unless you type `y`. That needs [one more setup step](brain/README.md#setting-up-changes-that-need-root). For everything else it shows you the command to run yourself. Questions about folder sizes can take a minute.
+Tuxly checks your system, explains what it found and suggests a fix. Questions about folder sizes can take a minute. For follow-up questions, use a chat:
 
-**What leaves your machine:** your question and the results of the checks, which can include log lines, IP addresses, hardware names, installed packages, Bluetooth devices, network connection names, and the names of your folders and large files, are sent to Claude to produce the answer. Tuxly hides text that looks like a password, token or key first, but it can't recognise every secret.
+```bash
+tuxly chat
+```
+
+**What it can change:** software, services, some config files, and folders, repositories and downloads in your home folder. It shows you exactly what would happen first and does nothing unless you type `y`. For anything else it shows you the command to run yourself. Changes that need an administrator, such as dnf, apt and services, need [one more setup step](brain/README.md#setting-up-changes-that-need-root). The window can't ask for approval yet, so nothing can be changed from there.
+
+**What it refuses:** running install scripts or downloaded files, system-wide pip and npm, software repositories that are not on its short list, `http://` addresses, websites that are not on its list, and changing files outside your home folder apart from a few system settings.
+
+**What leaves your machine:** your question and the results of the checks, which can include log lines, IP addresses, hardware names, installed packages, Bluetooth devices, network connection names, the names of your folders and large files, and any folder or config file you ask about, are sent to Claude to produce the answer. Within one chat, the earlier messages and results are sent again with each question. Searching for apps sends the search words to flathub.org. Tuxly hides text that looks like a password, token or key first, but it can't recognise every secret.
 
 **What Tuxly remembers:** one file, `~/.local/share/tuxly/memory.db`, that only your user account can read. It holds:
 
 - a profile of the computer: distribution, model, processor, memory, graphics, network chips and drive layout
-- short notes about problems it looked into, and where a backup is if one was made
+- short notes about problems it looked into and files it edited, and where the backup is
 - preferences you state in a question, such as beginner or expert mode
 
-Passwords, keys and the contents of files are not meant to be stored. Notes are limited to one short line, and text that looks like a secret is hidden first. The file stays on your computer, but when Tuxly uses its memory to answer a question, those parts are sent to the online model like any other result. See everything with `tuxly memory show`, and delete it with `tuxly memory clear`.
+Passwords, keys and the contents of files are not meant to be stored. Notes are limited to one short line, and text that looks like a secret is hidden first. The file stays on your computer, but when Tuxly uses its memory to answer a question, those parts are sent to the online model like any other result. See everything with `tuxly memory show`, and delete it with `tuxly memory clear`. Backups of your own files are in `~/.local/share/tuxly/backups`, and stay until you delete them. A chat is only kept until it ends.
 
 **API key:** the developer setup doesn't need one. If `ANTHROPIC_API_KEY` is set, it is used instead of the login and the API account is charged. Tuxly warns you when that is the case.
 

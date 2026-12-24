@@ -20,6 +20,7 @@ values:
   unit_state: 'failed|running|active|inactive|enabled|disabled|masked'
   package: '[A-Za-z0-9][A-Za-z0-9+._:-]{0,127}'
   app_id: '[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,6}'
+  program: '[A-Za-z0-9][A-Za-z0-9+._-]{0,63}'
   interface: '[A-Za-z0-9][A-Za-z0-9_.-]{0,14}'
   disk: '/dev/[a-z][a-z0-9]{1,30}'
   bluetooth_address: '([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}'
@@ -101,6 +102,11 @@ commands:
     description: Installed Flatpak apps and runtimes.
     forms: ["list", "info <app_id>"]
     options: ["--app", "--runtime"]
+
+  which:
+    description: Where a program is, also one installed by hand in the home folder.
+    forms: ["<program>"]
+    user_path: true
 
   # System and startup
   systemctl:

@@ -15,8 +15,11 @@ def describe(change: Change) -> str:
         "",
         f"    {change.command}",
         "",
-        f"  What it does: {change.explanation}",
     ]
+    # Before the rest, so that a long list doesn't push the explanation off the screen.
+    if change.details:
+        lines += [*(f"    {line}" for line in change.details.splitlines()), ""]
+    lines.append(f"  What it does: {change.explanation}")
     if change.reason:
         lines.append(f"  Why:          {change.reason}")
     lines.append(f"  Risk:         {change.risk}")
@@ -57,7 +60,7 @@ def terminal_approval() -> Approve | None:
             _forget_typed_keys()
             print("\nMake this change? [y/N] ", end="", file=sys.stderr, flush=True)
             approved = (await _read_line()).strip().lower() in YES
-            print("" if approved else "Not changed.", file=sys.stderr)
+            print("Working on it..." if approved else "Not changed.", file=sys.stderr)
             return approved
 
     return approve

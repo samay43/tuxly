@@ -2,7 +2,7 @@ import subprocess
 
 import pytest
 
-from tuxly_brain.tools import TOOLS, run_tool
+from tuxly_brain.tools import TOOLS, ChangeTool, run_tool
 from tuxly_brain.tools.runner import MAX_OUTPUT_CHARS, run_command, truncate
 
 REQUIRED = {
@@ -11,9 +11,18 @@ REQUIRED = {
     "run_readonly": {"command": "uptime"},
 }
 
-# The others use Tuxly's own memory, or make changes and have their own tests.
+# The others use Tuxly's own memory, files or the web, and have their own tests. So do the ones that
+# make changes.
+OTHERS = {
+    "recall_memory",
+    "add_note",
+    "set_preference",
+    "list_folder",
+    "read_config_file",
+    "search_flathub",
+}
 COMMAND_TOOLS = sorted(
-    set(TOOLS) - {"recall_memory", "add_note", "set_preference", "change_service"}
+    name for name, tool in TOOLS.items() if name not in OTHERS and not isinstance(tool, ChangeTool)
 )
 
 

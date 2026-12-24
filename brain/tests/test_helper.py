@@ -110,15 +110,15 @@ def test_apt_only_gets_names_that_exist(helper, monkeypatch):
         "[]",
         "5",
         "[" * 100_000,
-        '{"version": 1}',
-        '{"version": 1, "action": "run", "command": "id"}',
-        '{"version": 1, "action": "shell"}',
-        '{"version": 1, "action": ["reload_services"]}',
-        '{"version": 1, "action": "handle"}',
-        '{"version": 1, "action": "reload_services", "extra": 1}',
-        '{"version": 1, "action": "rebuild_boot_menu", "output": "/etc/passwd"}',
-        '{"version": 1, "action": "install_packages"}',
-        '{"version": 1, "action": "install_packages", "packages": ["vlc"], "options": ["-x"]}',
+        '{"version": 2}',
+        '{"version": 2, "action": "run", "command": "id"}',
+        '{"version": 2, "action": "shell"}',
+        '{"version": 2, "action": ["reload_services"]}',
+        '{"version": 2, "action": "handle"}',
+        '{"version": 2, "action": "reload_services", "extra": 1}',
+        '{"version": 2, "action": "rebuild_boot_menu", "output": "/etc/passwd"}',
+        '{"version": 2, "action": "install_packages"}',
+        '{"version": 2, "action": "install_packages", "packages": ["vlc"], "options": ["-x"]}',
     ],
 )
 def test_unknown_requests_are_refused(helper, request_text):
@@ -128,7 +128,7 @@ def test_unknown_requests_are_refused(helper, request_text):
 
 
 def test_another_version_is_reported(helper):
-    for version in (0, 2, None, "1"):
+    for version in (0, 1, 3, None, "2"):
         reply = helper.handle(json.dumps({"version": version, "action": "reload_services"}))
         assert reply["status"] == "outdated"
     assert helper.calls == []
@@ -394,3 +394,84 @@ def test_the_policy_asks_for_an_administrator():
         "allow_active": "auth_admin_keep",
     }
     assert action.find("annotate").text == root_helper.HELPER
+
+
+# Vendor repositories
+
+
+def gpg_lists(*fingerprints):
+    """What gpg prints about a key file, with a subkey after each key."""
+    return "\n".join(
+        f"pub:-:2048:1:X:1:::-:\nfpr:::::::::{fingerprint}:\n"
+        f"sub:-:2048:1:X:1:\nfpr:::::::::{'0' * 40}:"
+        for fingerprint in fingerprints
+    )
+
+
+@pytest.fixture
+def repository(helper, monkeypatch, tmp_path):
+    """Put the repository files in a temporary folder, and choose what gpg says about the key."""
+    entry = {**helper.REPOSITORIES["vscode"]}
+    for manager in ("dnf", "apt"):
+        path, key_path, content = entry[manager]
+        entry[manager] = (f"{tmp_path}{path}", f"{tmp_path}{key_path}", content)
+    monkeypatch.setitem(helper.REPOSITORIES, "vscode", entry)
+    monkeypatch.setattr(helper, "BACKUPS", tmp_path / "backups")
+    monkeypatch.setattr(helper, "download_key", lambda url: b"armored key")
+    listed = [gpg_lists(entry["fingerprint"])]
+
+    def run(argv, timeout=0):
+        helper.calls.append(argv)
+        if "--dearmor" in argv:
+            Path(argv[argv.index("--output") + 1]).write_bytes(b"binary key")
+        return listed[0]
+
+    monkeypatch.setattr(helper, "run", run)
+    return entry, listed
+
+
+def test_a_repository_is_added_with_its_key(helper, repository, monkeypatch):
+    entry, _ = repository
+    reply = ask(helper, "add_repository", name="vscode")
+    assert reply["status"] == "ok"
+    path, key_path, content = entry["dnf"]
+    assert Path(path).read_text() == content
+    assert "gpgcheck=1" in content
+    assert Path(key_path).read_bytes() == b"armored key"
+    monkeypatch.setattr(helper, "find_program", lambda name: name == "apt-get")
+    ask(helper, "add_repository", name="vscode")
+    assert Path(entry["apt"][1]).read_bytes() == b"binary key"
+    assert helper.calls[-1] == ["apt-get", "update"]
+    # Adding it again keeps the old file.
+    reply = ask(helper, "add_repository", name="vscode")
+    assert Path(reply["backup"]).read_text() == entry["apt"][2]
+
+
+def test_another_key_is_not_accepted(helper, repository):
+    entry, listed = repository
+    right = entry["fingerprint"]
+    for found in ([], ["A" * 40], [right, "A" * 40], [right.lower()]):
+        listed[0] = gpg_lists(*found)
+        with pytest.raises(helper.Failed, match="not the expected one"):
+            ask(helper, "add_repository", name="vscode")
+    assert not Path(entry["dnf"][0]).exists()
+    assert not Path(entry["dnf"][1]).exists()
+
+
+@pytest.mark.parametrize("name", ["docker", "https://example.com/x.repo", "", None, ["vscode"], 5])
+def test_other_repositories_are_refused(helper, name):
+    with pytest.raises(helper.Refused):
+        ask(helper, "add_repository", name=name)
+    with pytest.raises(helper.Refused):
+        ask(helper, "add_repository", name="vscode", baseurl="https://example.com")
+    assert helper.calls == []
+
+
+def test_every_repository_is_signed_and_uses_https(helper):
+    for entry in helper.REPOSITORIES.values():
+        assert entry["key_url"].startswith("https://")
+        assert helper.re.fullmatch(r"[0-9A-F]{40}", entry["fingerprint"])
+        assert "\ngpgcheck=1\n" in entry["dnf"][2]
+        assert f"\ngpgkey=file://{entry['dnf'][1]}\n" in entry["dnf"][2]
+        assert f"\nSigned-By: {entry['apt'][1]}\n" in entry["apt"][2]
+        assert "http://" not in entry["dnf"][2] + entry["apt"][2]

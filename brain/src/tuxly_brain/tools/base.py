@@ -41,7 +41,8 @@ class Change:
     """One change to the system, ready to be shown to the user and then made.
 
     Everything here is written by Tuxly, not by the model, except `reason`. `make` runs only after
-    the user has approved, and does exactly what `command` says.
+    the user has approved, and does exactly what `command` says. `details` is shown in full, for
+    example the lines of a file that change. `cancel` stops `make` when the user stops the answer.
     """
 
     command: str
@@ -50,6 +51,8 @@ class Change:
     needs_root: bool
     make: Callable[[], str]
     reason: str = ""
+    details: str = ""
+    cancel: Callable[[], None] = lambda: None
 
 
 # Shows a change to the user and returns True only if they say yes.

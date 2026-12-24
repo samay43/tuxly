@@ -13,7 +13,8 @@ from tuxly_brain.backends import (
 
 
 class FakeBackend(Backend):
-    async def _events(self, question, approve):
+    async def _events(self, request):
+        question = request.prompt
         label = "checking network status"
         yield TextChunk("Let me look.")
         yield ToolStarted("1", "network_status", label)

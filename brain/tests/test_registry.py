@@ -9,20 +9,31 @@ from tuxly_brain.tools import TOOLS, ChangeTool, run_tool
 def test_exactly_these_tools_are_registered():
     assert set(TOOLS) == {
         "add_note",
+        "add_vendor_repository",
         "change_service",
         "cleanup_candidates",
+        "clone_repository",
+        "create_folder",
+        "developer_packages",
         "disk_usage",
         "disks_and_partitions",
+        "download_file",
+        "edit_config_file",
+        "flatpak_app",
         "largest_files",
         "largest_folders",
+        "list_folder",
         "machine_profile",
         "network_status",
+        "read_config_file",
         "recall_memory",
         "recent_logs",
         "run_readonly",
+        "search_flathub",
         "services",
         "set_preference",
         "system_overview",
+        "system_packages",
     }
 
 
