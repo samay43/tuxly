@@ -11,6 +11,7 @@ import pytest
 
 from tuxly_brain.tools import (
     ToolRefused,
+    changing,
     config_files,
     download,
     memory_store,
@@ -290,6 +291,17 @@ def test_new_files_follow_the_umask(act, home, online, umask, mode):
         os.umask(before)
     for name in ("Downloads/tool-1.0.AppImage", ".config/app/new.conf"):
         assert (home / name).stat().st_mode & 0o777 == mode
+
+
+@pytest.mark.parametrize("status", [None, "Name:\tpython3\n"])
+def test_new_files_are_private_if_the_umask_is_unknown(monkeypatch, status):
+    def read_text(path):
+        if status is None:
+            raise PermissionError
+        return status
+
+    monkeypatch.setattr(changing.Path, "read_text", read_text)
+    assert changing.new_file_mode() == 0o600
 
 
 # Config files
