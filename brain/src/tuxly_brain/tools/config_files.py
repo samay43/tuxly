@@ -257,6 +257,7 @@ READ = Tool(
         "/etc/systemd/logind.conf.d. Files that could hold logins are refused."
     ),
     progress="reading a config file",
+    finished="read a config file",
     input_schema={
         "type": "object",
         "properties": {"path": {"type": "string"}},
@@ -275,6 +276,7 @@ TOOL = ChangeTool(
         "menu is rebuilt too."
     ),
     progress="preparing a change to a config file",
+    finished="changed a config file",
     input_schema={
         "type": "object",
         "properties": {

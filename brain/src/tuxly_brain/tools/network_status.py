@@ -49,6 +49,7 @@ TOOL = Tool(
         "use NetworkManager, in which case the nmcli checks are unavailable."
     ),
     progress="checking network status",
+    finished="checked network status",
     input_schema={"type": "object", "properties": {}, "additionalProperties": False},
     func=network_status,
 )

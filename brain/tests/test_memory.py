@@ -226,7 +226,10 @@ def test_a_newer_memory_is_left_alone(memory_folder):
 
 def test_the_user_sees_what_is_saved():
     note = {"task": "No sound", "result": "Muted."}
-    assert tool_label("add_note", note) == "saving a note: No sound"
-    assert SECRET not in tool_label("add_note", {"task": f"password={SECRET}"})
+    label = tool_label("add_note", note)
+    assert label.running == "saving a note: No sound"
+    assert label.finished == "saved a note: No sound"
+    hidden = tool_label("add_note", {"task": f"password={SECRET}"})
+    assert SECRET not in hidden.running + hidden.finished
     for bad in ({}, {"task": "\x1b[2J"}, {"task": 5}):
-        assert tool_label("add_note", bad) == "saving a note"
+        assert tool_label("add_note", bad).running == "saving a note"

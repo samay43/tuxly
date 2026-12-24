@@ -98,6 +98,7 @@ TOOL = ChangeTool(
         "The person is warned that such packages can run their own code."
     ),
     progress="preparing to install developer packages",
+    finished="installed developer packages",
     input_schema={
         "type": "object",
         "properties": {

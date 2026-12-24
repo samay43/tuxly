@@ -43,6 +43,7 @@ TOOL = Tool(
         "Report the Linux distribution, kernel, CPU and memory. For disks, use disk_usage."
     ),
     progress="looking at system overview",
+    finished="looked at system overview",
     input_schema={"type": "object", "properties": {}, "additionalProperties": False},
     func=system_overview,
 )

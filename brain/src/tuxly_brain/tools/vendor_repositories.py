@@ -91,6 +91,7 @@ TOOL = ChangeTool(
         "is already installed. No other repositories can be added."
     ),
     progress="preparing to add a software repository",
+    finished="added a software repository",
     input_schema={
         "type": "object",
         "properties": {

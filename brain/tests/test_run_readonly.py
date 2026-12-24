@@ -311,13 +311,14 @@ def test_broken_entries_fail_when_loading(entry):
 
 def test_the_user_sees_the_exact_command():
     def label(command, arguments):
-        return tool_label("run_readonly", {"command": command, "arguments": arguments})
+        return tool_label("run_readonly", {"command": command, "arguments": arguments}).running
 
     assert label("systemctl", ["status", "bluetooth"]) == "running systemctl status bluetooth"
-    assert tool_label("run_readonly", {"command": "uptime"}) == "running uptime"
+    uptime = tool_label("run_readonly", {"command": "uptime"})
+    assert (uptime.running, uptime.finished) == ("running uptime", "ran uptime")
     refused = TOOLS["run_readonly"].progress
     # Nothing that was made up is shown, so it can't play tricks on the terminal.
     for command, arguments in [("rm", ["-rf"]), ("uptime", ["\x1b[2J"]), (["x"], 5), ("ip", None)]:
         assert label(command, arguments) == refused
-    assert tool_label("run_readonly", {}) == refused
-    assert tool_label("services", {}) == TOOLS["services"].progress
+    assert tool_label("run_readonly", {}).running == refused
+    assert tool_label("services", {}).running == TOOLS["services"].progress

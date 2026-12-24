@@ -5,15 +5,23 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import asdict, dataclass
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 from ..prompts import load_system_prompt
-from ..tools import TOOLS, Approve, ToolResult, use_tool
+from ..tools import TOOLS, Approve, Label, ToolResult, use_tool
 from .conversation import Conversation, Turn
+
+# Why there is no answer: the model can't be reached, the user has to log in, something is wrong
+# inside Tuxly, or anything else.
+ErrorKind = Literal["offline", "login", "internal", "other"]
 
 
 class BackendError(Exception):
     """The model could not answer. The message is written for the user."""
+
+    def __init__(self, message: str, kind: ErrorKind = "other") -> None:
+        super().__init__(message)
+        self.kind: ErrorKind = kind
 
 
 @dataclass(frozen=True)
@@ -36,6 +44,8 @@ class ToolStarted:
 
 @dataclass(frozen=True)
 class ToolEnded:
+    """`label` says what was done if the tool worked, and otherwise what it was trying to do."""
+
     type: ClassVar[str] = "tool_end"
     id: str
     name: str
@@ -61,6 +71,7 @@ class Failed:
 
     type: ClassVar[str] = "error"
     message: str
+    kind: ErrorKind = "other"
 
 
 Event = TextChunk | ToolStarted | ToolEnded | Done | Failed
@@ -70,11 +81,11 @@ def event_to_dict(event: Event) -> dict[str, Any]:
     return {"type": event.type, **asdict(event)}
 
 
-def tool_label(name: str, arguments: dict[str, Any]) -> str:
+def tool_label(name: str, arguments: dict[str, Any]) -> Label:
     tool = TOOLS.get(name)
     if tool is None:
-        return name
-    return tool.detail(arguments) or tool.progress
+        return Label(name, name)
+    return tool.detail(arguments) or Label(tool.progress, tool.finished)
 
 
 # Runs a tool by name with the arguments the model chose.
@@ -141,7 +152,7 @@ class Backend(ABC):
                         turn.answer = event.answer
                     yield event
         except BackendError as error:
-            yield Failed(str(error))
+            yield Failed(str(error), error.kind)
 
     @abstractmethod
     def _events(self, request: Request) -> AsyncGenerator[Event, None]:

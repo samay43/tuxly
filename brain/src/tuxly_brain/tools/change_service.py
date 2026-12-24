@@ -68,6 +68,7 @@ TOOL = ChangeTool(
         "and check again afterwards that it worked."
     ),
     progress="preparing a change to a service",
+    finished="changed a service",
     input_schema={
         "type": "object",
         "properties": {

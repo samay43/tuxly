@@ -99,6 +99,7 @@ TOOL = Tool(
         "free space or USB devices."
     ),
     progress="looking up this computer",
+    finished="looked up this computer",
     input_schema={
         "type": "object",
         "properties": {

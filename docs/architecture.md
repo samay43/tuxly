@@ -109,12 +109,21 @@ The brain sends:
 | Type | Fields | Meaning |
 |---|---|---|
 | `text` | `text` | The next piece of text |
-| `tool_start` | `id`, `name`, `label` | A tool was requested. `label` is meant for people. |
-| `tool_end` | `id`, `name`, `label`, `duration_ms`, `is_error` | The tool with the same `id` has finished |
+| `tool_start` | `id`, `name`, `label` | A tool was requested. `label` is meant for people, such as "checking disk usage". |
+| `tool_end` | `id`, `name`, `label`, `duration_ms`, `is_error` | The tool with the same `id` has finished. `label` now says what was done, such as "checked disk usage". If `is_error` is true, it still says what the tool was trying to do. |
 | `done` | `answer` | The answer is complete |
-| `error` | `message` | The answer failed. The message says what to do. |
+| `error` | `message`, `kind` | The answer failed. The message says what to do. |
 | `stopped` | | The answer was cancelled |
 | `rejected` | `message` | The last message was not accepted. A running answer continues. |
+
+`kind` in `error` is one of these:
+
+| Kind | Meaning |
+|---|---|
+| `offline` | The online model can't be reached |
+| `login` | The user has to log in first |
+| `internal` | Something is wrong inside Tuxly |
+| `other` | Anything else. The message explains it. |
 
 Each accepted question ends with exactly one `done`, `error` or `stopped`. A connection answers one question at a time.
 
@@ -127,7 +136,7 @@ A full exchange, where `→` is sent by the window and `←` by the brain:
 ```text
 → {"type": "ask", "question": "how full are my disks?"}
 ← {"type": "tool_start", "id": "toolu_01", "name": "disk_usage", "label": "checking disk usage"}
-← {"type": "tool_end", "id": "toolu_01", "name": "disk_usage", "label": "checking disk usage", "duration_ms": 34, "is_error": false}
+← {"type": "tool_end", "id": "toolu_01", "name": "disk_usage", "label": "checked disk usage", "duration_ms": 34, "is_error": false}
 ← {"type": "text", "text": "Your system disk is "}
 ← {"type": "text", "text": "75% full."}
 ← {"type": "done", "answer": "Your system disk is 75% full."}

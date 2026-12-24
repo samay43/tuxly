@@ -204,10 +204,14 @@ def stream(text):
     return StreamEvent(uuid="u", session_id="s", event=event)
 
 
-def failure_message(monkeypatch, *messages):
+def failure(monkeypatch, *messages):
     [event] = ask(monkeypatch, *messages)
     assert isinstance(event, Failed)
-    return event.message
+    return event
+
+
+def failure_message(monkeypatch, *messages):
+    return failure(monkeypatch, *messages).message
 
 
 def test_ask_streams_text_and_tools_then_the_answer(monkeypatch):
@@ -226,15 +230,38 @@ def test_ask_streams_text_and_tools_then_the_answer(monkeypatch):
         AssistantMessage(content=[TextBlock(text="All fine.")], model="m"),
         result(result="All fine."),
     )
-    label = TOOLS["services"].progress
+    tool = TOOLS["services"]
     assert events == [
         TextChunk("Let me "),
         TextChunk("look."),
-        ToolStarted("1", "services", label),
-        ToolEnded("1", "services", label, duration_ms=250, is_error=False),
+        ToolStarted("1", "services", tool.progress),
+        ToolEnded("1", "services", tool.finished, duration_ms=250, is_error=False),
         TextChunk("All fine."),
         Done("All fine."),
     ]
+
+
+def test_a_failed_tool_is_not_shown_as_done(monkeypatch):
+    use = ToolUseBlock(id="1", name="mcp__tuxly__services", input={})
+    events = ask(
+        monkeypatch,
+        init(sorted(EXPECTED_TOOLS)),
+        AssistantMessage(content=[use], model="m"),
+        UserMessage(content=[ToolResultBlock(tool_use_id="1", content="no", is_error=True)]),
+        result(result="Sorry."),
+    )
+    [ended] = [event for event in events if isinstance(event, ToolEnded)]
+    assert ended.is_error
+    assert ended.label == TOOLS["services"].progress
+
+
+def test_failures_say_what_kind_they_are(monkeypatch):
+    failed = AssistantMessage(content=[], model="m", error="authentication_failed")
+    api_error = {"is_error": True, "result": "API Error", "terminal_reason": "api_error"}
+    assert failure(monkeypatch, failed, result(is_error=True, result="No")).kind == "login"
+    assert failure(monkeypatch, result(**api_error)).kind == "offline"
+    assert failure(monkeypatch, result(**api_error, api_error_status=529)).kind == "other"
+    assert failure(monkeypatch, init(["Bash"]), result(result="never shown")).kind == "internal"
 
 
 def test_ask_stops_if_an_unexpected_tool_appears(monkeypatch):

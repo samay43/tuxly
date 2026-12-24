@@ -53,6 +53,7 @@ TOOL = Tool(
         "It can take up to a minute."
     ),
     progress="measuring folder sizes (this can take a minute)",
+    finished="measured folder sizes",
     input_schema={
         "type": "object",
         "properties": {

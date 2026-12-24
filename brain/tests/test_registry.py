@@ -40,6 +40,7 @@ def test_exactly_these_tools_are_registered():
 @pytest.mark.parametrize("tool", TOOLS.values(), ids=lambda tool: tool.name)
 def test_tool_is_fully_described(tool):
     assert tool.name and tool.description and tool.progress
+    assert tool.finished and tool.finished != tool.progress
     Draft202012Validator.check_schema(tool.input_schema)
     assert tool.input_schema["type"] == "object"
     assert tool.input_schema["additionalProperties"] is False

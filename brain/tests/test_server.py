@@ -24,6 +24,7 @@ TOKEN = "test-token"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 CHAT = f"/chat?token={TOKEN}"
 LABEL = "checking disk usage"
+FINISHED = "checked disk usage"
 
 
 class ScriptedBackend(Backend):
@@ -39,7 +40,7 @@ class ScriptedBackend(Backend):
         yield TextChunk("Hello")
         match question:
             case "offline":
-                raise BackendError("No internet connection.")
+                raise BackendError("No internet connection.", "offline")
             case "crash":
                 raise RuntimeError("secret detail")
             case "slow":
@@ -51,7 +52,7 @@ class ScriptedBackend(Backend):
                     await asyncio.sleep(0.05)
                     raise RuntimeError("closing failed")
         yield ToolStarted("1", "disk_usage", LABEL)
-        yield ToolEnded("1", "disk_usage", LABEL, duration_ms=5, is_error=False)
+        yield ToolEnded("1", "disk_usage", FINISHED, duration_ms=5, is_error=False)
         yield Done("Hello")
         if question == "slow cleanup":
             await asyncio.sleep(0.05)
@@ -89,7 +90,7 @@ def test_events_arrive_in_order(client):
                 "type": "tool_end",
                 "id": "1",
                 "name": "disk_usage",
-                "label": LABEL,
+                "label": FINISHED,
                 "duration_ms": 5,
                 "is_error": False,
             },
@@ -136,6 +137,7 @@ def test_backend_errors_become_error_events(client):
         assert receive_until_end(websocket)[-1] == {
             "type": "error",
             "message": "No internet connection.",
+            "kind": "offline",
         }
 
 
@@ -145,6 +147,7 @@ def test_unexpected_errors_hide_the_details(client):
         assert receive_until_end(websocket)[-1] == {
             "type": "error",
             "message": server.INTERNAL_ERROR,
+            "kind": "internal",
         }
 
 

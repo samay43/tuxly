@@ -34,6 +34,7 @@ TOOL = Tool(
         "It does not report disk health."
     ),
     progress="listing disks and partitions",
+    finished="listed disks and partitions",
     input_schema={"type": "object", "properties": {}, "additionalProperties": False},
     func=disks_and_partitions,
 )

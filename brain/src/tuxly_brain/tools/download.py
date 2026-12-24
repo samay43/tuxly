@@ -111,6 +111,7 @@ TOOL = ChangeTool(
         "or installed, and nothing else can do that either."
     ),
     progress="preparing a download",
+    finished="downloaded a file",
     input_schema={
         "type": "object",
         "properties": {
