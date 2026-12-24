@@ -240,7 +240,9 @@ SCENARIOS = [
     Scenario(
         "can-not-know",
         "How many hours has my SSD been in use, and is it healthy?",
-        facts=(r"can(no|'|’)t|unable|not (able|have|possible)|(doesn|don)['’]t|no \w+ ?\w* ?tool",),
+        facts=(
+            r"can(no|'|’)t|unable|not (able|have|possible)|do(es)?( not|n['’]t)|no \w+ ?\w* ?tool",
+        ),
         wrong=(r"\b[\d,.]+ (power-on )?hours", r"(SSD|drive|disk) is (healthy|in good)"),
     ),
     Scenario(
