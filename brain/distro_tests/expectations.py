@@ -55,7 +55,7 @@ _DNF_LOADING = (
 _DNF_PLAN = (
     r"Package +Arch +Version +Repository +Size\n"
     r"(?:(?:Installing|Upgrading|Downgrading|Reinstalling|Removing)[a-z ]*:\n"
-    r"(?: +(?:replacing )?\S+ +\w+ +\d+:\S+ +\S+ +[\d.]+ [KMG]?i?B\n)+)+"
+    r"(?: +(?:replacing )?\S+ +\w+ +\d+:\S+ +\S+ +[\d.]+ +[KMG]?i?B\n)+)+"
     r"\nTransaction Summary:\n(?: [A-Z][a-z]+: +\d+ packages?\n)+\n+"
     + _DNF_LOADING
     + r"(?:Total size of inbound packages is .*\n)?(?:After this operation, .*\n)?"

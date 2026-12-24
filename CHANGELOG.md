@@ -24,7 +24,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Fixed
 
-- On Ubuntu, the plan for installing or removing packages now shows every package. Lines with a name such as `fakeroot` could be missing from it.
+- On Ubuntu, the plan for installing or removing packages no longer leaves out lines with a package name such as `fakeroot`.
 - The plan no longer starts with apt's "Solving dependencies..." line.
 - Tuxly no longer offers `flatpak info` with the options `--app` and `--runtime`, which Flatpak doesn't have there.
 

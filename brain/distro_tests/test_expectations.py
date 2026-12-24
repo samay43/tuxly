@@ -9,9 +9,10 @@ Removing:
  pciutils-libs x86_64 0:3.15.0-2.fc45 fedora      99.3 KiB
 Removing dependent packages:
  pciutils      x86_64 0:3.15.0-2.fc45 fedora     300.5 KiB
+ pciutils-meta noarch 0:3.15.0-2.fc45 fedora       0.0   B
 
 Transaction Summary:
- Removing:           2 packages
+ Removing:           3 packages
 
 
 After this operation, 400 KiB will be freed (install 0 B, remove 400 KiB).
