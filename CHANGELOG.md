@@ -6,6 +6,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Added
 
+- Approve or deny changes in the window. A card in the chat shows the exact command, what it does, the model's reason and the risk, and stays there with what came of it. No answer within 10 minutes, Stop, or closing the window means no.
 - Install and remove software, each time after approval: system packages with dnf or apt, Flathub apps, and pip, npm and cargo packages for your user. VS Code and Chrome can be installed from their vendors' own repositories.
 - Edit config files: Tuxly shows the lines that change, makes a backup first, and remembers where it is.
 - Clone git repositories from GitHub, GitLab and Codeberg, create folders, and download files from them. Downloads are never opened or run.

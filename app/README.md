@@ -56,3 +56,13 @@ After a change in `src-tauri/`, also run `cargo fmt --check` and `cargo clippy` 
 - `src-tauri/`: the Rust side, which opens the window and starts the brain
 
 Everything on screen comes from the brain. If it doesn't provide a value, the window leaves it out instead of showing a placeholder.
+
+## Approving changes
+
+When the brain wants to change something, the chat shows a card with **Approve** and **Deny**, `src/components/ApprovalCard.tsx`. The window only passes on the decision. The brain checks it, and [the message format](../docs/architecture.md#asking-for-approval) explains how. Rules for the card:
+
+- Text in it is always shown as plain text, with invisible characters made visible.
+- It never takes the focus by itself, and **Approve** does nothing for a moment after the card appears, so a key or click meant for something else can't approve.
+- A card without a decision never stays open when the answer ends.
+
+A new kind of request needs its fields in `ApprovalRequest` in `src/brain.ts`, and a body in the card.
