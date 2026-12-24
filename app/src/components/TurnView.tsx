@@ -1,5 +1,5 @@
 import type { ErrorKind } from "../brain";
-import { commandOf, openApproval, type ToolRun, type Turn } from "../chat";
+import { commandOf, hasUnknownChange, openApproval, type ToolRun, type Turn } from "../chat";
 import { capitalize, formatDuration } from "../format";
 import { ApprovalCard } from "./ApprovalCard";
 import { Icon } from "./Icon";
@@ -98,6 +98,12 @@ export function TurnView({ turn, onDecide, onRetry }: TurnViewProps) {
           <div>
             <h2>{ERROR_TITLES[turn.error?.kind ?? "other"]}</h2>
             <p>{turn.error?.message}</p>
+            {hasUnknownChange(turn) && (
+              <p>
+                Before you try again, check whether the change above was made. Otherwise it could be
+                made twice.
+              </p>
+            )}
             {onRetry && (
               <button type="button" className="button-primary" onClick={onRetry}>
                 Try Again

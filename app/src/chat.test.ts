@@ -9,8 +9,14 @@ import {
   type Turn,
 } from "./chat";
 
-const START: BrainEvent = { type: "tool_start", id: "1", name: "a_tool", label: "checking" };
-const END: BrainEvent = {
+const START: BrainEvent = {
+  type: "tool_start",
+  id: "1",
+  name: "a_tool",
+  label: "checking",
+  makes_changes: false,
+};
+const END: Extract<BrainEvent, { type: "tool_end" }> = {
   ...START,
   type: "tool_end",
   label: "checked",
@@ -85,8 +91,19 @@ const REQUEST: BrainEvent = {
   reason: "You asked for it.",
   details: "",
 };
-const APPROVED: BrainEvent = { type: "approval_end", id: "r1", outcome: "approved" };
-const MADE: BrainEvent = { type: "approval_result", id: "r1", outcome: "done", text: "Installed." };
+const APPROVED: Extract<BrainEvent, { type: "approval_end" }> = {
+  type: "approval_end",
+  id: "r1",
+  outcome: "approved",
+};
+const MADE: Extract<BrainEvent, { type: "approval_result" }> = {
+  type: "approval_result",
+  id: "r1",
+  outcome: "done",
+  text: "Installed.",
+};
+
+const MADE_SECOND: BrainEvent = { ...MADE, id: "r2" };
 
 const statuses = (turn: Turn): ApprovalStatus[] => turn.approvals.map(({ status }) => status);
 
@@ -158,11 +175,21 @@ test.each<[string, BrainEvent[], boolean | null, ApprovalStatus]>([
   }
 });
 
-test("a tool that the user said no to is not shown as broken", () => {
-  const failed: BrainEvent = { ...END, is_error: true };
+test("only a change that the user said no to is shown as not done", () => {
+  const check: BrainEvent = { ...END, is_error: true };
+  const change: BrainEvent = { ...check, makes_changes: true };
   const denied: BrainEvent = { type: "approval_end", id: "r1", outcome: "denied" };
-  expect(play(START, REQUEST, denied, failed).tools[0]?.status).toBe("skipped");
-  expect(play(START, REQUEST, APPROVED, failed).tools[0]?.status).toBe("failed");
+  const status = (...events: BrainEvent[]) => play(START, ...events).tools[0]?.status;
+  expect(status(REQUEST, denied, change)).toBe("skipped");
+  expect(status(REQUEST, denied, check)).toBe("failed");
+  expect(status(change)).toBe("failed");
+  // With both in one answer, it can't tell which tool is which, so it doesn't hide a failure.
+  const second = { ...REQUEST, id: "r2" };
+  const broken: BrainEvent = { type: "approval_result", id: "r2", outcome: "failed", text: "" };
+  expect(status(REQUEST, denied, second, { ...APPROVED, id: "r2" }, broken, change)).toBe("failed");
+  expect(status(REQUEST, denied, second, { ...APPROVED, id: "r2" }, MADE_SECOND, change)).toBe(
+    "skipped",
+  );
 });
 
 test("trying again keeps the record of what was approved", () => {

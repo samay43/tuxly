@@ -70,10 +70,12 @@ test("a refused question ends the answer", () => {
 });
 
 test("a lost connection ends the answer, and takes no more decisions", () => {
-  const { answer, socket, types } = start();
+  const { answer, socket, events, types } = start();
   socket.receive({ type: "approval", id: "r1" });
   socket.close();
   answer.decide("r1", true);
   expect(types()).toEqual(["approval", "error"]);
+  // A change may have been made, so this must not tell the user to simply try again.
+  expect(JSON.stringify(events)).not.toMatch(/try again/i);
   expect(socket.sent).toHaveLength(1);
 });

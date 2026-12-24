@@ -46,7 +46,7 @@ export type ApprovalRequest = ChangeRequest;
 
 export type BrainEvent =
   | { type: "text"; text: string }
-  | { type: "tool_start"; id: string; name: string; label: string }
+  | { type: "tool_start"; id: string; name: string; label: string; makes_changes: boolean }
   | {
       type: "tool_end";
       id: string;
@@ -54,6 +54,7 @@ export type BrainEvent =
       label: string;
       duration_ms: number;
       is_error: boolean;
+      makes_changes: boolean;
     }
   | ({ type: "approval"; id: string; timeout_s: number } & ApprovalRequest)
   | {
@@ -71,7 +72,7 @@ export type BrainEvent =
 export const MAX_QUESTION_LENGTH = 10_000;
 
 const LOST_CONNECTION =
-  "Tuxly lost the connection to its background service before the answer was finished. Try again.";
+  "Tuxly lost the connection to its background service before the answer was finished.";
 
 /** Starts the brain, or returns the one that is already running unless `restart` is set. */
 export function startBrain(restart: boolean): Promise<Connection> {

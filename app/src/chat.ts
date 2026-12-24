@@ -6,7 +6,7 @@ export interface ToolRun {
   id: string;
   name: string;
   label: string;
-  /** `skipped`: it did nothing, in an answer where the user didn't approve something. */
+  /** `skipped`: it would have changed something, and the user didn't approve that. */
   status: "running" | "done" | "failed" | "skipped" | "stopped";
   durationMs?: number;
 }
@@ -74,6 +74,11 @@ function newTurn(id: number, question: string): Turn {
   return { id, question, before: "", text: "", tools: [], approvals: [], status: "answering" };
 }
 
+/** Was a change cut off, so that nobody knows whether it was made? */
+export function hasUnknownChange(turn: Turn): boolean {
+  return turn.approvals.some(({ status }) => status === "unknown");
+}
+
 /** The request that the user has to decide about now, if there is one. */
 export function openApproval(turn: Turn | undefined): Approval | undefined {
   return turn?.approvals.find((approval) => approval.status === "waiting");
@@ -134,12 +139,12 @@ function applyEvent(turn: Turn, event: BrainEvent): Turn {
       };
     }
     case "tool_end": {
-      // The brain doesn't say which tool a request belongs to. "Did nothing" is true for every
-      // failed one, while "failed" would be wrong for the one that the user said no to.
-      const refused = turn.approvals.some(
-        ({ status }) => status === "denied" || status === "expired" || status === "stopped",
-      );
-      const failure = refused ? "skipped" : "failed";
+      // The brain doesn't say which tool a request belongs to. So a tool only counts as refused
+      // if nothing that was approved could have failed instead.
+      const had = (...statuses: ApprovalStatus[]) =>
+        turn.approvals.some(({ status }) => statuses.includes(status));
+      const refused = had("denied", "expired", "stopped") && !had("failed", "unknown");
+      const failure = event.makes_changes && refused ? "skipped" : "failed";
       return {
         ...turn,
         tools: turn.tools.map((tool) =>
