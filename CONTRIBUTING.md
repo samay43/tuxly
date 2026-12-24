@@ -51,6 +51,31 @@ docs: explain backend interface
 3. Keep it to one change. Smaller pull requests are easier to review.
 4. CI must be green before merging.
 
+## Tests on Fedora and Ubuntu
+
+The ordinary tests use sample output, so they can't show that a command works the same everywhere. On every pull request, the `distro-tests` jobs therefore start a Fedora and an Ubuntu container and run two things in each:
+
+1. All the ordinary tests, with the distribution's own Python.
+2. The checks in `brain/distro_tests/`, which run Tuxly's real read-only commands: every form in `allowlist.yaml`, every read-only tool, and the previews of `dnf` and `apt-get`. They fail if a program or an option is missing, and at the end they check that no package and no system file has changed.
+
+| Container | What `latest` means | In December 2026 |
+|---|---|---|
+| `fedora:latest` | The newest stable release | Fedora 45, Python 3.14 |
+| `ubuntu:latest` | The newest long-term support (LTS) release | Ubuntu 26.04 LTS, Python 3.14 |
+
+`latest` moves to a new release by itself. A job can then fail without a change in this repository, which is how we learn that a command has changed. Older releases, Ubuntu's releases between two LTS ones, and Debian are not tested.
+
+To run the same thing on your computer, use [Podman](https://podman.io/) from the repository's folder. It takes some minutes and about 3 GB of disk space, which `--rm` frees again. The repository is mounted read-only:
+
+```bash
+podman run --rm --security-opt label=disable -v "$PWD:/src:ro" fedora:latest /src/scripts/distro-tests.sh
+podman run --rm --security-opt label=disable -v "$PWD:/src:ro" ubuntu:latest /src/scripts/distro-tests.sh
+```
+
+An ordinary `pytest` never runs these checks.
+
+If you use a new command in Tuxly, add its package for both distributions to `scripts/distro-tests.sh`. If it can't work in a container, for example because it needs systemd or hardware, add exactly how it fails, and why, to `brain/distro_tests/expectations.py`. It still runs, and any other error fails the job. Nothing in there is skipped.
+
 ## Ground rules for code
 
 - **Nothing changes without approval.** A tool that changes something must be a `ChangeTool`, so that the user sees the exact change and says yes first.
