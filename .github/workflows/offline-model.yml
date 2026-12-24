@@ -1,5 +1,6 @@
-# Compares models for offline use and proves that Tuxly works without a network.
-# Start it by hand, for example when a better small model comes out. It takes about an hour.
+# Checks that Tuxly answers without a network, and how well models do without a graphics card.
+# Start it by hand, for example when a better small model comes out. It can take a few hours. The
+# machines differ from job to job, so don't compare speeds between them.
 name: Offline model
 
 on:
@@ -11,8 +12,6 @@ on:
       runs:
         description: How often to ask each question
         default: "3"
-  push:
-    branches: [feat/10-ollama-backend]
 
 permissions:
   contents: read
@@ -29,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: ${{ fromJSON(inputs.models || '["qwen3.5:2b-q4_K_M", "qwen3.5:4b-q4_K_M", "gemma4:e2b-it-q4_K_M", "gemma4:e4b-it-qat", "granite4.1:3b", "ministral-3:3b"]') }}
+        model: ${{ fromJSON(inputs.models) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,7 +50,7 @@ jobs:
       - name: Ask the questions
         env:
           MODEL: ${{ matrix.model }}
-          RUNS: ${{ inputs.runs || '3' }}
+          RUNS: ${{ inputs.runs }}
         run: |
           python brain/evals/offline_model.py "$MODEL" --runs "$RUNS" --output "$RUNNER_TEMP/results.json"
           lscpu | grep -E 'Model name|^CPU\(s\)'
@@ -67,40 +66,6 @@ jobs:
         with:
           name: results-${{ strategy.job-index }}
           path: ${{ runner.temp }}/results.json
-
-  # The machines differ from job to job, so speeds are only comparable within this one.
-  speed:
-    name: Speed on one machine
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Install Tuxly
-        run: pip install ./brain
-      - name: Install Ollama
-        run: scripts/ci-ollama.sh "$RUNNER_TEMP/ollama"
-      - name: Ask every model the same two questions
-        env:
-          MODELS: ${{ inputs.models || '["qwen3.5:2b-q4_K_M", "qwen3.5:4b-q4_K_M", "gemma4:e2b-it-q4_K_M", "gemma4:e4b-it-qat", "granite4.1:3b", "ministral-3:3b"]' }}
-        run: |
-          lscpu | grep -E 'Model name|^CPU\(s\)'
-          ollama="$RUNNER_TEMP/ollama/bin/ollama"
-          for model in $(jq -r '.[]' <<< "$MODELS"); do
-            "$ollama" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
-            server=$!
-            timeout 30 sh -c 'until curl -sf http://127.0.0.1:11434/api/version; do sleep 1; done'
-            "$ollama" pull "$model" 2>&1 | tail -n 1
-            python brain/evals/offline_model.py "$model" --runs 1 --only disk-full,install
-            for process in $(pgrep llama-server); do grep VmHWM "/proc/$process/status"; done
-            "$ollama" rm "$model"
-            kill "$server"
-            wait "$server" || true
-          done
 
   no-network:
     name: Answers without a network
