@@ -10,7 +10,7 @@ from http.client import HTTPException
 from typing import Any
 from urllib.parse import unquote
 
-from .base import Change, ChangeTool, ToolFailed, ToolInputError, ToolRefused
+from .base import Change, ChangeTool, Effect, ToolFailed, ToolInputError, ToolRefused
 from .changing import REASON, check_reason, home_path, short
 from .folders import readable_size
 from .web import CODE_HOSTS, check_url, open_url
@@ -103,6 +103,29 @@ def download_file(url: str, reason: str) -> Change:
     )
 
 
+def _saved(url: str) -> Effect:
+    target = home_path("~/Downloads") / _file_name(url)
+    undo = f"delete the file {short(target)}"
+
+    def check(result: str) -> None:
+        try:
+            with target.open("rb") as file:
+                digest = hashlib.file_digest(file, "sha256").hexdigest()
+        except OSError as error:
+            raise ToolFailed(f"{short(target)} can't be read: {error.strerror}") from None
+        if digest not in result:
+            raise ToolFailed(f"{short(target)} is not the file that was downloaded.")
+
+    return Effect(
+        action=f"download {url} to {short(target)}",
+        expected=f"{short(target)} is there, with the SHA-256 of what was downloaded",
+        undo=undo,
+        check=check,
+        undo_now=lambda backup: undo if target.exists() else "",
+        creates=target,
+    )
+
+
 TOOL = ChangeTool(
     name="download_file",
     description=(
@@ -122,4 +145,5 @@ TOOL = ChangeTool(
         "additionalProperties": False,
     },
     plan=download_file,
+    effect=_saved,
 )

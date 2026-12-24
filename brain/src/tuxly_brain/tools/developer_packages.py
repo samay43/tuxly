@@ -1,11 +1,14 @@
 """Installs packages from PyPI, npm and crates.io, always for the user only."""
 
+import json
 import re
+import shlex
+from pathlib import Path
 from typing import Any
 
-from .base import Change, ChangeTool, ToolFailed, ToolInputError, ToolRefused
+from .base import Change, ChangeTool, Effect, ToolFailed, ToolInputError, ToolRefused
 from .changing import REASON, commands_change, home, home_path, is_hidden, short
-from .runner import run_command
+from .runner import is_there, run_command
 
 MAX_PACKAGES = 10
 _NAME = r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,98}[A-Za-z0-9])?"
@@ -27,6 +30,21 @@ PIP_IS_BLOCKED = (
     "print(os.path.exists(os.path.join(sysconfig.get_path('stdlib'), 'EXTERNALLY-MANAGED')))"
 )
 PYTHON = "/usr/bin/python3"
+# Debian and Ubuntu leave this out of Python until python3-venv is installed.
+VENV_WORKS = "import ensurepip, venv"
+# Prints where this Python lives and the versions of the packages named in its arguments.
+PIP_VERSIONS = """
+import json, sys
+from importlib import metadata
+versions = {}
+for name in sys.argv[1:]:
+    try:
+        versions[name] = metadata.version(name)
+    except metadata.PackageNotFoundError:
+        versions[name] = None
+print(json.dumps([sys.prefix, versions]))
+"""
+EXACT_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)*")
 
 
 def _check_packages(manager: str, packages: Any) -> list[str]:
@@ -90,6 +108,127 @@ def developer_packages(
     )
 
 
+Versions = dict[str, str | None]
+
+
+def _split(manager: str, package: str) -> tuple[str, str]:
+    """Return the name and the version that was asked for, which is empty if none was."""
+    if manager == "pip":
+        name, _, version = package.partition("==")
+        return name.partition("[")[0], version
+    # An npm name can start with "@".
+    name, _, version = package[1:].partition("@")
+    return package[0] + name, version
+
+
+def _pip_versions(python: str, names: list[str], environment: Path | None) -> Versions:
+    # -B keeps Python from writing its own cache files.
+    result = run_command([python, "-B", "-c", PIP_VERSIONS, *names], user_path=True)
+    try:
+        prefix, versions = json.loads(result.stdout)
+    except ValueError:
+        raise ToolFailed(f"{python} doesn't work. {result.note}".strip()) from None
+    if environment is not None and Path(prefix).resolve() != environment.resolve():
+        raise ToolFailed(f"{python} doesn't belong to {short(environment)}.")
+    return versions
+
+
+def _npm_versions(names: list[str]) -> Versions:
+    # Read directly, because npm writes a log file each time it runs.
+    versions: Versions = dict.fromkeys(names)
+    for name in names:
+        file = home() / ".local/lib/node_modules" / name / "package.json"
+        try:
+            versions[name] = str(json.loads(file.read_text("utf-8"))["version"])
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise ToolFailed(f"{short(file)} can't be read: {error}") from None
+    return versions
+
+
+def _cargo_versions(names: list[str]) -> Versions:
+    result = run_command(["cargo", "install", "--list"], user_path=True)
+    if result.returncode != 0:
+        raise ToolFailed(f"cargo can't list what is installed. {result.note}".strip())
+    installed = dict(re.findall(r"^(\S+) v([^\s:]+)", result.stdout, re.M))
+    return {name: installed.get(name) for name in names}
+
+
+def _fits(wanted: str, version: str) -> bool:
+    """Is this the version that was asked for? Ranges and names such as "latest" always fit."""
+    if not EXACT_VERSION.fullmatch(wanted):
+        return True
+    # 25.1 also stands for 25.1.0, and in npm and cargo for 25.1.3.
+    return version == wanted or version.startswith(f"{wanted}.") or wanted == f"{version}.0"
+
+
+def _installed(manager: str, packages: list[str], environment: str = "") -> Effect:
+    wanted = dict(_split(manager, package) for package in packages)
+    names = list(wanted)
+    folder = home_path(environment) if environment else None
+    python = str(folder / "bin" / "python") if folder else PYTHON
+    is_new = folder is not None and not Path(python).exists()
+
+    def versions() -> Versions:
+        if manager == "pip":
+            return _pip_versions(python, names, folder)
+        return _npm_versions(names) if manager == "npm" else _cargo_versions(names)
+
+    problem = ""
+    if manager != "pip" and not is_there(manager, user_path=True):
+        problem = f"{manager} is not installed."
+    elif is_new and run_command([PYTHON, "-c", VENV_WORKS]).returncode != 0:
+        problem = (
+            "Python can't create virtual environments here yet. On Ubuntu and Debian, that needs "
+            "the package python3-venv."
+        )
+    before: Versions = dict.fromkeys(names) if is_new or problem else versions()
+
+    def check(result: str) -> None:
+        now = versions()
+        missing = [name for name in names if now[name] is None]
+        if missing:
+            raise ToolFailed(f"This is not installed: {', '.join(missing)}.")
+        for name, version in now.items():
+            if not _fits(wanted[name], version or ""):
+                raise ToolFailed(f"{name} has version {version} instead of {wanted[name]}.")
+
+    prefix = f"--prefix {shlex.quote(str(home() / '.local'))}"
+    install, uninstall, at = {
+        "pip": (f"{shlex.quote(python)} -m pip install", f"{shlex.quote(python)} -m pip uninstall",
+                "=="),
+        "npm": (f"npm install --global {prefix}", f"npm uninstall --global {prefix}", "@"),
+        "cargo": ("cargo install --locked", "cargo uninstall", "@"),
+    }[manager]  # fmt: skip
+    delete = f"delete the folder {short(folder)}" if folder and is_new else ""
+
+    def undo_now(backup: str | None) -> str:
+        if delete and folder:
+            return delete if folder.exists() else ""
+        now = versions()
+        new = [name for name in names if now[name] and not before[name]]
+        old = [f"{name}{at}{before[name]}" for name in names
+               if before[name] and now[name] != before[name]]  # fmt: skip
+        commands = []
+        if new:
+            commands.append(f"`{uninstall} {' '.join(new)}`")
+        if old:
+            commands.append(f"`{install} {' '.join(old)}`")
+        return f"run {' and '.join(commands)}" if commands else ""
+
+    where = f"into {short(folder)}" if folder else "for your user"
+    there = f"in {short(folder)}, and its Python works" if folder else "for your user"
+    return Effect(
+        action=f"install {', '.join(packages)} with {manager} {where}",
+        expected=f"{', '.join(packages)} {'is' if len(packages) == 1 else 'are'} installed {there}",
+        undo=delete or f"run `{uninstall} {' '.join(names)}`",
+        check=check,
+        undo_now=undo_now,
+        problem=problem,
+    )
+
+
 TOOL = ChangeTool(
     name="developer_packages",
     description=(
@@ -125,4 +264,5 @@ TOOL = ChangeTool(
         "additionalProperties": False,
     },
     plan=developer_packages,
+    effect=_installed,
 )

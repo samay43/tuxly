@@ -6,9 +6,9 @@ import urllib.request
 from typing import Any
 
 from . import web
-from .base import Change, ChangeTool, Tool, ToolFailed, ToolInputError, ToolRefused
+from .base import Change, ChangeTool, Effect, Tool, ToolFailed, ToolInputError, ToolRefused
 from .changing import REASON, commands_change
-from .runner import run_command, section
+from .runner import is_there, run_command, section
 
 HOST = "flathub.org"
 API = f"https://{HOST}/api/v2"
@@ -109,6 +109,48 @@ def flatpak_app(operation: str, app_id: str, reason: str) -> Change:
     )
 
 
+def _user_apps() -> set[str]:
+    result = run_command(["flatpak", "list", "--user", "--app", "--columns=application"])
+    if result.returncode != 0:
+        raise ToolFailed(f"The installed Flatpak apps can't be listed. {result.note}")
+    return {line.strip() for line in result.stdout.splitlines()}
+
+
+def _has_flathub() -> bool:
+    result = run_command(["flatpak", "remotes", "--user", "--columns=name"])
+    return "flathub" in result.stdout.split()
+
+
+def _changed(operation: str, app_id: str) -> Effect:
+    install = operation == "install"
+    has_flatpak = is_there("flatpak")
+    had_flathub = has_flatpak and _has_flathub()
+    had_app = has_flatpak and app_id in _user_apps()
+    to_remove = f"`flatpak uninstall --user {app_id}`"
+    to_install = f"`flatpak install --user flathub {app_id}`"
+
+    def check(result: str) -> None:
+        if (app_id in _user_apps()) is not install:
+            raise ToolFailed(f"{app_id} is {'not' if install else 'still'} installed.")
+
+    def undo_now(backup: str | None) -> str:
+        commands = []
+        if (app_id in _user_apps()) is not had_app:
+            commands.append(to_install if had_app else to_remove)
+        if not had_flathub and _has_flathub():
+            commands.append("`flatpak remote-delete --user flathub`")
+        return f"run {', then '.join(commands)}" if commands else ""
+
+    return Effect(
+        action=f"{operation} the Flatpak app {app_id}",
+        expected=f"{app_id} is {'' if install else 'no longer '}installed for your user",
+        undo=f"run {to_remove if install else to_install}",
+        check=check,
+        undo_now=undo_now,
+        problem="" if has_flatpak else "Flatpak is not installed.",
+    )
+
+
 SEARCH = Tool(
     name="search_flathub",
     description=(
@@ -146,4 +188,5 @@ TOOL = ChangeTool(
         "additionalProperties": False,
     },
     plan=flatpak_app,
+    effect=_changed,
 )

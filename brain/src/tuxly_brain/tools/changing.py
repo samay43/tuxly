@@ -61,6 +61,15 @@ def short(path: Path) -> str:
     return f"~/{path.relative_to(home())}" if path != home() else "~"
 
 
+def undo_new_folder(folder: Path) -> str:
+    """How to undo creating a folder. Call it before that, to see which others come with it."""
+    top = folder
+    while not top.parent.exists():
+        top = top.parent
+    also = f", and {short(top)} if it is empty then" if top != folder else ""
+    return f"delete the folder {short(folder)} with whatever is in it by then{also}"
+
+
 def shorten(output: str) -> str:
     """Installers print a lot, and the end says how it went."""
     return output if len(output) <= MAX_RESULT_CHARS else f"[...]\n{output[-MAX_RESULT_CHARS:]}"

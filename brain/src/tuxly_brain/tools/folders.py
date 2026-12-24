@@ -4,8 +4,8 @@ import os
 import shlex
 import stat
 
-from .base import Change, ChangeTool, Tool, ToolFailed, ToolRefused
-from .changing import REASON, check_reason, home_path, is_hidden, short
+from .base import Change, ChangeTool, Effect, Tool, ToolFailed, ToolRefused
+from .changing import REASON, check_reason, home_path, is_hidden, short, undo_new_folder
 from .runner import section
 
 MAX_ENTRIES = 100
@@ -81,6 +81,24 @@ def create_folder(path: str, reason: str) -> Change:
     )
 
 
+def _created(path: str) -> Effect:
+    folder = home_path(path)
+    undo = undo_new_folder(folder)
+
+    def check(result: str) -> None:
+        if not folder.is_dir():
+            raise ToolFailed(f"{short(folder)} is not there.")
+
+    return Effect(
+        action=f"create the folder {short(folder)}",
+        expected=f"the folder {short(folder)} is there",
+        undo=undo,
+        check=check,
+        undo_now=lambda backup: undo if folder.exists() else "",
+        creates=folder,
+    )
+
+
 LIST = Tool(
     name="list_folder",
     description=(
@@ -113,4 +131,5 @@ CREATE = ChangeTool(
         "additionalProperties": False,
     },
     plan=create_folder,
+    effect=_created,
 )

@@ -4,7 +4,7 @@ import re
 import shutil
 from typing import Any
 
-from .base import Change, ChangeTool, Label, ToolFailed, ToolInputError
+from .base import Change, ChangeTool, Effect, Label, ToolFailed, ToolInputError
 from .changing import REASON, check_reason, shorten
 from .root_helper import ask_helper
 from .runner import SEARCH_PATH, run_command, truncate
@@ -21,6 +21,12 @@ IMPORTANT = re.compile(
     r"sddm|lightdm|xorg-x11-server\S*|mutter|kwin\S*|mesa\S*|pipewire|wireplumber|"
     r"ubuntu-desktop\S*|dnf5?|apt|rpm|dpkg|flatpak)"
 )
+# Without these the computer may not start, and no backup can bring them back.
+STARTUP = re.compile(
+    r"(?:kernel(?:-core|-modules\S*)?|linux-(?:image|modules|generic)\S*|grub\S*|shim\S*|"
+    r"systemd-boot\S*|dracut|initramfs-tools\S*|systemd)"
+)
+MAX_SHOWN = 15
 
 
 def package_manager() -> str:
@@ -114,6 +120,83 @@ def system_packages(operation: str, packages: list[str], reason: str) -> Change:
         ),
         reason=reason,
         details=truncate(plan),
+        can_stop_startup=any(map(STARTUP.fullmatch, removed)),
+    )
+
+
+def _installed() -> set[str]:
+    """The names of all installed packages."""
+    if package_manager() == "dnf":
+        result = run_command(["rpm", "-qa", "--queryformat", "%{NAME}\\n"], PREVIEW_TIMEOUT)
+        names = set(result.stdout.split())
+    else:
+        # "ii" means installed. A removed package can stay on the list for its settings.
+        columns = "--showformat=${db:Status-Abbrev}\\t${Package}\\n"
+        result = run_command(["dpkg-query", "--show", columns], PREVIEW_TIMEOUT)
+        lines = [line.split() for line in result.stdout.splitlines()]
+        names = {line[1] for line in lines if len(line) == 2 and line[0] == "ii"}
+    if result.returncode != 0 or not names:
+        raise ToolFailed(f"The installed packages can't be listed. {result.note}".strip())
+    return names
+
+
+def _is_provided(name: str) -> bool:
+    """dnf also accepts other names of a package, such as vim for vim-enhanced."""
+    if package_manager() != "dnf":
+        return False
+    return any(
+        run_command(["rpm", "-q", *option, "--", name]).returncode == 0
+        for option in ([], ["--whatprovides"])
+    )
+
+
+def _shown(names: set[str]) -> str:
+    listed = sorted(names)
+    more = len(listed) - MAX_SHOWN
+    return " ".join(listed[:MAX_SHOWN]) + (f" (and {more} more)" if more > 0 else "")
+
+
+def _changed(operation: str, packages: list[str]) -> Effect:
+    install = operation == "install"
+    manager = "dnf" if package_manager() == "dnf" else "apt"
+    names = " ".join(packages)
+    before = _installed()
+
+    def check(result: str) -> None:
+        now = _installed()
+        if install:
+            wrong = [name for name in packages if name not in now and not _is_provided(name)]
+        else:
+            wrong = [name for name in packages if name in now]
+        if wrong:
+            state = "not" if install else "still"
+            raise ToolFailed(f"This is {state} installed: {', '.join(wrong)}.")
+
+    def undo_now(backup: str | None) -> str:
+        now = _installed()
+        new, gone = now - before, before - now
+        parts = []
+        if new:
+            asked = new.intersection(packages) or new
+            others = f" ({_shown(new - asked)} came with it)" if new - asked else ""
+            parts.append(f"run `sudo {manager} remove {_shown(asked)}`{others}")
+        if gone:
+            parts.append(f"run `sudo {manager} install {_shown(gone)}`")
+        return ", and ".join(parts)
+
+    return Effect(
+        action=f"{operation} {', '.join(packages)} with {manager}",
+        expected=(
+            f"{', '.join(packages)} {'is' if len(packages) == 1 else 'are'} "
+            f"{'' if install else 'no longer '}on the list of installed packages"
+        ),
+        undo=(
+            f"run `sudo {manager} remove {names}`"
+            if install
+            else f"run `sudo {manager} install {names}`, with whatever else was removed"
+        ),
+        check=check,
+        undo_now=undo_now,
     )
 
 
@@ -157,4 +240,5 @@ TOOL = ChangeTool(
         "additionalProperties": False,
     },
     plan=system_packages,
+    effect=_changed,
 )

@@ -3,8 +3,9 @@
 import re
 from typing import Any
 
-from .base import Change, ChangeTool, Label, ToolFailed, ToolInputError, ToolRefused
-from .changing import REASON, commands_change, home_path, is_hidden, short
+from .base import Change, ChangeTool, Effect, Label, ToolFailed, ToolInputError, ToolRefused
+from .changing import REASON, commands_change, home_path, is_hidden, short, undo_new_folder
+from .runner import is_there, run_command
 from .web import CODE_HOSTS, check_url
 
 PART = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
@@ -69,6 +70,30 @@ def clone_repository(url: str, reason: str, folder: str = "~/Projects") -> Chang
     )
 
 
+def _cloned(url: str, folder: str = "~/Projects") -> Effect:
+    address, name = _repository(url)
+    target = home_path(folder) / name
+    undo = undo_new_folder(target)
+
+    def check(result: str) -> None:
+        git = ["git", "--git-dir", str(target / ".git")]
+        origin = run_command([*git, "config", "--get", "remote.origin.url"], user_path=True)
+        if origin.stdout.strip() != address:
+            raise ToolFailed(f"{short(target)} is not a copy of {address}. {origin.note}".strip())
+        if run_command([*git, "rev-parse", "--verify", "HEAD"], user_path=True).returncode != 0:
+            raise ToolFailed(f"{short(target)} has no code in it. The repository may be empty.")
+
+    return Effect(
+        action=f"clone {address} into {short(target)}",
+        expected=f"{short(target)} has the code from {address}",
+        undo=undo,
+        check=check,
+        undo_now=lambda backup: undo if target.exists() else "",
+        problem="" if is_there("git", user_path=True) else "git is not installed.",
+        creates=target,
+    )
+
+
 def _detail(arguments: dict[str, Any]) -> Label | None:
     try:
         name = _repository(arguments.get("url"))[1]
@@ -103,4 +128,5 @@ TOOL = ChangeTool(
         "additionalProperties": False,
     },
     plan=clone_repository,
+    effect=_cloned,
 )

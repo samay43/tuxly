@@ -1,6 +1,8 @@
 """Adds a software vendor's own repository, from a short reviewed list."""
 
-from .base import Change, ChangeTool, ToolRefused
+from pathlib import Path
+
+from .base import Change, ChangeTool, Effect, ToolFailed, ToolRefused
 from .changing import REASON, check_reason
 from .root_helper import ask_helper
 from .system_packages import package_manager
@@ -83,6 +85,31 @@ def add_vendor_repository(name: str, reason: str) -> Change:
     )
 
 
+def _added(name: str) -> Effect:
+    url, path, key_path = REPOSITORIES[name][package_manager()]
+    new = [file for file in (path, key_path) if not Path(file).exists()]
+
+    def check(result: str) -> None:
+        try:
+            content, key = Path(path).read_text("utf-8"), Path(key_path).read_bytes()
+        except (OSError, UnicodeDecodeError) as error:
+            raise ToolFailed(f"The files of the repository can't be read: {error}") from None
+        if url not in content or not key:
+            raise ToolFailed(f"{path} or its signing key doesn't have the expected content.")
+
+    def undo_now(backup: str | None) -> str:
+        there = [file for file in new if Path(file).exists()]
+        return f"run `sudo rm {' '.join(there)}`" if there else ""
+
+    return Effect(
+        action=f"add {REPOSITORIES[name]['title']}",
+        expected=f"{path} points to {url}, and its signing key is there",
+        undo=f"run `sudo rm {' '.join(new)}`" if new else "not needed, because it was there before",
+        check=check,
+        undo_now=undo_now,
+    )
+
+
 TOOL = ChangeTool(
     name="add_vendor_repository",
     description=(
@@ -102,4 +129,5 @@ TOOL = ChangeTool(
         "additionalProperties": False,
     },
     plan=add_vendor_repository,
+    effect=_added,
 )

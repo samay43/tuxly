@@ -4,17 +4,18 @@ import difflib
 import hashlib
 import os
 import re
+import shlex
 import shutil
 import tempfile
 import time
 from pathlib import Path
 
 from . import memory_store
-from .base import Change, ChangeTool, Tool, ToolFailed, ToolInputError, ToolRefused
+from .base import Change, ChangeTool, Effect, Tool, ToolFailed, ToolInputError, ToolRefused
 from .changing import REASON, check_reason, home, home_path, short
 from .redact import HIDDEN, redact
 from .root_helper import ask_helper
-from .runner import section
+from .runner import is_there, section
 
 MAX_BYTES = 64 * 1024
 MAX_DIFF_LINES = 200
@@ -148,19 +149,45 @@ def backups_folder() -> Path:
     return memory_store.memory_path().parent / "backups"
 
 
-def _write_own(file: Path, content: str, current: bytes | None) -> str | None:
-    """Replace a file of the user. Returns the path of the backup, if there was an old version."""
+def _back_up(file: Path, current: bytes) -> str:
+    """Copy a file to Tuxly's own folder, and make sure that the copy is right."""
+    try:
+        base = backups_folder()
+        base.mkdir(parents=True, exist_ok=True, mode=0o700)
+        folder = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=base))
+        backup = folder / file.name
+        shutil.copy2(file, backup)
+        right = backup.read_bytes() == current
+    except OSError as error:
+        raise ToolFailed(f"{file} was not changed, because the backup failed: {error}") from None
+    if not right:
+        raise ToolFailed(f"{file} has changed since it was shown. Nothing was written.")
+    return str(backup)
+
+
+def _undo_command(file: Path, backup: str, needs_root: bool) -> str:
+    command = shlex.join([*(["sudo"] if needs_root else []), "cp", backup, str(file)])
+    if str(file) != GRUB:
+        return command
+    # The file alone does nothing until the boot menu is made from it again.
+    if is_there("update-grub"):
+        return f"{command} && sudo update-grub"
+    return f"{command} && sudo grub2-mkconfig -o /boot/grub2/grub.cfg"
+
+
+def _write_own(
+    file: Path, content: str, current: bytes | None, backup: str | None = None
+) -> str | None:
+    """Replace a file of the user. Returns the path of the backup, if there was an old version.
+
+    `backup` is where the old version already is, if a plan has saved it before.
+    """
     if _read(file) != current:
         raise ToolFailed(f"{file} has changed since it was shown. Nothing was written.")
-    backup = None
+    if current is not None and backup is None:
+        backup = _back_up(file, current)
     try:
         file.parent.mkdir(parents=True, exist_ok=True)
-        if current is not None:
-            base = backups_folder()
-            base.mkdir(parents=True, exist_ok=True, mode=0o700)
-            folder = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=base))
-            backup = folder / file.name
-            shutil.copy2(file, backup)
         # Written next to the file and then renamed, so there is never a half-written one.
         descriptor, temporary = tempfile.mkstemp(dir=file.parent, prefix=".tuxly-")
         try:
@@ -177,7 +204,7 @@ def _write_own(file: Path, content: str, current: bytes | None) -> str | None:
             raise
     except OSError as error:
         raise ToolFailed(f"{file} could not be written: {error}") from None
-    return str(backup) if backup else None
+    return backup
 
 
 def _save_note(path: str, reason: str, backup: str | None) -> str:
@@ -199,10 +226,16 @@ def edit_config_file(path: str, new_text: str, reason: str, old_text: str = "") 
         raise ToolInputError("the file would not change, or would become too large")
     shown = str(file) if needs_root else short(file)
     diff = _diff(shown, old or "", new)
+    saved: str | None = None
+
+    def back_up() -> str:
+        nonlocal saved
+        saved = _back_up(file, current or b"")
+        return saved
 
     def write() -> str | None:
         if not needs_root:
-            return _write_own(file, new, current)
+            return _write_own(file, new, current, saved)
         return ask_helper(
             "write_file",
             path=str(file),
@@ -214,9 +247,8 @@ def edit_config_file(path: str, new_text: str, reason: str, old_text: str = "") 
         backup = write()
         lines = [f"Wrote {shown}."]
         if backup:
-            sudo = "sudo " if needs_root else ""
             lines.append(f"Backup of the old version: {backup}")
-            lines.append(f"To undo it: {sudo}cp '{backup}' '{file}'")
+            lines.append(f"To undo it: {_undo_command(file, backup, needs_root)}")
         else:
             lines.append("It is a new file, so there is no backup. To undo it, delete the file.")
         lines.append(_save_note(shown, reason, backup))
@@ -246,6 +278,40 @@ def edit_config_file(path: str, new_text: str, reason: str, old_text: str = "") 
         make=make,
         reason=reason,
         details=diff,
+        can_stop_startup=shown == GRUB,
+        backup=None if current is None else back_up,
+    )
+
+
+def _edited(path: str, new_text: str, old_text: str = "") -> Effect:
+    file, needs_root = _find(path)
+    current = _read(file)
+    new = _new_content(None if current is None else _text(file, current), old_text, new_text)
+    shown = str(file) if needs_root else short(file)
+    delete = f"delete the file {shown}"
+    is_grub = shown == GRUB
+
+    def check(result: str) -> None:
+        if _read(file) != new.encode():
+            raise ToolFailed(f"{shown} doesn't have the new content.")
+
+    def undo_now(backup: str | None) -> str:
+        if _read(file) == current:
+            return ""
+        if current is None:
+            return delete
+        return f"run `{_undo_command(file, backup, needs_root)}`" if backup else undo
+
+    undo = f"put the backup of {shown} back" + (" and rebuild the boot menu" if is_grub else "")
+    expected = f"{shown} has exactly the new content"
+    if is_grub:
+        expected += ", and the boot menu was rebuilt. How it looks only shows at the next startup"
+    return Effect(
+        action=f"{'create' if current is None else 'change'} {shown}",
+        expected=expected,
+        undo=delete if current is None else undo,
+        check=check,
+        undo_now=undo_now,
     )
 
 
@@ -296,4 +362,5 @@ TOOL = ChangeTool(
         "additionalProperties": False,
     },
     plan=edit_config_file,
+    effect=_edited,
 )
