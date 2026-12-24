@@ -1,14 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { openApproval } from "../chat";
 import type { BrainState } from "../useBrain";
 import type { useChat } from "../useChat";
+import { useFollow } from "../useFollow";
 import { Composer } from "./Composer";
 import { EmptyState } from "./EmptyState";
 import { Icon } from "./Icon";
 import { TurnView } from "./TurnView";
-
-/** Closer to the end than this counts as reading along. */
-const FOLLOW_DISTANCE_PX = 80;
 
 interface ChatProps {
   chat: ReturnType<typeof useChat>;
@@ -21,32 +19,12 @@ export function Chat({ chat, brain, onRestart }: ChatProps) {
   const connected = brain.status === "connected";
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const following = useRef(true);
-  const lastScrollTop = useRef(0);
   const empty = turns.length === 0;
-
-  // Runs when the answer grows, and when a notice or a longer question makes the chat smaller.
-  useEffect(() => {
-    const element = scroller.current!;
-    const observer = new ResizeObserver(() => {
-      if (following.current) element.scrollTo({ top: element.scrollHeight });
-    });
-    observer.observe(element);
-    observer.observe(element.firstElementChild!);
-    return () => observer.disconnect();
-  }, [empty]);
-
-  function onScroll() {
-    const { scrollTop, scrollHeight, clientHeight } = scroller.current!;
-    // Only moving up means leaving. New text can also put the end out of reach for a moment.
-    if (scrollHeight - scrollTop - clientHeight < FOLLOW_DISTANCE_PX) following.current = true;
-    else if (scrollTop < lastScrollTop.current) following.current = false;
-    lastScrollTop.current = scrollTop;
-  }
+  const follow = useFollow(scroller, !empty);
 
   // The button that was pressed disappears, so the focus needs somewhere to go.
   function andFocus(action: () => void) {
-    following.current = true;
+    follow.resume();
     action();
     input.current?.focus();
   }
@@ -67,7 +45,6 @@ export function Chat({ chat, brain, onRestart }: ChatProps) {
       <div
         className="chat-scroll"
         ref={scroller}
-        onScroll={onScroll}
         tabIndex={empty ? undefined : 0}
         role="region"
         aria-label="Conversation"
