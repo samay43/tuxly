@@ -1,6 +1,13 @@
 import { expect, test } from "vitest";
 import type { BrainEvent } from "./brain";
-import { chatReducer, commandOf, type ToolRun, type Turn } from "./chat";
+import {
+  type ApprovalStatus,
+  chatReducer,
+  commandOf,
+  openApproval,
+  type ToolRun,
+  type Turn,
+} from "./chat";
 
 const START: BrainEvent = { type: "tool_start", id: "1", name: "a_tool", label: "checking" };
 const END: BrainEvent = {
@@ -64,4 +71,113 @@ test("only the label of a command that runs contains a command", () => {
   expect(commandOf(run("run_readonly", "ran lspci -nnk"))).toBe("lspci -nnk");
   expect(commandOf(run("run_readonly", "asking for a command that is not allowed"))).toBeNull();
   expect(commandOf(run("services", "running checks"))).toBeNull();
+});
+
+const REQUEST: BrainEvent = {
+  type: "approval",
+  id: "r1",
+  timeout_s: 600,
+  kind: "change",
+  command: "dnf -y install vlc",
+  explanation: "Installs vlc.",
+  risk: "low",
+  needs_root: true,
+  reason: "You asked for it.",
+  details: "",
+};
+const APPROVED: BrainEvent = { type: "approval_end", id: "r1", outcome: "approved" };
+const MADE: BrainEvent = { type: "approval_result", id: "r1", outcome: "done", text: "Installed." };
+
+const statuses = (turn: Turn): ApprovalStatus[] => turn.approvals.map(({ status }) => status);
+
+function decide(turn: Turn, id: string, approved: boolean): Turn {
+  return chatReducer([turn], { type: "decide", id, approved })[0]!;
+}
+
+function then(turn: Turn, event: BrainEvent): Turn {
+  return chatReducer([turn], { type: "event", event })[0]!;
+}
+
+test("a request shows what the brain sent, and waits", () => {
+  const turn = play(START, REQUEST);
+  expect(openApproval(turn)).toMatchObject({
+    id: "r1",
+    timeoutS: 600,
+    status: "waiting",
+    request: { command: "dnf -y install vlc", needs_root: true },
+  });
+  expect(openApproval(undefined)).toBeUndefined();
+});
+
+test("an approved change is followed until it is made", () => {
+  let turn = decide(play(REQUEST), "r1", true);
+  expect(statuses(turn)).toEqual(["approving"]);
+  expect(openApproval(turn)).toBeUndefined();
+  turn = then(turn, APPROVED);
+  expect(statuses(turn)).toEqual(["making"]);
+  turn = then(turn, MADE);
+  turn = then(turn, { type: "done", answer: "Done." });
+  expect(turn.approvals[0]).toMatchObject({ status: "done", result: "Installed." });
+});
+
+test("a decision only counts for the request that is open", () => {
+  const second = { ...REQUEST, id: "r2" };
+  let turn = then(decide(play(REQUEST), "r1", false), {
+    type: "approval_end",
+    id: "r1",
+    outcome: "denied",
+  });
+  turn = then(turn, second);
+  // A late click on the old card.
+  expect(decide(turn, "r1", true)).toBe(turn);
+  expect(decide(turn, "unknown", true)).toBe(turn);
+  expect(statuses(turn)).toEqual(["denied", "waiting"]);
+  const approved = decide(turn, "r2", true);
+  // The first click counts, not a second one.
+  expect(decide(approved, "r2", false)).toBe(approved);
+});
+
+test("the brain has the last word on a decision that came too late", () => {
+  const late = decide(play(REQUEST), "r1", true);
+  expect(statuses(then(late, { type: "approval_end", id: "r1", outcome: "expired" }))).toEqual([
+    "expired",
+  ]);
+});
+
+test.each<[string, BrainEvent[], boolean | null, ApprovalStatus]>([
+  ["no decision", [REQUEST], null, "stopped"],
+  ["a no that was not confirmed", [REQUEST], false, "denied"],
+  ["a yes that was not confirmed", [REQUEST], true, "unknown"],
+  ["a change that was being made", [REQUEST, APPROVED], null, "unknown"],
+  ["a change that was made", [REQUEST, APPROVED, MADE], null, "done"],
+])("no card stays open when the answer ends: %s", (_, events, decision, expected) => {
+  for (const last of [{ type: "stopped" }, OFFLINE, { type: "done", answer: "" }] as BrainEvent[]) {
+    const turn = play(...events);
+    const decided = decision === null ? turn : decide(turn, "r1", decision);
+    expect(statuses(then(decided, last))).toEqual([expected]);
+  }
+});
+
+test("a tool that the user said no to is not shown as broken", () => {
+  const failed: BrainEvent = { ...END, is_error: true };
+  const denied: BrainEvent = { type: "approval_end", id: "r1", outcome: "denied" };
+  expect(play(START, REQUEST, denied, failed).tools[0]?.status).toBe("skipped");
+  expect(play(START, REQUEST, APPROVED, failed).tools[0]?.status).toBe("failed");
+});
+
+test("trying again keeps the record of what was approved", () => {
+  const failed = play(REQUEST, APPROVED, MADE, OFFLINE);
+  const retried = chatReducer([failed], { type: "retry" });
+  expect(retried).toHaveLength(2);
+  expect(retried[0]).toBe(failed);
+  expect(retried[1]).toMatchObject({ question: "q", status: "answering", approvals: [] });
+});
+
+test("what was said before a request stays above it until the final answer", () => {
+  const said: BrainEvent = { type: "text", text: "I can install it." };
+  let turn = play(said, REQUEST, { ...REQUEST, id: "r2" }, { type: "text", text: "Next." });
+  expect(turn).toMatchObject({ before: "I can install it.", text: "Next." });
+  expect(then(turn, { type: "done", answer: "" })).toMatchObject({ before: "I can install it." });
+  turn = then(turn, { type: "done", answer: "Installed." });
+  expect(turn).toMatchObject({ before: "", text: "Installed." });
 });

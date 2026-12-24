@@ -29,6 +29,24 @@ export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/**
+ * Text that the user decides about, with its invisible characters shown. Some of them can turn
+ * the direction around or hide a part, so that a command reads like a different one.
+ */
+export function revealHidden(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) => {
+    if (char === "\n" || char === "\t") return char;
+    return `[U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`;
+  });
+}
+
+/** "10 minutes" or "45 seconds". */
+export function formatWait(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  if (seconds < 60) return seconds === 1 ? "1 second" : `${wholeNumber.format(seconds)} seconds`;
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
+
 export interface Disk {
   mountPoints: string[];
   used: number;

@@ -29,6 +29,21 @@ export interface SystemInfo {
 /** Why there is no answer. */
 export type ErrorKind = "offline" | "login" | "internal" | "other";
 
+/** What the user is asked to approve. Another kind gets its own fields here, and its own card. */
+export interface ChangeRequest {
+  kind: "change";
+  command: string;
+  explanation: string;
+  risk: "low" | "medium" | "high";
+  needs_root: boolean;
+  /** Written by the model, unlike everything else here. */
+  reason: string;
+  /** What exactly changes, such as the lines of a file. Can be empty. */
+  details: string;
+}
+
+export type ApprovalRequest = ChangeRequest;
+
 export type BrainEvent =
   | { type: "text"; text: string }
   | { type: "tool_start"; id: string; name: string; label: string }
@@ -40,6 +55,13 @@ export type BrainEvent =
       duration_ms: number;
       is_error: boolean;
     }
+  | ({ type: "approval"; id: string; timeout_s: number } & ApprovalRequest)
+  | {
+      type: "approval_end";
+      id: string;
+      outcome: "approved" | "denied" | "expired" | "stopped";
+    }
+  | { type: "approval_result"; id: string; outcome: "done" | "failed" | "unknown"; text: string }
   | { type: "done"; answer: string }
   | { type: "error"; message: string; kind: ErrorKind }
   | { type: "stopped" }
@@ -79,6 +101,8 @@ export function fetchSystem(connection: Connection): Promise<SystemInfo> {
 }
 
 export interface Answer {
+  /** Answer an approval request. The brain says what came of it with `approval_end`. */
+  decide: (id: string, approved: boolean) => void;
   stop: () => void;
   /** Drop the connection without any more events, which also makes the brain cancel. */
   abandon: () => void;
@@ -97,6 +121,7 @@ export function ask(
 ): Answer {
   const { host, port, token } = connection;
   const socket = new WebSocket(`ws://${host}:${port}/chat?token=${encodeURIComponent(token)}`);
+  let accepted = false;
   let over = false;
 
   function finish(event: BrainEvent) {
@@ -110,15 +135,18 @@ export function ask(
   socket.onmessage = (message: MessageEvent<string>) => {
     if (over) return;
     const event = JSON.parse(message.data) as BrainEvent;
+    if (event.type === "rejected") {
+      // Before anything else it means that there will be no answer. Later it is only about a
+      // decision that came too late, which must not end the answer, or a change that is running.
+      if (!accepted) finish({ type: "error", message: event.message, kind: "other" });
+      return;
+    }
+    accepted = true;
     switch (event.type) {
       case "done":
       case "error":
       case "stopped":
         finish(event);
-        break;
-      case "rejected":
-        // Each socket carries one question, so a refusal means that there will be no answer.
-        finish({ type: "error", message: event.message, kind: "other" });
         break;
       default:
         onEvent(event);
@@ -127,6 +155,12 @@ export function ask(
   socket.onclose = () => finish({ type: "error", message: LOST_CONNECTION, kind: "other" });
 
   return {
+    decide(id, approved) {
+      // Without a connection there is nobody to tell, and the brain has already taken it as a no.
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "decision", id, approved }));
+      }
+    },
     stop() {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "stop" }));
       else finish({ type: "stopped" });

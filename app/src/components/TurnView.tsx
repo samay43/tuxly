@@ -1,6 +1,7 @@
 import type { ErrorKind } from "../brain";
-import { commandOf, type ToolRun, type Turn } from "../chat";
+import { commandOf, openApproval, type ToolRun, type Turn } from "../chat";
 import { capitalize, formatDuration } from "../format";
+import { ApprovalCard } from "./ApprovalCard";
 import { Icon } from "./Icon";
 import { Markdown } from "./Markdown";
 
@@ -8,6 +9,7 @@ const TOOL_ICONS = {
   running: "spinner",
   done: "check",
   failed: "cross",
+  skipped: "dash",
   stopped: "dash",
 } as const;
 
@@ -39,9 +41,10 @@ function ToolLine({ tool }: { tool: ToolRun }) {
         )}
         {tool.status === "running" && "…"}
         {tool.status === "failed" && " — didn’t work"}
+        {tool.status === "skipped" && " — not done"}
         {tool.status === "stopped" && " — stopped"}
       </span>
-      {tool.durationMs !== undefined && (
+      {tool.durationMs !== undefined && tool.status !== "skipped" && (
         <span className="duration">{formatDuration(tool.durationMs)}</span>
       )}
     </li>
@@ -50,10 +53,11 @@ function ToolLine({ tool }: { tool: ToolRun }) {
 
 interface TurnViewProps {
   turn: Turn;
+  onDecide: (id: string, approved: boolean) => void;
   onRetry?: () => void;
 }
 
-export function TurnView({ turn, onRetry }: TurnViewProps) {
+export function TurnView({ turn, onDecide, onRetry }: TurnViewProps) {
   const answering = turn.status === "answering";
   const toolRunning = turn.tools.some((tool) => tool.status === "running");
   return (
@@ -66,8 +70,16 @@ export function TurnView({ turn, onRetry }: TurnViewProps) {
           ))}
         </ul>
       )}
+      {turn.before && <Markdown text={turn.before} streaming={false} />}
+      {turn.approvals.map((approval) => (
+        <ApprovalCard
+          key={approval.id}
+          approval={approval}
+          onDecide={(approved) => onDecide(approval.id, approved)}
+        />
+      ))}
       {turn.text && <Markdown text={turn.text} streaming={answering} />}
-      {answering && !turn.text && !toolRunning && (
+      {answering && !turn.text && !toolRunning && !openApproval(turn) && (
         <p className="tool tool-running">
           <Icon name="spinner" size={14} strokeWidth={2.5} className="spin" />
           Thinking…
@@ -75,7 +87,7 @@ export function TurnView({ turn, onRetry }: TurnViewProps) {
       )}
       {turn.status === "done" && turn.text.includes("```") && (
         <p className="fine-print">
-          Tuxly can’t run commands from this window yet. Copy the ones you want and run them in a
+          Tuxly doesn’t run the commands in its answers. Copy the ones you want and run them in a
           terminal.
         </p>
       )}

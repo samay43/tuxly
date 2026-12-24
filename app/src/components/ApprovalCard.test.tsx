@@ -1,0 +1,79 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, test } from "vitest";
+import type { ChangeRequest } from "../brain";
+import type { ApprovalStatus } from "../chat";
+import { ApprovalCard } from "./ApprovalCard";
+
+const CHANGE: ChangeRequest = {
+  kind: "change",
+  command: "dnf -y install vlc",
+  explanation: "Installs vlc.",
+  risk: "low",
+  needs_root: false,
+  reason: "You asked for it.",
+  details: "vlc x86_64",
+};
+
+function render(status: ApprovalStatus, change: Partial<ChangeRequest> = {}, result?: string) {
+  const approval = { id: "r1", request: { ...CHANGE, ...change }, timeoutS: 600, status, result };
+  return renderToStaticMarkup(<ApprovalCard approval={approval} onDecide={() => {}} />);
+}
+
+test("an open request shows everything that is needed to decide", () => {
+  const html = render("waiting", { needs_root: true });
+  for (const part of [
+    CHANGE.command,
+    CHANGE.explanation,
+    "Reason from the model",
+    CHANGE.reason,
+    CHANGE.details,
+    "Low risk",
+    "ask for your password",
+    "10 minutes",
+    ">Deny</button>",
+    ">Approve</button>",
+  ]) {
+    expect(html).toContain(part);
+  }
+});
+
+test("approving is off at first and never has the focus, so no stray key or click approves", () => {
+  const html = render("waiting");
+  expect(html).toMatch(/class="button-approve" disabled=""/);
+  expect(html).not.toMatch(/class="button-deny" disabled/);
+  expect(html).not.toContain("autofocus");
+});
+
+test("high risk is said in words", () => {
+  const html = render("waiting", { risk: "high" });
+  expect(html).toContain("High risk");
+  expect(html).toContain("Careful");
+  expect(html).toContain("hard to undo");
+  expect(html).toContain("Approve Anyway");
+});
+
+test("text from the brain is never markup, and hidden characters are shown", () => {
+  const text = "<img src=x onerror=alert(1)> **bold** \u202e";
+  const html = render("failed", { command: text, explanation: text, reason: text, details: text }, text);
+  expect(html).not.toContain("<img");
+  expect(html).not.toContain("<strong>");
+  expect(html).not.toContain("\u202e");
+  expect(html.match(/&lt;img src=x onerror=alert\(1\)&gt; \*\*bold\*\* \[U\+202E\]/g)).toHaveLength(5);
+});
+
+test.each<[ApprovalStatus, string]>([
+  ["approving", "Approving"],
+  ["denying", "Denying"],
+  ["making", "Making the change"],
+  ["done", "The change was made"],
+  ["failed", "didn’t work"],
+  ["unknown", "may or may not have been made"],
+  ["denied", "Denied. Nothing was changed"],
+  ["expired", "Expired without an answer. Nothing was changed"],
+  ["stopped", "ended before you decided. Nothing was changed"],
+])("a decided request is a record without buttons: %s", (status, text) => {
+  const html = render(status);
+  expect(html).toContain(text);
+  expect(html).toContain(CHANGE.command);
+  expect(html).not.toContain("<button");
+});

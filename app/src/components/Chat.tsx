@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { openApproval } from "../chat";
 import type { BrainState } from "../useBrain";
 import type { useChat } from "../useChat";
 import { Composer } from "./Composer";
@@ -51,6 +52,14 @@ export function Chat({ chat, brain, onRestart }: ChatProps) {
   }
 
   const status = turns.at(-1)?.status;
+  const open = openApproval(turns.at(-1));
+
+  function showApproval() {
+    // The card and not a button in it, so that a key pressed by habit decides nothing.
+    const card = document.getElementById(`approval-${open?.id}`);
+    card?.focus({ preventScroll: true });
+    card?.scrollIntoView({ block: "nearest" });
+  }
 
   return (
     <main className="chat">
@@ -75,6 +84,7 @@ export function Chat({ chat, brain, onRestart }: ChatProps) {
               <TurnView
                 key={turn.id}
                 turn={turn}
+                onDecide={(id, approved) => andFocus(() => chat.decide(id, approved))}
                 onRetry={
                   connected && index === turns.length - 1
                     ? () => andFocus(chat.retry)
@@ -87,7 +97,8 @@ export function Chat({ chat, brain, onRestart }: ChatProps) {
       </div>
       {/* Says how it is going, because reading out every streamed word would be noise. */}
       <p className="visually-hidden" role="status">
-        {status === "answering" && "Tuxly is answering…"}
+        {open && `Tuxly needs your decision about a change with ${open.request.risk} risk.`}
+        {status === "answering" && !open && "Tuxly is answering…"}
         {status === "done" && "The answer is ready."}
         {status === "stopped" && "The answer was stopped."}
       </p>
@@ -113,7 +124,13 @@ export function Chat({ chat, brain, onRestart }: ChatProps) {
             onStop={() => andFocus(chat.stop)}
           />
           <div className="hints">
-            <span>This window is read-only: Tuxly can’t change your system here.</span>
+            {open ? (
+              <button type="button" className="button-link" onClick={showApproval}>
+                Tuxly is waiting for your decision
+              </button>
+            ) : (
+              <span>Tuxly asks you before it changes anything.</span>
+            )}
             <span>Enter to send · Shift+Enter for a new line</span>
           </div>
         </div>

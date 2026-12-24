@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Filesystem } from "./brain";
-import { formatDuration, formatUsage, groupDisks } from "./format";
+import { formatDuration, formatUsage, formatWait, groupDisks, revealHidden } from "./format";
 
 const GIB = 1024 ** 3;
 
@@ -35,4 +35,17 @@ test("one device mounted twice is one disk, with the percentage from the brain",
   ]);
   expect(disks.map((disk) => disk.mountPoints)).toEqual([["/", "/home"], ["/boot"]]);
   expect(disks[0]?.percent).toBe(56);
+});
+
+test("characters that could disguise a command are shown", () => {
+  expect(revealHidden("rm \u202etxt.exe\u200b \u001b[2J\r")).toBe(
+    "rm [U+202E]txt.exe[U+200B] [U+001B][2J[U+000D]",
+  );
+  expect(revealHidden("- älter\t日本\n+ neu 🙂")).toBe("- älter\t日本\n+ neu 🙂");
+});
+
+test("waiting times are in words", () => {
+  expect(formatWait(600)).toBe("10 minutes");
+  expect(formatWait(60)).toBe("1 minute");
+  expect(formatWait(5)).toBe("5 seconds");
 });
