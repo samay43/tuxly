@@ -4,8 +4,8 @@ import os
 import shlex
 import stat
 
-from .base import Change, ChangeTool, Tool, ToolFailed, ToolRefused
-from .changing import REASON, check_reason, home_path, is_hidden, short
+from .base import Change, ChangeTool, Effect, NothingDone, Tool, ToolFailed, ToolRefused
+from .changing import REASON, check_reason, home_path, is_hidden, short, undo_new_folder
 from .runner import section
 
 MAX_ENTRIES = 100
@@ -67,6 +67,8 @@ def create_folder(path: str, reason: str) -> Change:
     def make() -> str:
         try:
             folder.mkdir(parents=True)
+        except FileExistsError:
+            raise NothingDone(f"{short(folder)} already exists, so it was not created.") from None
         except OSError as error:
             raise ToolFailed(f"Could not create {short(folder)}: {error.strerror}") from None
         return f"Created {short(folder)}."
@@ -78,6 +80,24 @@ def create_folder(path: str, reason: str) -> Change:
         needs_root=False,
         make=make,
         reason=check_reason(reason),
+    )
+
+
+def _created(path: str) -> Effect:
+    folder = home_path(path)
+    undo, undo_now = undo_new_folder(folder)
+
+    def check(result: str) -> None:
+        if not folder.is_dir():
+            raise ToolFailed(f"{short(folder)} is not there.")
+
+    return Effect(
+        action=f"create the folder {short(folder)}",
+        expected=f"the folder {short(folder)} is there",
+        undo=undo,
+        check=check,
+        undo_now=undo_now,
+        creates=folder,
     )
 
 
@@ -113,4 +133,5 @@ CREATE = ChangeTool(
         "additionalProperties": False,
     },
     plan=create_folder,
+    effect=_created,
 )

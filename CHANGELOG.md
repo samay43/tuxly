@@ -6,6 +6,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Added
 
+- Plans for requests that need several changes, such as setting up a Python development environment. Tuxly shows all steps with their risk and how to undo them, asks before each one, checks that it worked, and stops at the first problem. What was done is saved as a note, with how to undo it.
 - Install and remove software, each time after approval: system packages with dnf or apt, Flathub apps, and pip, npm and cargo packages for your user. VS Code and Chrome can be installed from their vendors' own repositories.
 - Edit config files: Tuxly shows the lines that change, makes a backup first, and remembers where it is.
 - Clone git repositories from GitHub, GitLab and Codeberg, create folders, and download files from them. Downloads are never opened or run.
@@ -21,5 +22,12 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 - Read-only diagnostic tools and `tuxly ask` command.
 - Read-only disk tools: disk usage, largest folders, largest files, disks and partitions, and cleanup candidates.
 - Repository skeleton: Python package, tests, CI, documentation and community files.
+
+### Fixed
+
+- The instructions for undoing a change to the boot menu now also rebuild it.
+- Removing more packages that the system needs to start, such as the C library or the tools for encrypted disks, is now shown as high risk.
+- A new Python environment is not made in a folder that got files while Tuxly was asking.
+- The reason for a change is marked as the model's words, so that it can't look like something Tuxly says.
 
 [Unreleased]: https://github.com/samay43/tuxly/commits/main

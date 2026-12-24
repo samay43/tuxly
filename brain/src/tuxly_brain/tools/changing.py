@@ -24,7 +24,8 @@ REASON = {
 def check_reason(value: Any) -> str:
     if not isinstance(value, str) or len(value) > MAX_REASON or not value.isprintable():
         raise ToolInputError(f"reason must be one line of at most {MAX_REASON} characters")
-    return value.strip()
+    # Many spaces could push a part of it to where Tuxly's own words are.
+    return " ".join(value.split())
 
 
 def home() -> Path:
@@ -57,8 +58,28 @@ def is_hidden(path: Path) -> bool:
 
 
 def short(path: Path) -> str:
-    """The path as people write it, with ~ for the home folder."""
-    return f"~/{path.relative_to(home())}" if path != home() else "~"
+    """The path as people write it, with ~ for the home folder. Quoted if it has spaces."""
+    text = f"~/{path.relative_to(home())}" if path != home() else "~"
+    return f"'{text}'" if " " in text else text
+
+
+def undo_new_folder(folder: Path) -> tuple[str, Callable[[str | None], str]]:
+    """How to undo creating a folder, beforehand and afterwards. Call it before that."""
+    was_there = folder.exists() or folder.is_symlink()
+    top = folder
+    while not top.parent.exists():
+        top = top.parent
+    also = f", and {short(top)} if it is empty then" if top != folder else ""
+    undo = f"delete the folder {short(folder)} with whatever is in it by then{also}"
+
+    def undo_now(old_version: str | None) -> str:
+        if was_there:
+            return ""
+        if folder.exists():
+            return undo
+        return f"delete the folder {short(top)} if it is empty" if top.exists() else ""
+
+    return undo, undo_now
 
 
 def shorten(output: str) -> str:

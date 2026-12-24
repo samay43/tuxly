@@ -5,6 +5,7 @@ back as text so that a missing command never crashes a tool.
 """
 
 import os
+import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -37,6 +38,11 @@ def _search_path(user_path: bool) -> str:
     # Only full paths, so that a program in the current folder is never picked up.
     own = [folder for folder in os.environ.get("PATH", "").split(":") if folder.startswith("/")]
     return ":".join([*own, SEARCH_PATH])
+
+
+def is_there(program: str, *, user_path: bool = False) -> bool:
+    """Would `run_command` find this program?"""
+    return shutil.which(program, path=_search_path(user_path)) is not None
 
 
 def run_command(

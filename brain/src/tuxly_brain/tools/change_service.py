@@ -1,10 +1,12 @@
 """Starts, stops, restarts, enables or disables a system service, after approval."""
 
 import re
+import time
 
-from .base import Change, ChangeTool, ToolInputError, ToolRefused
+from .base import Change, ChangeTool, Effect, ToolFailed, ToolInputError, ToolRefused
 from .changing import REASON, check_reason
 from .root_helper import ask_helper
+from .runner import run_command
 
 # The helper checks all of this again by itself, because it can't trust what it is sent.
 SERVICE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@:-]{0,127}")
@@ -33,14 +35,18 @@ WARNINGS = {
 }
 
 
-def change_service(operation: str, service: str, reason: str) -> Change:
+def _unit(operation: str, service: str) -> str:
     if not isinstance(operation, str) or operation not in OPERATIONS:
         raise ToolInputError(f"operation must be one of: {', '.join(OPERATIONS)}")
     if not isinstance(service, str) or not SERVICE.fullmatch(service):
         raise ToolInputError("service must be a plain service name, such as bluetooth")
     if OTHER_ENDING.search(service):
         raise ToolRefused("only services, sockets and timers can be changed.")
-    unit = service if ENDING.search(service) else f"{service}.service"
+    return service if ENDING.search(service) else f"{service}.service"
+
+
+def change_service(operation: str, service: str, reason: str) -> Change:
+    unit = _unit(operation, service)
     explanation, risk = OPERATIONS[operation]
     explanation = explanation.format(unit)
     for pattern, warning in WARNINGS.items():
@@ -56,6 +62,109 @@ def change_service(operation: str, service: str, reason: str) -> Change:
             or f"Done: systemctl {operation} {unit}"
         ),
         reason=check_reason(reason),
+    )
+
+
+PROPERTIES = "LoadState,ActiveState,UnitFileState,Type,Result,InvocationID"
+# A service that crashes at once still counts as started for a moment.
+SETTLE_SECONDS = 2
+
+
+def _state(unit: str) -> dict[str, str]:
+    result = run_command(["systemctl", "--no-pager", "show", f"--property={PROPERTIES}", unit])
+    state = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    if result.returncode != 0 or "ActiveState" not in state:
+        raise ToolFailed(f"The state of {unit} can't be read. {result.note}".strip())
+    return state
+
+
+def _runs(state: dict[str, str]) -> bool:
+    return state["ActiveState"] in ("active", "reloading")
+
+
+def _is_enabled(state: dict[str, str]) -> bool:
+    return state.get("UnitFileState", "").startswith("enabled")
+
+
+def _changed(operation: str, service: str) -> Effect:
+    unit = _unit(operation, service)
+    before = _state(unit)
+    if before.get("LoadState") == "masked" and operation in ("start", "restart", "enable"):
+        raise ToolRefused(f"{unit} is masked, which means that it was blocked on purpose.")
+    problem = ""
+    if before.get("LoadState") == "not-found":
+        problem = f"There is no {unit} on this computer."
+    # These do one job and end, so not running any more is normal, and stopping undoes nothing.
+    one_job = before.get("Type") == "oneshot" and operation in ("start", "restart")
+
+    def ran_again(state: dict[str, str]) -> bool:
+        """systemd gives each run its own ID. It is empty if systemd remembers no run."""
+        return state.get("InvocationID", "") not in ("", before.get("InvocationID"))
+
+    def check(result: str) -> None:
+        if operation in ("start", "restart", "stop"):
+            time.sleep(SETTLE_SECONDS)
+        state = _state(unit)
+        if operation in ("start", "restart"):
+            ended_well = (
+                state.get("Type") == "oneshot"
+                and state["ActiveState"] == "inactive"
+                and state.get("Result") == "success"
+            )
+            worked = _runs(state) or ended_well
+            if ended_well and not ran_again(state):
+                raise ToolFailed(
+                    f"Tuxly can't confirm that {unit} ran. It shows no error, but no new run."
+                )
+            if operation == "restart" and _runs(before) and _runs(state) and not ran_again(state):
+                raise ToolFailed(f"{unit} is running, but it was not restarted.")
+        elif operation == "stop":
+            worked = state["ActiveState"] in ("inactive", "failed")
+        else:
+            worked = _is_enabled(state) is (operation == "enable")
+        if not worked:
+            now = f"{state['ActiveState']}, {state.get('UnitFileState') or 'no startup setting'}"
+            raise ToolFailed(f"{unit} is not as expected. It is now: {now}.")
+
+    def undo_now(old_version: str | None) -> str:
+        state = _state(unit)
+        if one_job:
+            return undo if ran_again(state) else ""
+        words = []
+        if _runs(state) is not _runs(before):
+            words.append("start" if _runs(before) else "stop")
+        if _is_enabled(state) is not _is_enabled(before):
+            words.append("enable" if _is_enabled(before) else "disable")
+        commands = " and ".join(f"`sudo systemctl {word} {unit}`" for word in words)
+        return f"run {commands}" if commands else ""
+
+    opposite = {"start": "stop", "stop": "start", "enable": "disable", "disable": "enable"}
+    same_already = (
+        _runs(before) is (operation == "start")
+        if operation in ("start", "stop")
+        else _is_enabled(before) is (operation == "enable")
+    )
+    if one_job:
+        undo = f"not possible by stopping it, because {unit} does one job and ends"
+    elif operation == "restart":
+        undo = "not needed, because a restart changes no settings"
+    elif same_already:
+        undo = "not needed, because it is like that already"
+    else:
+        undo = f"run `sudo systemctl {opposite[operation]} {unit}`"
+    return Effect(
+        action=f"{operation} {unit}",
+        expected={
+            "start": f"{unit} is running, or has done its one job without an error",
+            "restart": f"{unit} was started again, and is running or has done its one job",
+            "stop": f"{unit} is not running",
+            "enable": f"{unit} is set to start by itself",
+            "disable": f"{unit} is not set to start by itself",
+        }[operation],
+        undo=undo,
+        check=check,
+        undo_now=undo_now,
+        problem=problem,
     )
 
 
@@ -80,4 +189,5 @@ TOOL = ChangeTool(
         "additionalProperties": False,
     },
     plan=change_service,
+    effect=_changed,
 )

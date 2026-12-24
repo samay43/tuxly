@@ -1,8 +1,11 @@
 """What a tool is. Nothing here knows about any particular model."""
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from typing import Any, Literal
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, ClassVar, Literal
+
+Risk = Literal["low", "medium", "high"]
 
 
 class ToolInputError(ValueError):
@@ -11,6 +14,10 @@ class ToolInputError(ValueError):
 
 class ToolFailed(Exception):
     """The tool could not do its job. The message says why."""
+
+
+class NothingDone(ToolFailed):
+    """A change stopped before it did anything, so there is nothing to undo."""
 
 
 class ToolRefused(Exception):
@@ -53,20 +60,129 @@ class Change:
     Everything here is written by Tuxly, not by the model, except `reason`. `make` runs only after
     the user has approved, and does exactly what `command` says. `details` is shown in full, for
     example the lines of a file that change. `cancel` stops `make` when the user stops the answer.
+
+    `needs_backup` marks a change that could keep the computer from starting, or take away
+    something that the system depends on. `backup` saves what is about to be replaced, before
+    `make`. A plan refuses the first without the second. After `make`, `old_version` returns where
+    the file is that can be put back, if there is one.
     """
 
     command: str
     explanation: str
-    risk: Literal["low", "medium", "high"]
+    risk: Risk
     needs_root: bool
     make: Callable[[], str]
     reason: str = ""
     details: str = ""
     cancel: Callable[[], None] = lambda: None
+    needs_backup: bool = False
+    backup: Callable[[], str] | None = None
+    old_version: Callable[[], str | None] = lambda: None
 
 
-# Shows a change to the user and returns True only if they say yes.
-Approve = Callable[[Change], Awaitable[bool]]
+@dataclass(frozen=True)
+class Effect:
+    """What a change should lead to, how to check that, and how to undo it.
+
+    Written by Tuxly from the arguments of a ChangeTool. It remembers how things are at that moment,
+    so it is made once for the plan, and again right before the change. Nothing here changes
+    anything.
+
+    `action`, `expected` and `undo` are parts of sentences: "create the folder ~/x", "~/x is
+    there", "delete the folder ~/x". `unchecked` is what Tuxly can't look at itself, and `problem`
+    says why the change can't work as things are now.
+
+    `check` gets the text that the change returned, and raises ToolFailed if the change didn't
+    really work. `undo_now` compares with how things were, and returns how to undo exactly what is
+    different, or nothing if there is no difference. It gets the path of the old version, if any.
+    """
+
+    action: str
+    expected: str
+    undo: str
+    check: Callable[[str], None]
+    undo_now: Callable[[str | None], str]
+    unchecked: str = ""
+    problem: str = ""
+    # A file or folder that the change creates, and that must not be there before.
+    creates: Path | None = None
+
+
+@dataclass(frozen=True)
+class PlannedStep:
+    """One step of a plan, ready to be shown.
+
+    Like a Change it is written by Tuxly, except `reason`. If `waits_for` has the number of an
+    earlier step, this one can't be worked out before that is done. Then `command` and `risk` are
+    not known yet, and `explanation` says why.
+    """
+
+    tool: str
+    # As JSON, so that nothing can change them after the user has seen the plan.
+    arguments: str = field(repr=False)
+    action: str
+    command: str
+    explanation: str
+    risk: Risk | None
+    needs_root: bool
+    expected: str
+    undo: str
+    unchecked: str = ""
+    backup_first: bool = False
+    reason: str = ""
+    details: str = ""
+    waits_for: int | None = None
+
+
+@dataclass(frozen=True)
+class Plan:
+    """Several changes that belong together. `goal` comes from the model.
+
+    Saying yes to a plan makes no change yet. Each step is shown again as a Change, and is only
+    made after its own yes.
+    """
+
+    goal: str
+    steps: tuple[PlannedStep, ...]
+
+
+@dataclass(frozen=True)
+class PlanStep:
+    """How far a plan is. Sent when a step starts and when it ends."""
+
+    type: ClassVar[str] = "plan_step"
+    plan: Plan
+    number: int
+    total: int
+    action: str
+    status: Literal["running", "done", "failed", "declined"]
+    # What the check found, or what went wrong.
+    message: str = ""
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    text: str
+    is_error: bool = False
+
+
+@dataclass(frozen=True)
+class ChangeEnded:
+    """How an approved change ended. `change` is the same object that the user was asked about.
+
+    `result` is None if it was stopped halfway, so that it may or may not have finished.
+    """
+
+    change: Change
+    result: ToolResult | None
+
+
+# Shows a change or a whole plan to the user, and returns True only if they say yes. It must say
+# no to anything it doesn't know how to show.
+Approve = Callable[[Change | Plan], Awaitable[bool]]
+# Tells the user how a change ended, or how far a plan is. It only informs: asking is left to
+# Approve, and a problem while reporting changes nothing.
+Report = Callable[[ChangeEnded | PlanStep], Awaitable[None]]
 
 
 @dataclass(frozen=True)
@@ -76,6 +192,9 @@ class ChangeTool:
     `plan` checks the arguments and returns the change, without making it. It can't be run like a
     Tool: the only way to make the change is `use_tool`, which asks the user first. `finished` is
     only shown when the change was made.
+
+    `effect` takes the same arguments, without the reason. Only tools that have it can be a step of
+    a plan. The one tool that makes plans returns a Plan from `plan`, and has none.
     """
 
     name: str
@@ -83,11 +202,6 @@ class ChangeTool:
     progress: str
     finished: str
     input_schema: dict[str, Any]
-    plan: Callable[..., Change]
+    plan: Callable[..., Change | Plan]
     detail: Callable[[dict[str, Any]], Label | None] = lambda arguments: None
-
-
-@dataclass(frozen=True)
-class ToolResult:
-    text: str
-    is_error: bool = False
+    effect: Callable[..., Effect] | None = None

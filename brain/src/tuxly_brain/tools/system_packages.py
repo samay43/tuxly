@@ -4,7 +4,7 @@ import re
 import shutil
 from typing import Any
 
-from .base import Change, ChangeTool, Label, ToolFailed, ToolInputError
+from .base import Change, ChangeTool, Effect, Label, ToolFailed, ToolInputError
 from .changing import REASON, check_reason, shorten
 from .root_helper import ask_helper
 from .runner import SEARCH_PATH, run_command, truncate
@@ -14,13 +14,32 @@ PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9+._-]{0,127}")
 MAX_PACKAGES = 20
 PREVIEW_TIMEOUT = 120
 OPERATIONS = ("install", "remove")
-# Removing these, or one that takes them along, can leave a system without a desktop or network.
+# Removing these, or one that takes them along, can leave a computer that doesn't start, or a system
+# without a desktop or network. Both names on Fedora and on Ubuntu and Debian.
 IMPORTANT = re.compile(
-    r"(?:kernel(?:-core)?|linux-image\S*|grub2?\S*|shim\S*|systemd|sudo|polkit|dbus\S*|bash|glibc|"
-    r"libc6|NetworkManager|network-manager|gnome-shell|gdm3?|plasma-workspace|plasma-desktop|"
-    r"sddm|lightdm|xorg-x11-server\S*|mutter|kwin\S*|mesa\S*|pipewire|wireplumber|"
-    r"ubuntu-desktop\S*|dnf5?|apt|rpm|dpkg|flatpak)"
+    # Files for developers can be removed, for example along with a compiler.
+    r"(?!\S*-(?:devel|dev|headers|docs?|rpm-macros|debuginfo|debugsource)$)"
+    # Only for containers and virtual machines. A computer that starts from a multipath drive also
+    # has the package device-mapper-multipath, which would then be removed too and is on the list.
+    r"(?!(?:systemd-container|systemd-import-keys|device-mapper-multipath-libs)$)"
+    # The kernel and what starts it
+    r"(?:kernel(?!-(?:devel|headers|doc|srpm))\S*|linux-(?:image|modules|signed|base|firmware)\S*|"
+    r"linux-(?:generic|virtual|lowlatency|oem|raspi|aws|azure|gcp)\S*|grub\S*|shim\S*|"
+    r"efibootmgr|dracut\S*|initramfs-tools\S*|initscripts\S*|microcode_ctl|"
+    # Drives
+    r"lvm2\S*|cryptsetup\S*|device-mapper\S*|dmsetup|mdadm|btrfs-progs|e2fsprogs|xfsprogs|"
+    r"dosfstools|zfs\S*|mount|util-linux\S*|"
+    # The base of the system
+    r"glibc\S*|libc6|libc-bin|bash|dash|coreutils\S*|systemd\S*|libsystemd\S*|udev|libudev\S*|"
+    r"init|dbus\S*|filesystem|setup|base-files|base-passwd|libselinux\S*|selinux-policy\S*|"
+    r"sudo\S*|polkit\S*|policykit\S*|passwd|login|shadow-utils|pam|libpam\S*|authselect\S*|"
+    r"dnf\S*|libdnf\S*|apt|libapt\S*|rpm|rpm-libs|dpkg|flatpak|"
+    # Network and desktop
+    r"NetworkManager\S*|network-manager\S*|wpa_?supplicant|netplan\S*|gnome-shell|gdm3?|"
+    r"plasma-workspace|plasma-desktop|sddm|lightdm|xorg-x11-server\S*|mutter|kwin\S*|mesa\S*|"
+    r"pipewire|wireplumber|ubuntu-desktop\S*)"
 )
+MAX_SHOWN = 15
 
 
 def package_manager() -> str:
@@ -114,6 +133,98 @@ def system_packages(operation: str, packages: list[str], reason: str) -> Change:
         ),
         reason=reason,
         details=truncate(plan),
+        # Packages can't be backed up.
+        needs_backup=bool(removed) and risk == "high",
+    )
+
+
+def _installed() -> dict[str, set[str]]:
+    """The names of all installed packages, with their versions."""
+    if package_manager() == "dnf":
+        columns = "%{NAME} %{EPOCH}:%{VERSION}-%{RELEASE}\\n"
+        result = run_command(["rpm", "-qa", "--queryformat", columns], PREVIEW_TIMEOUT)
+        lines = [line.split() for line in result.stdout.splitlines()]
+    else:
+        # "ii" means installed. A removed package can stay on the list for its settings.
+        columns = "--showformat=${db:Status-Abbrev}\\t${Package}\\t${Version}\\n"
+        result = run_command(["dpkg-query", "--show", columns], PREVIEW_TIMEOUT)
+        lines = [line.split()[1:] for line in result.stdout.splitlines() if line.startswith("ii")]
+    packages: dict[str, set[str]] = {}
+    for line in lines:
+        if len(line) == 2:
+            packages.setdefault(line[0], set()).add(line[1])
+    if result.returncode != 0 or not packages:
+        raise ToolFailed(f"The installed packages can't be listed. {result.note}".strip())
+    return packages
+
+
+def _names_of(name: str) -> set[str]:
+    """What is installed under this name. dnf also accepts vim for vim-enhanced, for example."""
+    if package_manager() != "dnf":
+        return set()
+    for option in ([], ["--whatprovides"]):
+        found = run_command(["rpm", "-q", *option, "--queryformat", "%{NAME}\\n", "--", name])
+        if found.returncode == 0:
+            return set(found.stdout.split())
+    return set()
+
+
+def _some(names: set[str]) -> str:
+    """For reading only. In a command, a part of the names would be wrong."""
+    listed = sorted(names)
+    more = len(listed) - MAX_SHOWN
+    return ", ".join(listed[:MAX_SHOWN]) + (f" and {more} more" if more > 0 else "")
+
+
+def _changed(operation: str, packages: list[str]) -> Effect:
+    install = operation == "install"
+    manager = "dnf" if package_manager() == "dnf" else "apt"
+    before = _installed()
+    missing = [name for name in packages if name not in before and not _names_of(name)]
+
+    def check(result: str) -> None:
+        now = _installed()
+        if install:
+            wrong = [name for name in packages if name not in now and not _names_of(name)]
+        else:
+            wrong = [name for name in packages if name in now]
+        if wrong:
+            state = "not" if install else "still"
+            raise ToolFailed(f"This is {state} installed: {', '.join(wrong)}.")
+
+    def undo_now(old_version: str | None) -> str:
+        now = _installed()
+        new, gone = now.keys() - before.keys(), before.keys() - now.keys()
+        updated = {name for name in now.keys() & before.keys() if now[name] != before[name]}
+        asked = new & set(packages).union(*map(_names_of, missing if install else []))
+        parts = []
+        if asked:
+            parts.append(f"run `sudo {manager} remove {' '.join(sorted(asked))}`")
+        if gone:
+            parts.append(f"run `sudo {manager} install {' '.join(sorted(gone))}`")
+        # Not in a command, because something else could have installed or updated them too.
+        if new - asked:
+            parts.append(f"these are new too, and can stay: {_some(new - asked)}")
+        if updated:
+            parts.append(f"these were updated, which can't be undone here: {_some(updated)}")
+        return "; ".join(parts)
+
+    if not install:
+        names = " ".join(packages)
+        undo = f"run `sudo {manager} install {names}`, with whatever else was removed"
+    elif missing:
+        undo = f"run `sudo {manager} remove {' '.join(missing)}`. What comes with it can stay"
+    else:
+        undo = "not needed, because everything is there already"
+    return Effect(
+        action=f"{operation} {', '.join(packages)} with {manager}",
+        expected=(
+            f"{', '.join(packages)} {'is' if len(packages) == 1 else 'are'} "
+            f"{'' if install else 'no longer '}on the list of installed packages"
+        ),
+        undo=undo,
+        check=check,
+        undo_now=undo_now,
     )
 
 
@@ -157,4 +268,5 @@ TOOL = ChangeTool(
         "additionalProperties": False,
     },
     plan=system_packages,
+    effect=_changed,
 )

@@ -34,7 +34,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
   - clone git repositories, create folders and download files in your home folder
 - ✅ **Have a conversation** with follow-up questions, in the window or with `tuxly chat`
 - 🚧 **Diagnose and fix problems** with Wi-Fi, sound, display, Bluetooth, drivers and boot
-- 🚧 **Set up whole tools**, such as a development environment, from one request
+- ✅ **Carry out a plan** for bigger requests, such as setting up a development environment: you see all steps first, and Tuxly asks before each one, checks it, and stops if something goes wrong
 - 🚧 **Maintain the system** with updates, disk cleanup and health checks
 - 🚧 **Work offline** with a local model, and switch to an online one when available
 - 🚧 **Approve changes in the window** with an Approve / Deny card showing the command and its risk
@@ -114,10 +114,10 @@ tuxly chat
 **What Tuxly remembers:** one file, `~/.local/share/tuxly/memory.db`, that only your user account can read. It holds:
 
 - a profile of the computer: distribution, model, processor, memory, graphics, network chips and drive layout
-- short notes about problems it looked into and files it edited, and where the backup is
+- short notes about problems it looked into, files it edited and plans it carried out, with where the backup is or how to undo them
 - preferences you state in a question, such as beginner or expert mode
 
-Passwords, keys and the contents of files are not meant to be stored. Notes are limited to one short line, and text that looks like a secret is hidden first. The file stays on your computer, but when Tuxly uses its memory to answer a question, those parts are sent to the online model like any other result. See everything with `tuxly memory show`, and delete it with `tuxly memory clear`. Backups of your own files are in `~/.local/share/tuxly/backups`, and stay until you delete them. A chat is only kept until it ends.
+Passwords, keys and the contents of files are not meant to be stored. Notes are limited to one line, and text that looks like a secret is hidden first. The file stays on your computer, but when Tuxly uses its memory to answer a question, those parts are sent to the online model like any other result. See everything with `tuxly memory show`, and delete it with `tuxly memory clear`. Backups of your own files are in `~/.local/share/tuxly/backups`, and stay until you delete them. A chat is only kept until it ends.
 
 **API key:** the developer setup doesn't need one. If `ANTHROPIC_API_KEY` is set, it is used instead of the login and the API account is charged. Tuxly warns you when that is the case.
 

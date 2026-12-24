@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import io
+import re
 import threading
 from email.message import Message
 
@@ -340,7 +341,9 @@ def test_root_files_go_through_the_helper(act, helper_requests, monkeypatch, mem
     ]
     [note] = memory_store.load_notes()
     assert note.backup == "/var/backups/tuxly/x/file"
-    assert f"sudo cp '{note.backup}'" in result.text
+    # The file alone changes nothing, so the menu has to be rebuilt again too.
+    undo = f"sudo cp {note.backup} /etc/default/grub && sudo (update-grub|grub2-mkconfig -o )"
+    assert re.search(undo, result.text)
 
 
 def test_a_file_that_changed_while_asking_is_left_alone(home):
