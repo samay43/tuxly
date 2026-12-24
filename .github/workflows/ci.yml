@@ -49,6 +49,8 @@ jobs:
     container: ${{ matrix.distribution }}:latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install the distribution's own packages
         id: setup
         run: scripts/distro-tests.sh setup
