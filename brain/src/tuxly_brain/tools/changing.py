@@ -1,5 +1,6 @@
 """What the tools that change something have in common."""
 
+import re
 import shlex
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -49,6 +50,19 @@ def home_path(value: Any) -> Path:
     if not path.is_relative_to(home()):
         raise ToolRefused(f"{value} is outside the home folder, and only that can be changed.")
     return path
+
+
+def new_file_mode() -> int:
+    """The permissions other programs of the user give a new file. It is never executable.
+
+    Temporary files start out readable only by the user, and this opens them up as far as the
+    user's umask allows. os.umask() can only read it by changing it for all threads.
+    """
+    try:
+        umask = re.search(r"^Umask:\s*([0-7]+)$", Path("/proc/self/status").read_text(), re.M)
+    except OSError:
+        umask = None
+    return 0o666 & ~(int(umask[1], 8) if umask else 0o077)
 
 
 def is_hidden(path: Path) -> bool:

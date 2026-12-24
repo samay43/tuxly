@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import io
+import os
 import threading
 from email.message import Message
 
@@ -191,7 +192,7 @@ def test_download(act, commands, home, online):
     saved = home / "Downloads" / "tool-1.0.AppImage"
     assert saved.read_bytes() == b"#!/bin/sh\nid\n"
     # Never run, and not even possible to run by accident.
-    assert saved.stat().st_mode & 0o777 == 0o644
+    assert saved.stat().st_mode & 0o111 == 0
     assert commands.calls == []
     assert hashlib.sha256(saved.read_bytes()).hexdigest() in result.text
     assert "13 bytes" in result.text
@@ -276,6 +277,19 @@ def test_redirects_stay_on_the_list():
     for url in ("https://example.com/x", "http://github.com/x", "file:///etc/passwd"):
         with pytest.raises(ToolRefused):
             redirects.redirect_request(None, None, 302, "", {}, url)
+
+
+@pytest.mark.parametrize(("umask", "mode"), [(0o022, 0o644), (0o077, 0o600)])
+def test_new_files_follow_the_umask(act, home, online, umask, mode):
+    online(b"x")
+    before = os.umask(umask)
+    try:
+        act("download_file", url=FILE)
+        act("edit_config_file", path="~/.config/app/new.conf", old_text="", new_text="size=1")
+    finally:
+        os.umask(before)
+    for name in ("Downloads/tool-1.0.AppImage", ".config/app/new.conf"):
+        assert (home / name).stat().st_mode & 0o777 == mode
 
 
 # Config files
