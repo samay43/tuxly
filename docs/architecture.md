@@ -183,6 +183,48 @@ Everything else runs as the user, without the helper:
 
 For system packages, the user also sees what else would be installed or removed, as worked out by dnf or apt. The path of each config file backup is saved as a note in Tuxly's memory.
 
+## Plans
+
+When a request needs several changes, such as setting up a development environment, the model proposes them together with the `run_plan` tool.
+
+1. The model sends a goal and 2 to 8 steps. A step is a call of one of the tools that change something, with its arguments. It can't be a command, a check that the model wrote, or another plan.
+2. Tuxly prepares every step like a single change, without making it. A step that is not allowed or can't work means that the whole plan goes back to the model, and the user is not asked. Some steps can't be worked out yet, for example installing a package from a repository that an earlier step adds. They are only accepted when an earlier step can really help, and the plan says that the command and the risk are not known yet.
+3. The user sees the whole plan: each command, its risk, how it will be checked and how to undo it. A yes starts the plan, but changes nothing.
+4. For each step, Tuxly prepares the change again, because things may be different by now, and asks with the exact change. If it differs from the plan, the question says so.
+5. After each change, Tuxly looks whether it worked.
+6. The first step that fails, doesn't pass its check or gets a no ends the plan. So does stopping the answer. The result says what was done, what was not, and how to undo what was done.
+
+`Approve` gets either a `Change` or a `Plan`. It must say no to anything it can't show. The server has nobody to ask yet, so it refuses plans like any change.
+
+**Checks.** Each tool that changes something has an `effect` next to it. It says what should be different afterwards, looks whether it is, and says how to undo it. The checks only read, and look at the result instead of trusting that a command didn't report an error:
+
+| Step | What is checked |
+|---|---|
+| System packages | The list of installed packages |
+| Service | Whether it runs a moment later, was really started again, or is set to start by itself |
+| Config file | The whole content |
+| pip, npm, cargo | The installed version. For a virtual environment, also that its own Python works. |
+| Flathub app | The list of installed apps |
+| Vendor repository | The repository file and its key |
+| Clone, folder, download | That it is there, has the right origin and code, or has the SHA-256 of what was received |
+
+What to undo comes from comparing before and after, so it also covers a step that failed halfway.
+
+**Backups first.** A change that could keep the computer from starting is only allowed in a plan if Tuxly can make a backup first. For `/etc/default/grub`, Tuxly copies the file to its own folder and compares the copy before the root helper is asked for anything. If that fails, the step is not made. The helper then makes its own backup too. Removing the boot loader or the kernel can't be backed up, so it can't be part of a plan. Tuxly has no tools that change disks or partitions.
+
+**The note.** Everything that was done is saved as one note in the memory, with how to undo it, also when the plan stopped halfway or was interrupted. Editing a config file saves its own note as well, right when it happens, so the backup can be found even if Tuxly is killed.
+
+**Progress.** `Backend.ask` takes an optional `report` function, which gets a `PlanStep` when a step starts and when it ends:
+
+| Field | Meaning |
+|---|---|
+| `number`, `total` | Which step, and how many there are |
+| `action` | What the step does, such as "create the folder ~/dev" |
+| `status` | `running`, then `done`, `failed` or `declined` |
+| `message` | What the check found, or what went wrong |
+
+It is separate from the events of an answer, because it has to be shown before the question about that step. The terminal prints it. The server doesn't use it yet.
+
 ## Design rules
 
 **One brain, many backends.** Tools are defined once, and every backend uses the same ones. A backend only translates between the brain and a model, so it must not contain tool logic. This keeps behaviour the same online and offline.

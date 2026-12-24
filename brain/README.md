@@ -25,7 +25,8 @@ pytest
 - `src/tuxly_brain/server.py`: the local server for the desktop window
 - `src/tuxly_brain/tools/`: the tools, the registry that lists them, and Tuxly's memory
 - `src/tuxly_brain/backends/`: the backend interface, the conversation of a chat, and the one backend that exists so far
-- `src/tuxly_brain/terminal.py`: asks for approval in the terminal
+- `src/tuxly_brain/tools/plans.py`: carries out several changes as one plan
+- `src/tuxly_brain/terminal.py`: asks for approval in the terminal, and shows how far a plan is
 - `helper/`: the program that makes changes as root, and its polkit policy
 - `src/tuxly_brain/prompts/`: the system prompt, with one part for single questions and one for chats
 - `tests/`: the tests, which run no system commands and call no model
@@ -99,5 +100,7 @@ sudo rm /usr/local/libexec/tuxly-helper /usr/share/polkit-1/actions/io.github.sa
 Often no new tool is needed. The `run_readonly` tool runs any command listed in `tools/allowlist.yaml`, and the notes at the top of that file explain the format. Only add forms that can't change the system, and add the dangerous forms of the same command to the refused ones in `tests/test_run_readonly.py`.
 
 A tool that changes something is a `ChangeTool`. Its `plan` function checks the arguments and returns a `Change` with the exact command, an explanation and a risk, without doing anything. Tuxly writes these texts itself, so the model can't describe a change as something else. `use_tool` asks the user and then makes the change. For commands that run as the user, `commands_change` in `tools/changing.py` makes sure that what is shown is what runs. If it needs root, add an action to the helper too, and check everything there again.
+
+To let plans use it, also give it an `effect`, a function that takes the same arguments without the reason. It returns an `Effect`: what should be true afterwards, a check that really looks at that, and how to undo it. Don't trust an exit code or a tool that returned no error, and add a case to `tests/test_plans.py` where the check fails. If the change could keep the computer from starting, set `can_stop_startup` and provide a `backup`. The [part about plans](../docs/architecture.md#plans) explains the rest.
 
 See [the architecture overview](../docs/architecture.md) for how the brain fits into the rest of Tuxly.
