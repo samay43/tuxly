@@ -1,6 +1,6 @@
 # Architecture
 
-🚧 This describes the planned design. So far the desktop window, the local server, the tools, the backend interface and the Claude Agent SDK backend exist. In the diagram, dashed boxes are not built yet.
+🚧 This describes the planned design. So far the desktop window, the local server, the tools, the backend interface, the Claude Agent SDK backend and the Ollama backend exist. In the diagram, dashed boxes are not built yet.
 
 ```mermaid
 flowchart TD
@@ -36,7 +36,7 @@ flowchart TD
     interface <--> api
 
     classDef planned stroke-dasharray: 5 5
-    class db,ollama,api planned
+    class db,api planned
 ```
 
 ## The parts
@@ -47,11 +47,11 @@ flowchart TD
 
 **Tools.** Functions that inspect the system, and some that change it after approval. Most do one job. `run_readonly` runs any command from `allowlist.yaml`, a reviewed list that says exactly which arguments each command may have.
 
-**Model backends.** Ollama runs a local model with no internet. The Claude backends provide a stronger model when the machine is online.
+**Model backends.** Ollama runs a local model with no internet. The Claude backends provide a stronger model when the machine is online. The user chooses with `--offline` or `TUXLY_OFFLINE=1` when Tuxly starts, and `create_backend` in `cli.py` is the only place that decides. Tuxly never changes to another model by itself. [Offline use](offline.md) says how the offline model was chosen.
 
 **Memory.** Tuxly's own SQLite file, `~/.local/share/tuxly/memory.db`, readable only by the user. It holds a profile of the computer, notes about past problems, and preferences. The model reads and adds to it through tools, but can't delete anything. The profile only has facts that rarely change, and is checked again after a distribution upgrade or 30 days. Current state is never remembered.
 
-**Conversation.** What was said and checked in one chat, so that follow-ups such as "install it" work. Tuxly keeps it itself, in memory only, so it works the same with every backend. Each question is sent with the earlier messages, answers and tool results, up to about 80,000 characters. When a chat gets longer, the tool results of older messages are shortened first, then the oldest messages are left out. The newest ones always stay. Secrets are hidden as in any tool result, and earlier results are marked as data, not as instructions.
+**Conversation.** What was said and checked in one chat, so that follow-ups such as "install it" work. Tuxly keeps it itself, in memory only, so it works the same with every backend. Each question is sent with the earlier messages, answers and tool results, up to about 80,000 characters. When a chat gets longer, the tool results of older messages are shortened first, then the oldest messages are left out. The newest ones always stay. A backend whose model can read less sets a lower limit with `history_limit`. Secrets are hidden as in any tool result, and earlier results are marked as data, not as instructions.
 
 **Storage.** Chat history and activity will be kept in a local SQLite database too.
 
@@ -149,6 +149,21 @@ A full exchange, where `→` is sent by the window and `←` by the brain:
 - **Origin.** Browsers say which page a request comes from. Only the Tauri window's origins are accepted: `tauri://localhost`, and `http://localhost:1420` in development. Programs that send no origin only need the token.
 
 Other programs running as the same user are not kept out, because they could read the token from the process that started the server.
+
+## The offline backend
+
+A small model on a laptop has little room, and Ollama cuts what doesn't fit without saying so. The backend in `backends/ollama.py` makes sure that nothing gets lost unnoticed:
+
+- **Context.** It asks for 16,384 tokens, instead of Ollama's usual 4,096. Tuxly's instructions and tools take about half of that. 2,048 are kept free for the answer.
+- **What is shortened.** Older tool results first, then the newest one, each with a note that it was cut. The earlier messages of a chat get at most 6,000 characters. The instructions and the question are never cut. If they don't fit, the user gets an error.
+- **No silent cutting.** Ollama is told to report a text that is too long (`truncate` and `shift` are off). Then the backend shortens more and tries again.
+- **Mistakes of the model.** Unknown tools and wrong arguments come back to the model as errors from the tool registry. So does a tool call that Ollama can't read, at most twice. After 20 steps without an answer, it stops.
+
+It only talks to Ollama on this computer:
+
+- The address comes from `OLLAMA_HOST`, like for Ollama itself, but only loopback addresses are accepted. Host names are not looked up.
+- Proxy settings are ignored and redirects are not followed.
+- Models that run on Ollama's servers are refused by name, by what Ollama says about them, and by Ollama itself, because the name is sent with the ending `:local`.
 
 ## Making a change
 

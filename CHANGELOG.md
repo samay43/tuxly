@@ -6,6 +6,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Added
 
+- Offline answers: with `--offline` or `TUXLY_OFFLINE=1`, `tuxly ask`, `tuxly chat` and `tuxly serve` use a model on your computer through Ollama. Nothing is sent to an online model. [Offline use](docs/offline.md) says which model, why, and what your computer needs.
 - Install and remove software, each time after approval: system packages with dnf or apt, Flathub apps, and pip, npm and cargo packages for your user. VS Code and Chrome can be installed from their vendors' own repositories.
 - Edit config files: Tuxly shows the lines that change, makes a backup first, and remembers where it is.
 - Clone git repositories from GitHub, GitLab and Codeberg, create folders, and download files from them. Downloads are never opened or run.
@@ -21,5 +22,9 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 - Read-only diagnostic tools and `tuxly ask` command.
 - Read-only disk tools: disk usage, largest folders, largest files, disks and partitions, and cleanup candidates.
 - Repository skeleton: Python package, tests, CI, documentation and community files.
+
+### Fixed
+
+- Badly formed requests from a model, such as a number where a list belongs, no longer stop the answer. The model gets an error and can try again.
 
 [Unreleased]: https://github.com/samay43/tuxly/commits/main

@@ -87,4 +87,4 @@ Tuxly should be a real assistant for Linux, not only a diagnostic tool. It shoul
 
 ## Open decisions
 
-- Which offline model to ship with Ollama
+- Which offline model to ship with Ollama. The comparison isn't finished, see [Offline use](offline.md).
