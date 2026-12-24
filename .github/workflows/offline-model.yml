@@ -17,10 +17,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: offline-model-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
   OLLAMA_NO_CLOUD: "1"
   OLLAMA_MODELS: ${{ github.workspace }}/../models
@@ -33,10 +29,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: ${{ fromJSON(inputs.models || '["qwen3.5:2b-q4_K_M", "qwen3.5:4b-q4_K_M", "qwen3.5:9b-q4_K_M", "gemma4:e2b-it-q4_K_M", "gemma4:e4b-it-qat", "granite4.1:3b", "granite4.1:8b", "granite4:7b-a1b-h", "ministral-3:3b", "nemotron-3-nano:4b", "bonsai-2:9b", "lfm3:1.7b-q4_K_M"]') }}
+        model: ${{ fromJSON(inputs.models || '["qwen3.5:2b-q4_K_M", "qwen3.5:4b-q4_K_M", "gemma4:e2b-it-q4_K_M", "gemma4:e4b-it-qat", "granite4.1:3b", "ministral-3:3b"]') }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install Tuxly
@@ -53,7 +51,7 @@ jobs:
       - name: Ask the questions
         env:
           MODEL: ${{ matrix.model }}
-          RUNS: ${{ inputs.runs || '1' }}
+          RUNS: ${{ inputs.runs || '3' }}
         run: |
           python brain/evals/offline_model.py "$MODEL" --runs "$RUNS" --output "$RUNNER_TEMP/results.json"
           lscpu | grep -E 'Model name|^CPU\(s\)'
@@ -64,29 +62,65 @@ jobs:
       - name: Show what Ollama logged
         if: always()
         run: grep -vE 'GIN|print_info|load_tensors' "$RUNNER_TEMP/ollama.log" | tail -n 60
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: results-${{ strategy.job-index }}
           path: ${{ runner.temp }}/results.json
 
-  no-network:
-    name: Answers without a network
+  # The machines differ from job to job, so speeds are only comparable within this one.
+  speed:
+    name: Speed on one machine
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      MODEL: ${{ inputs.proof || 'qwen3.5:4b-q4_K_M' }}
+    timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install Tuxly
         run: pip install ./brain
       - name: Install Ollama
         run: scripts/ci-ollama.sh "$RUNNER_TEMP/ollama"
-      - name: Download the model
+      - name: Ask every model the same two questions
+        env:
+          MODELS: ${{ inputs.models || '["qwen3.5:2b-q4_K_M", "qwen3.5:4b-q4_K_M", "gemma4:e2b-it-q4_K_M", "gemma4:e4b-it-qat", "granite4.1:3b", "ministral-3:3b"]' }}
         run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)'
+          ollama="$RUNNER_TEMP/ollama/bin/ollama"
+          for model in $(jq -r '.[]' <<< "$MODELS"); do
+            "$ollama" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+            server=$!
+            timeout 30 sh -c 'until curl -sf http://127.0.0.1:11434/api/version; do sleep 1; done'
+            "$ollama" pull "$model" 2>&1 | tail -n 1
+            python brain/evals/offline_model.py "$model" --runs 1 --only disk-full,install
+            for process in $(pgrep llama-server); do grep VmHWM "/proc/$process/status"; done
+            "$ollama" rm "$model"
+            kill "$server"
+            wait "$server" || true
+          done
+
+  no-network:
+    name: Answers without a network
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install Tuxly
+        run: pip install ./brain
+      - name: Install Ollama
+        run: scripts/ci-ollama.sh "$RUNNER_TEMP/ollama"
+      - name: Download the default model
+        run: |
+          MODEL="$(python -c 'from tuxly_brain.backends.ollama import DEFAULT_MODEL as m; print(m)')"
+          echo "MODEL=$MODEL" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/ollama/bin/ollama" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
           timeout 30 sh -c 'until curl -sf http://127.0.0.1:11434/api/version; do sleep 1; done'
           "$RUNNER_TEMP/ollama/bin/ollama" pull "$MODEL" 2>&1 | tail -n 1
