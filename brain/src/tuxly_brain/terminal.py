@@ -23,13 +23,12 @@ def _model_says(label: str, text: str, indent: int) -> list[str]:
 
 
 def describe(change: Change) -> str:
-    lines = [
-        "",
-        "Tuxly wants to make a change:",
-        "",
-        f"    {change.command}",
-        "",
-    ]
+    title = "Tuxly wants to make a change:"
+    if part := change.part_of:
+        title = f"Step {part.number} of {len(part.plan.steps)} of the plan is this change:"
+    lines = ["", title, "", f"    {change.command}", ""]
+    if change.difference:
+        lines += [f"  {change.difference}", ""]
     # Before the rest, so that a long list doesn't push the explanation off the screen.
     if change.details:
         lines += [*(f"    {line}" for line in change.details.splitlines()), ""]
@@ -91,6 +90,8 @@ async def show_progress(step: ChangeEnded | PlanStep) -> None:
             text = f"\n→ {start}: {step.action}"
         case "done":
             text = f"✓ {start} is done and checked: {step.message}"
+        case "unconfirmed":
+            text = f"✗ {start} was made, but not confirmed. The plan stops here: {step.message}"
         case "declined":
             text = f"✗ {start} was not made. The plan stops here."
         case _:

@@ -65,6 +65,9 @@ class Change:
     something that the system depends on. `backup` saves what is about to be replaced, before
     `make`. A plan refuses the first without the second. After `make`, `old_version` returns where
     the file is that can be put back, if there is one.
+
+    `part_of` says which step of which plan this is, and `difference` what is not as the plan
+    showed it.
     """
 
     command: str
@@ -78,6 +81,8 @@ class Change:
     needs_backup: bool = False
     backup: Callable[[], str] | None = None
     old_version: Callable[[], str | None] = lambda: None
+    part_of: "PlanPart | None" = None
+    difference: str = ""
 
 
 @dataclass(frozen=True)
@@ -147,17 +152,30 @@ class Plan:
 
 
 @dataclass(frozen=True)
+class PlanPart:
+    """The place of a change in a plan. `plan` is the same object that the user said yes to."""
+
+    plan: Plan
+    number: int
+
+
+@dataclass(frozen=True)
 class PlanStep:
-    """How far a plan is. Sent when a step starts and when it ends."""
+    """How far a plan is. Sent when a step starts and when it ends.
+
+    `unconfirmed` means that the change was made, but the check didn't find what it should have
+    led to. `message` says what the check found, or what went wrong. `undo` is a whole sentence
+    about how to undo what the step did, and empty if it did nothing.
+    """
 
     type: ClassVar[str] = "plan_step"
     plan: Plan
     number: int
     total: int
     action: str
-    status: Literal["running", "done", "failed", "declined"]
-    # What the check found, or what went wrong.
+    status: Literal["running", "done", "unconfirmed", "failed", "declined"]
     message: str = ""
+    undo: str = ""
 
 
 @dataclass(frozen=True)

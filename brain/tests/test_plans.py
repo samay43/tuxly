@@ -515,7 +515,7 @@ def test_a_change_that_became_riskier_says_so(system, monkeypatch):
     app = step("flatpak_app", operation="install", app_id=DISCORD)
     _, user = carry_out(app, LAST)
     assert (user.shown[0].steps[0].risk, user.shown[1].risk) == ("low", "medium")
-    assert "NOT what the plan showed" in user.shown[1].explanation
+    assert "NOT what the plan showed" in user.shown[1].difference
 
 
 def test_other_details_than_in_the_plan_are_pointed_out(system, home):
@@ -526,9 +526,9 @@ def test_other_details_than_in_the_plan_are_pointed_out(system, home):
             (home / ".bashrc").write_text("totally\ndifferent\n")
 
     _, user = carry_out(ALIAS, LAST, user=User(before=meddle))
-    assert "not the same as in the plan" in user.shown[1].explanation
+    assert "not the same as in the plan" in user.shown[1].difference
     _, user = carry_out(ALIAS, step("create_folder", path="~/other"))
-    assert "not the same" not in user.shown[1].explanation
+    assert "not the same" not in user.shown[1].difference
 
 
 def stop_when(arguments, reached):
@@ -1082,7 +1082,7 @@ def test_checks_notice_changes_that_did_not_work(
     assert result.is_error
     assert "Made, but the check failed" in result.text, result.text
     assert problem in result.text
-    assert user.progress == [(1, "running"), (1, "failed")]
+    assert user.progress == [(1, "running"), (1, "unconfirmed")]
     assert not (home / "last").exists()
     [note] = memory_store.load_notes("Plan")
     assert "0 of 2 steps done" in note.result and "the check failed" in note.result
@@ -1246,7 +1246,7 @@ def test_every_kind_of_step_can_work(system, home, monkeypatch, tmp_path):
     unknown = user.shown[0].steps[1]
     assert (unknown.waits_for, unknown.risk, unknown.command) == (1, None, "")
     assert "after step 1" in unknown.explanation
-    assert "could not show this" in user.shown[2].explanation
+    assert "could not show this" in user.shown[2].difference
     for undo in (
         f"sudo rm {path} {key}",
         "sudo dnf remove code`",

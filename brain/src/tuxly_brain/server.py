@@ -24,7 +24,7 @@ from . import __version__
 from .backends import Backend, Done, Event, Failed, event_to_dict
 from .backends.conversation import Conversation
 from .system_info import system_info
-from .tools import Change, ChangeEnded, PlanStep, ToolResult
+from .tools import Change, ChangeEnded, Plan, PlannedStep, PlanStep, ToolResult
 from .tools.redact import redact
 
 HOST = "127.0.0.1"
@@ -152,9 +152,9 @@ def _parse(text: str | None) -> Ask | Stop | Decision:
 Outcome = Literal["approved", "denied", "expired", "stopped"]
 
 
-def _describe(change: Change) -> dict[str, Any]:
+def _describe_change(change: Change, plan_id: str | None) -> dict[str, Any]:
     """Everything the user needs to decide. `kind` tells the window which card to show."""
-    return {
+    described = {
         "kind": "change",
         "command": change.command,
         "explanation": change.explanation,
@@ -162,6 +162,52 @@ def _describe(change: Change) -> dict[str, Any]:
         "needs_root": change.needs_root,
         "reason": change.reason,
         "details": change.details,
+    }
+    if change.part_of is not None:
+        described["step"] = {
+            "plan": plan_id,
+            "number": change.part_of.number,
+            "total": len(change.part_of.plan.steps),
+            "difference": redact(change.difference),
+        }
+    return described
+
+
+def _describe_step(step: PlannedStep) -> dict[str, Any]:
+    """Field by field, because `arguments` can hold the content of a file and is never shown."""
+    return {
+        "action": step.action,
+        "command": step.command,
+        "explanation": step.explanation,
+        "risk": step.risk,
+        "needs_root": step.needs_root,
+        "reason": redact(step.reason),
+        "details": step.details,
+        "expected": redact(step.expected),
+        "unchecked": redact(step.unchecked),
+        "undo": redact(step.undo),
+        "backup_first": step.backup_first,
+        "waits_for": step.waits_for,
+    }
+
+
+def _describe_plan(plan: Plan) -> dict[str, Any]:
+    return {
+        "kind": "plan",
+        "goal": redact(plan.goal),
+        "steps": [_describe_step(step) for step in plan.steps],
+    }
+
+
+def _progress(request_id: str, step: PlanStep) -> dict[str, Any]:
+    return {
+        "type": "plan_step",
+        "id": request_id,
+        "number": step.number,
+        "status": step.status,
+        # Already redacted by the plan. This makes sure of it.
+        "message": redact(step.message),
+        "undo": redact(step.undo),
     }
 
 
@@ -182,7 +228,7 @@ def _result(request_id: str, result: ToolResult | None) -> dict[str, Any]:
 
 
 class Approvals:
-    """Asks the window about each change in one answer.
+    """Asks the window about each change and each plan in one answer.
 
     Whatever goes wrong means no: only a true with the ID of the open request, on the same
     connection and in time, is a yes. The window is told how every request ended.
@@ -196,15 +242,31 @@ class Approvals:
         self.closed = False
         # The request on screen. Its ID works once, because it is gone after the first reply.
         self.open: tuple[str, asyncio.Future[bool]] | None = None
-        # Approved changes that are being made, with the ID of their request.
-        self.approved: list[tuple[Change, str]] = []
+        # Approved plans, and approved changes that are being made, with the ID of their request.
+        self.approved: list[tuple[Change | Plan, str]] = []
         self.sending: set[asyncio.Task[bool]] = set()
 
-    async def approve(self, change: Change) -> bool:
-        # What the window has no card for can't be shown in full, so it can't be approved. That
-        # includes a special kind of Change, which could do more than the card says.
-        if type(change) is not Change:
-            logger.error("The window can't show a %s", type(change).__name__)
+    def _describe(self, asked: Change | Plan) -> dict[str, Any] | None:
+        """The fields of the card, or None if the window can't show this in full.
+
+        That includes a special kind of Change, which could do more than the card says, and a step
+        of a plan that was never approved here.
+        """
+        if type(asked) is Change:
+            plan_id = self._id_of(asked.part_of.plan) if asked.part_of else None
+            return _describe_change(asked, plan_id) if plan_id or not asked.part_of else None
+        if type(asked) is Plan and all(type(step) is PlannedStep for step in asked.steps):
+            return _describe_plan(asked)
+        return None
+
+    def _id_of(self, approved: Change | Plan) -> str | None:
+        # The same object, because another one can look the same.
+        return next((id_ for entry, id_ in self.approved if entry is approved), None)
+
+    async def approve(self, asked: Change | Plan) -> bool:
+        described = self._describe(asked)
+        if described is None:
+            logger.error("The window can't show this %s", type(asked).__name__)
             return False
         async with self.lock:
             request_id = secrets.token_urlsafe(16)
@@ -216,7 +278,7 @@ class Approvals:
                 # Not wait_for: in Python 3.11 it can lose a cancellation that comes together with
                 # the reply, and the change would be made after a stop.
                 async with asyncio.timeout(self.timeout):
-                    if await self._tell({**request, **_describe(change)}):
+                    if await self._tell({**request, **described}):
                         outcome = "approved" if await reply else "denied"
             except TimeoutError:
                 outcome = "expired"
@@ -230,18 +292,17 @@ class Approvals:
             # Stop can come between the reply and this line. Then nothing was made yet.
             if outcome != "approved" or not told or self.closed:
                 return False
-            self.approved.append((change, request_id))
+            self.approved.append((asked, request_id))
             return True
 
     async def report(self, event: ChangeEnded | PlanStep) -> None:
-        """Tell the window how an approved change went."""
-        if not isinstance(event, ChangeEnded):
-            return
-        for entry in self.approved:
-            if entry[0] is event.change:
-                self.approved.remove(entry)
-                await self._tell(_result(entry[1], event.result))
-                return
+        """Tell the window how an approved change went, or how far a plan is."""
+        if isinstance(event, PlanStep):
+            if plan_id := self._id_of(event.plan):
+                await self._tell(_progress(plan_id, event))
+        elif request_id := self._id_of(event.change):
+            self.approved = [entry for entry in self.approved if entry[0] is not event.change]
+            await self._tell(_result(request_id, event.result))
 
     def decide(self, decision: Decision) -> bool:
         """Pass on the user's answer. Returns False if no such request is open."""

@@ -24,6 +24,7 @@ from .base import (
     NothingDone,
     Plan,
     PlannedStep,
+    PlanPart,
     PlanStep,
     Report,
     ToolFailed,
@@ -264,19 +265,23 @@ def _did_something(run: _Run) -> bool:
     return run.state in ("running", "made", "done")
 
 
-def _describe(run: _Run) -> str:
-    """What happened to a step, in words that claim no more than what is known."""
-    # The second edit of a new file doesn't create it any more.
-    action = run.effect.action if run.effect else run.step.action
+def _how_to_undo(run: _Run) -> str:
     if run.undo is None:
         # What is known beforehand, for when Tuxly could not look at what is different.
         undo = f"To undo it, if needed: {run.effect.undo if run.effect else run.step.undo}."
         if old_version := run.old_version():
             undo += f" The old version is in {old_version}."
-    elif run.undo:
-        undo = f"To undo it: {run.undo}."
-    else:
-        undo = "There is nothing to undo, because Tuxly sees no difference from before."
+        return undo
+    if run.undo:
+        return f"To undo it: {run.undo}."
+    return "There is nothing to undo, because Tuxly sees no difference from before."
+
+
+def _describe(run: _Run) -> str:
+    """What happened to a step, in words that claim no more than what is known."""
+    # The second edit of a new file doesn't create it any more.
+    action = run.effect.action if run.effect else run.step.action
+    undo = _how_to_undo(run)
     match run.state:
         case "done":
             unchecked = f" Not checked: {run.step.unchecked}." if run.step.unchecked else ""
@@ -373,18 +378,16 @@ class _Record:
         return redact("\n".join(lines))
 
 
-def _compared(step: PlannedStep, change: Change) -> Change:
-    """Point out what is different from the plan that the user said yes to."""
+def _difference(step: PlannedStep, change: Change) -> str:
+    """What is not as in the plan that the user said yes to."""
     if step.risk is None:
-        note = "The plan could not show this in full yet."
-    elif change.command != step.command or RISKS.index(change.risk) > RISKS.index(step.risk):
-        note = f"This is NOT what the plan showed, which was `{step.command}` ({step.risk} risk)."
-    elif change.details != step.details:
+        return "The plan could not show this in full yet."
+    if change.command != step.command or RISKS.index(change.risk) > RISKS.index(step.risk):
+        return f"This is NOT what the plan showed, which was `{step.command}` ({step.risk} risk)."
+    if change.details != step.details:
         # Also when an earlier step of the plan has changed the same file.
-        note = "The details are not the same as in the plan, because something has changed since."
-    else:
-        return change
-    return replace(change, explanation=f"{change.explanation} {note}")
+        return "The details are not the same as in the plan, because something has changed since."
+    return ""
 
 
 def _recorded(change: Change, tool: ChangeTool, run: _Run, record: _Record) -> Change:
@@ -434,7 +437,12 @@ def _look(run: _Run) -> None:
 
 
 async def _run_step(
-    run: _Run, tool: ChangeTool, record: _Record, approve: Approve, report: Report | None
+    plan: Plan,
+    run: _Run,
+    tool: ChangeTool,
+    record: _Record,
+    approve: Approve,
+    report: Report | None,
 ) -> None:
     # Things may have changed since the plan was shown, also through the steps before this one.
     prepared = await asyncio.to_thread(call, _prepare, tool, _arguments(run.step))
@@ -450,7 +458,11 @@ async def _run_step(
         run.state = "running" if approved else "declined"
         return approved
 
-    change = _recorded(_compared(run.step, change), tool, run, record)
+    change = replace(
+        _recorded(change, tool, run, record),
+        part_of=PlanPart(plan, run.number),
+        difference=_difference(run.step, change),
+    )
     if await make_if_approved(change, ask, report) is not None:
         await asyncio.to_thread(_look, run)
 
@@ -463,24 +475,33 @@ async def run(
         return ToolResult(SAID_NO, is_error=True)
     record = _Record(plan)
 
-    async def show(
-        run: _Run, status: Literal["running", "done", "failed", "declined"], message: str = ""
-    ) -> None:
-        message = _one_line(redact(message))
+    async def show(run: _Run, message: str) -> None:
+        status = {"waiting": "running", "made": "unconfirmed"}.get(run.state, run.state)
+        undo = _how_to_undo(run) if _did_something(run) else ""
         total = len(plan.steps)
-        await tell(report, PlanStep(plan, run.number, total, run.step.action, status, message))
+        await tell(
+            report,
+            PlanStep(
+                plan,
+                run.number,
+                total,
+                run.step.action,
+                status,
+                _one_line(redact(message)),
+                _one_line(redact(undo), limit=None),
+            ),
+        )
 
     try:
         for current in record.runs:
-            await show(current, "running")
-            await _run_step(current, tools[current.step.tool], record, approve, report)
+            await show(current, "")
+            await _run_step(plan, current, tools[current.step.tool], record, approve, report)
             record.save()
             if current.state != "done":
-                status = "declined" if current.state == "declined" else "failed"
-                await show(current, status, current.problem)
+                await show(current, current.problem)
                 break
             unchecked = f". Not checked: {current.step.unchecked}" if current.step.unchecked else ""
-            await show(current, "done", f"{current.step.expected}{unchecked}")
+            await show(current, f"{current.step.expected}{unchecked}")
     finally:
         # Also when the user stops the answer or something crashes: what was done stays done.
         record.save()
@@ -500,7 +521,7 @@ def tool(tools: Mapping[str, ChangeTool]) -> ChangeTool:
             "tools that change something, with the arguments of that tool. For a single change, "
             "use its tool directly. Check first what is already there, and leave that out."
         ),
-        progress="preparing a plan",
+        progress="carrying out a plan",
         finished="carried out a plan",
         input_schema={
             "type": "object",
