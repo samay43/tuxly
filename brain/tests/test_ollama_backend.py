@@ -16,6 +16,7 @@ from tuxly_brain.backends.conversation import Conversation
 from tuxly_brain.backends.ollama import OllamaBackend
 from tuxly_brain.backends.ollama_client import NotThisComputer, local_address
 from tuxly_brain.prompts import load_system_prompt
+from tuxly_brain.server import MAX_QUESTION_LENGTH
 from tuxly_brain.tools import TOOLS
 
 MODEL = "qwen3.5:4b"
@@ -247,7 +248,8 @@ def test_a_call_without_a_name_does_not_crash(fake, call):
 
 
 def test_a_call_that_ollama_can_not_read_is_sent_back(fake):
-    problem = "failed to parse JSON: unexpected end of JSON input"
+    # The name of a tool in the error must not be mistaken for a lack of memory.
+    problem = "failed to parse JSON: unexpected end of input in recall_memory"
     in_the_stream = [{"message": {"content": ""}}, {"error": problem}]
     fake.replies = [(500, problem), in_the_stream, text("Fixed.")]
     assert ask()[-1] == Done("Fixed.")
@@ -309,7 +311,8 @@ def test_a_model_that_reads_less_gets_a_smaller_context(fake):
 
 def test_instructions_leave_enough_room(fake):
     """Fails when the prompt or the tools have grown so much that CONTEXT must grow too."""
-    assert ollama._room(load_system_prompt(chat=True), ollama.CONTEXT) > 12_000
+    room = ollama._room(load_system_prompt(chat=True), ollama.CONTEXT)
+    assert room > MAX_QUESTION_LENGTH + 1_000
 
 
 def test_long_results_are_shortened_and_the_question_stays(fake, commands):

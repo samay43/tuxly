@@ -64,7 +64,8 @@ TEMPERATURE = 0.2
 MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:-]{0,199}")
 CLOUD_NAME = re.compile(r"[:-]cloud$", re.IGNORECASE)
 NO_MEMORY = re.compile(
-    r"memory|failed to (allocate|reserve)|allocation failed|resource limitations|killed",
+    r"out.of.(\w+ )?memory|(more system|not enough|insufficient) memory|allocation failed"
+    r"|failed to (allocate|reserve)|resource limitations|signal: killed",
     re.IGNORECASE,
 )
 NO_ROOM = re.compile(r"context (length|size|window)|exceeds? .*context", re.IGNORECASE)
@@ -285,8 +286,6 @@ class OllamaBackend(Backend):
                 messages.append({"role": "user", "content": UNREADABLE.format(error=str(error))})
                 continue
             calls = [_read_call(call) for call in reply.get("tool_calls", [])]
-            if calls:
-                reply["tool_calls"] = [_as_sent(call) for call in calls]
             if not calls:
                 if answer := reply["content"].strip():
                     yield Done(answer)
@@ -297,7 +296,7 @@ class OllamaBackend(Backend):
                 empty += 1
                 messages.append({"role": "user", "content": NOTHING_WRITTEN})
                 continue
-            messages.append(reply)
+            messages.append({**reply, "tool_calls": [_as_sent(call) for call in calls]})
             for number, call in enumerate(calls):
                 event_id = f"{step}-{number}"
                 label = tool_label(call.name, call.arguments)
