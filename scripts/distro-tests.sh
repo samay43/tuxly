@@ -18,7 +18,7 @@ work=/home/$user
 # is missing. vlc must not be here: the tests ask what installing it would do.
 fedora_packages=(
   # Hardware, disks and the system
-  pciutils util-linux procps-ng btrfs-progs findutils systemd which
+  pciutils usbutils util-linux procps-ng btrfs-progs findutils systemd which
   # Sound, Bluetooth, network and apps
   wireplumber pulseaudio-utils bluez iproute NetworkManager systemd-resolved flatpak dbus-daemon
   # Developer tools
@@ -28,7 +28,7 @@ fedora_packages=(
   tar
 )
 ubuntu_packages=(
-  pciutils util-linux util-linux-extra procps btrfs-progs findutils systemd debianutils
+  pciutils usbutils util-linux util-linux-extra procps btrfs-progs findutils systemd debianutils
   wireplumber pulseaudio-utils bluez iproute2 network-manager systemd-resolved flatpak dbus rfkill
   python3 python3-pip python3-venv nodejs npm git docker.io podman gcc make
   default-jre-headless rustc cargo ruby php-cli golang-go
@@ -91,7 +91,6 @@ suite() {
 }
 
 commands() {
-  (sleep 30; echo x >/etc/changed-by-a-test; dnf -y remove php-cli || apt-get -y remove php-cli) >/dev/null 2>&1 &
   as_user TUXLY_DISTRO_TESTS=1 sh -c "cd '$work/brain' && ../venv/bin/pytest distro_tests"
 }
 

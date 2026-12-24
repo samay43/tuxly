@@ -9,9 +9,3 @@ def test_nothing_was_changed(state_before, system_state):
         if state_before.get(name) != now.get(name)
     }
     assert changed == {}
-
-
-def test_that_is_skipped():
-    import pytest
-
-    pytest.skip("on purpose")

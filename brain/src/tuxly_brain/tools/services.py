@@ -13,7 +13,7 @@ def _units(state: str) -> str:
             f"--state={state}",
             "--no-pager",
             "--plain",
-            "--without-legend",
+            "--no-legend",
         ]
     )
     body = result.stdout
