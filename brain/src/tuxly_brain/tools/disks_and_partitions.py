@@ -12,7 +12,7 @@ def disks_and_partitions() -> str:
             # Older releases only know MOUNTPOINT; the next section lists every mount.
             command_section(
                 "Drives and partitions",
-                ["lsblk", "-e", "7", "-o", "NAME,TYPE,SIZE,FSTYPE,LABEL,FSUSE%,MOUNTPOINT,MODEL"],
+                ["lsblk", "-e", "7", "-o", "NAME,TYPE,SIZE,FSTYPE,LABEL,FSUSE%,MOUNTPOINT,MODELNAME"],
             ),
             # VFS-OPTIONS shows read-only mounts, but not the user names that network shares
             # keep in their full options.

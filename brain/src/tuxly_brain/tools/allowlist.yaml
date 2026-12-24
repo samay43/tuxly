@@ -156,7 +156,7 @@ commands:
       - link
       - link show <interface>
       - route
-      - "-br addr"
+      - "-brief-please addr"
       - "-br link"
       - "-6 route"
   nmcli:

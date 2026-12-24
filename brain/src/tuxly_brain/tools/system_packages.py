@@ -49,9 +49,9 @@ def check_names(packages: Any) -> list[str]:
 def preview(manager: str, operation: str, packages: list[str]) -> tuple[str, list[str]]:
     """Ask the package manager what would happen. Returns its plan and the packages removed."""
     if manager == "dnf":
-        argv = ["dnf", "--assumeno", operation, *packages]
+        argv = ["dnf", "--assume-no", operation, *packages]
     else:
-        argv = ["apt-get", "--simulate", operation, *packages]
+        argv = ["apt-get", "--simulation", operation, *packages]
     result = run_command(argv, PREVIEW_TIMEOUT)
     if result.returncode is None:
         raise ToolFailed(f"Nothing was changed. {result.note}")
