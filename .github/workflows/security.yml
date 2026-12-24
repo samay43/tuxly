@@ -30,6 +30,10 @@ jobs:
     permissions:
       contents: read
       security-events: write # To show the results in the Security tab.
+    env:
+      # On pull requests, CodeQL would otherwise follow data only through the changed lines. Then a
+      # problem in the rest of the code would first show up on main.
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: false
     strategy:
       fail-fast: false
       matrix:
