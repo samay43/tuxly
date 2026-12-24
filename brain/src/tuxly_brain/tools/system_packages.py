@@ -21,9 +21,17 @@ IMPORTANT = re.compile(
     r"sddm|lightdm|xorg-x11-server\S*|mutter|kwin\S*|mesa\S*|pipewire|wireplumber|"
     r"ubuntu-desktop\S*|dnf5?|apt|rpm|dpkg|flatpak)"
 )
-# What apt says about itself, and not about the packages. "Solving" is new in apt 3.
-APT_PROGRESS = re.compile(
-    r"^(?:NOTE:|(?:Reading|Building|Solving) |  .*(?:root|locking|relevance)).*\n", re.M
+# What apt says about itself, and not about the packages. Only these exact lines are left out, so
+# that nothing else can ever be missing from what the user approves.
+APT_PROGRESS = (
+    "NOTE: This is only a simulation!",
+    "      apt-get needs root privileges for real execution.",
+    "      Keep also in mind that locking is deactivated,",
+    "      so don't depend on the relevance to the real current situation!",
+    "Reading package lists...",
+    "Building dependency tree...",
+    "Reading state information...",
+    "Solving dependencies...",
 )
 
 
@@ -75,7 +83,7 @@ def preview(manager: str, operation: str, packages: list[str]) -> tuple[str, lis
         changes = result.returncode == 0 and re.search(r"^(?:Inst|Remv) ", output, re.M)
         # The lines after these repeat the same thing for each package.
         plan = re.split(r"^(?:Inst|Remv|Conf) ", output, maxsplit=1, flags=re.M)[0]
-        plan = APT_PROGRESS.sub("", plan).strip()
+        plan = "\n".join(line for line in plan.splitlines() if line not in APT_PROGRESS).strip()
         removed = [line.split()[1] for line in output.splitlines() if line.startswith("Remv ")]
     if not changes:
         raise ToolFailed(f"Nothing was changed. {shorten(output.strip())}")
