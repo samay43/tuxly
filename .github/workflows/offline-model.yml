@@ -1,0 +1,71 @@
+# Compares models for offline use and proves that Tuxly works without a network.
+# Start it by hand, for example when a better small model comes out. It takes about an hour.
+name: Offline model
+
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: Names from ollama.com/library, as a JSON list
+        default: '["qwen3.5:4b-q4_K_M"]'
+      runs:
+        description: How often to ask each question
+        default: "3"
+  push:
+    branches: [feat/10-ollama-backend]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offline-model-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OLLAMA_NO_CLOUD: "1"
+  OLLAMA_MODELS: ${{ github.workspace }}/../models
+
+jobs:
+  compare:
+    name: ${{ matrix.model }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(inputs.models || '["qwen3.5:2b-q4_K_M", "qwen3.5:4b-q4_K_M", "qwen3.5:9b-q4_K_M", "gemma4:e2b-it-q4_K_M", "gemma4:e4b-it-qat", "granite4.1:3b", "granite4.1:8b", "granite4:7b-a1b-h", "ministral-3:3b", "nemotron-3-nano:4b", "bonsai-2:9b", "lfm3:1.7b-q4_K_M"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Tuxly
+        run: pip install ./brain
+      - name: Install Ollama
+        run: scripts/ci-ollama.sh "$RUNNER_TEMP/ollama"
+      - name: Download the model
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          nohup "$RUNNER_TEMP/ollama/bin/ollama" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          timeout 30 sh -c 'until curl -sf http://127.0.0.1:11434/api/version; do sleep 1; done'
+          "$RUNNER_TEMP/ollama/bin/ollama" pull "$MODEL" 2>&1 | tail -n 1
+      - name: Ask the questions
+        env:
+          MODEL: ${{ matrix.model }}
+          RUNS: ${{ inputs.runs || '1' }}
+        run: |
+          python brain/evals/offline_model.py "$MODEL" --runs "$RUNS" --output "$RUNNER_TEMP/results.json"
+          lscpu | grep -E 'Model name|^CPU\(s\)'
+          free -h
+          for process in $(pgrep -f 'llama-server|ollama'); do
+            grep -HE '^(Name|VmHWM|RssAnon|RssFile)' "/proc/$process/status" || true
+          done
+      - name: Show what Ollama logged
+        if: always()
+        run: grep -vE 'GIN|print_info|load_tensors' "$RUNNER_TEMP/ollama.log" | tail -n 60
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/results.json

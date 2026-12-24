@@ -17,10 +17,43 @@ API_KEY_WARNING = (
     "API account will be charged. Run `unset ANTHROPIC_API_KEY` to use your login."
 )
 
+OFFLINE_VARIABLE = "TUXLY_OFFLINE"
+OFFLINE_NOTE = (
+    "Using the offline model {model}. Nothing is sent to an online model. "
+    "The first answer can take a few minutes."
+)
+
 CHAT_WELCOME = (
     "Ask Tuxly about this computer. It remembers this chat until you leave.\n"
     "/new starts a new chat, /exit leaves, and Ctrl+C stops an answer."
 )
+
+
+def _offline_by_default() -> bool:
+    """Anything unclear is an error, so that a typing mistake never means going online."""
+    value = os.environ.get(OFFLINE_VARIABLE, "").strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("", "0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{OFFLINE_VARIABLE} must be 1 or 0, not {value!r}")
+
+
+def create_backend(offline: bool) -> Backend:
+    """The one place that chooses the model. It never changes by itself while Tuxly runs."""
+    # Imported late so that --help and usage errors stay fast, and so that the code for the online
+    # model is not even loaded for the offline one.
+    if offline:
+        from .backends.ollama import OllamaBackend
+
+        backend = OllamaBackend()
+        print(OFFLINE_NOTE.format(model=backend.model), file=sys.stderr)
+        return backend
+    from .backends.agent_sdk import AgentSdkBackend
+
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        print(API_KEY_WARNING, file=sys.stderr)
+    return AgentSdkBackend()
 
 
 def _question(text: str) -> str:
@@ -43,17 +76,29 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"tuxly {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
+    # The same choice for every command that uses a model.
+    model = argparse.ArgumentParser(add_help=False)
+    model.add_argument(
+        "--offline",
+        action="store_true",
+        help=f"use the model on this computer, through Ollama (or set {OFFLINE_VARIABLE}=1)",
+    )
     ask = commands.add_parser(
-        "ask", help="ask a question about this system", description="Asks you before every change."
+        "ask",
+        parents=[model],
+        help="ask a question about this system",
+        description="Asks you before every change.",
     )
     ask.add_argument("question", type=_question, help='for example "why is my wifi not working?"')
     commands.add_parser(
         "chat",
+        parents=[model],
         help="have a conversation, with follow-up questions",
         description="Remembers what was said until you leave. Asks you before every change.",
     )
     serve = commands.add_parser(
         "serve",
+        parents=[model],
         help="start the local server for the desktop window",
         description="Listens on this computer only, and prints its port and token as JSON.",
     )
@@ -156,25 +201,26 @@ def chat(backend: Backend) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     if args.command == "memory":
         return run_memory(args)
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        print(API_KEY_WARNING, file=sys.stderr)
-
-    # Imported late so that --help and usage errors stay fast.
-    from .backends.agent_sdk import AgentSdkBackend
+    try:
+        offline = args.offline or _offline_by_default()
+    except ValueError as error:
+        parser.error(str(error))
 
     try:
+        backend = create_backend(offline)
         if args.command == "ask":
-            return asyncio.run(ask(AgentSdkBackend(), args.question))
+            return asyncio.run(ask(backend, args.question))
         if args.command == "chat":
-            return chat(AgentSdkBackend())
+            return chat(backend)
 
         from .server import serve
 
         try:
-            serve(AgentSdkBackend(), args.port)
+            serve(backend, args.port)
         except OSError as error:
             print(f"error: could not start the server: {error}", file=sys.stderr)
             return 1

@@ -9,7 +9,7 @@ from typing import Any, ClassVar, Literal
 
 from ..prompts import load_system_prompt
 from ..tools import TOOLS, Approve, Label, ToolResult, use_tool
-from .conversation import Conversation, Turn
+from .conversation import MAX_HISTORY, Conversation, Turn
 
 # Why there is no answer: the model can't be reached, the user has to log in, something is wrong
 # inside Tuxly, or anything else.
@@ -127,6 +127,10 @@ class Backend(ABC):
     `request.run_tool`. It contains no tool logic of its own, and remembers nothing.
     """
 
+    def history_limit(self, question: str) -> int:
+        """How many characters of the earlier conversation fit in front of this question."""
+        return MAX_HISTORY
+
     async def ask(
         self,
         question: str,
@@ -141,7 +145,7 @@ class Backend(ABC):
         if conversation is None:
             turn, prompt = Turn(question), question
         else:
-            turn, prompt = conversation.start_turn(question)
+            turn, prompt = conversation.start_turn(question, self.history_limit(question))
         request = Request(
             prompt=prompt,
             system_prompt=load_system_prompt(chat=conversation is not None),

@@ -12,7 +12,7 @@ from typing import Any
 from ..tools import ToolResult
 from ..tools.redact import redact
 
-# About 20,000 tokens, which leaves room for new checks even with smaller models.
+# About 20,000 tokens. A backend whose model can read less at once sets its own limit.
 MAX_HISTORY = 80_000
 MAX_TURNS = 100
 MAX_QUESTION = 10_000
@@ -59,11 +59,21 @@ class Turn:
         del self.tools[:-MAX_TOOLS]
 
     def as_json(self, result_limit: int) -> str:
-        tools = [{**tool, "result": _cut(tool["result"], result_limit)} for tool in self.tools]
+        return self._as_json(self.tools, result_limit, MAX_QUESTION, MAX_ANSWER)
+
+    def as_short_json(self, limit: int) -> str:
+        """The gist of the turn in at most `limit` characters, unless that is very little."""
+        # JSON can double the length of a text, and each tool takes up to about 1,100.
+        tools = self.tools[-(limit // 2_000) :] if limit >= 2_000 else []
+        return self._as_json(tools, 0, limit // 10, limit // 10)
+
+    def _as_json(
+        self, tools: list[dict[str, str]], result_limit: int, question_limit: int, answer_limit: int
+    ) -> str:
         shown = {
-            "person": _cut(self.question, MAX_QUESTION),
-            "tools": tools,
-            "you": _cut(self.answer, MAX_ANSWER) if self.answer is not None else NO_ANSWER,
+            "person": _cut(self.question, question_limit),
+            "tools": [{**tool, "result": _cut(tool["result"], result_limit)} for tool in tools],
+            "you": _cut(self.answer, answer_limit) if self.answer is not None else NO_ANSWER,
         }
         # As JSON, text inside a result can't pretend to be another message.
         return json.dumps(shown, ensure_ascii=False)
@@ -75,27 +85,29 @@ class Conversation:
     def __init__(self) -> None:
         self.turns: list[Turn] = []
 
-    def start_turn(self, question: str) -> tuple[Turn, str]:
-        """Add a message. Returns its turn, and the prompt with everything said before it."""
-        prompt = self._prompt(question)
+    def start_turn(self, question: str, history_limit: int = MAX_HISTORY) -> tuple[Turn, str]:
+        """Add a message. Returns its turn, and the prompt with what was said before it."""
+        prompt = self._prompt(question, history_limit)
         turn = Turn(question)
         self.turns = [*self.turns, turn][-MAX_TURNS:]
         return turn, prompt
 
-    def _prompt(self, question: str) -> str:
-        history = self._history()
+    def _prompt(self, question: str, history_limit: int) -> str:
+        history = self._history(history_limit)
         if not history:
             return question
         return f"{INTRODUCTION}\n\n{history}\n\nThe person's new message:\n\n{question}"
 
-    def _history(self) -> str:
+    def _history(self, limit: int) -> str:
         """The newest turns in full. Older ones lose their tool results first, then drop out."""
         kept: list[str] = []
-        left = MAX_HISTORY
+        left = limit
         for turn in reversed(self.turns):
-            text = next(
-                (text for limit in RESULT_LIMITS if len(text := turn.as_json(limit)) <= left), None
-            )
+            versions = [turn.as_json(result_limit) for result_limit in RESULT_LIMITS]
+            if not kept:
+                # A follow-up is about the last turn, so keep at least its gist.
+                versions.append(turn.as_short_json(limit))
+            text = next((text for text in versions if len(text) <= left), None)
             if text is None:
                 kept.append(f"({len(self.turns) - len(kept)} older messages are left out.)")
                 break
