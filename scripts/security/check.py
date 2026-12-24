@@ -32,6 +32,7 @@ class Finding:
     where: str  # A package, or a file in the repository.
     text: str
     blocks: bool = True
+    line: str = ""  # The code itself, because line numbers change with every edit.
 
 
 def read_exceptions(kind: str, path: Path = EXCEPTIONS) -> list[dict[str, str]]:
@@ -39,11 +40,13 @@ def read_exceptions(kind: str, path: Path = EXCEPTIONS) -> list[dict[str, str]]:
     if unknown := data.keys() - {"python", "npm", "codeql"}:
         raise ScanFailed(f"{path.name}: unknown section {', '.join(sorted(unknown))}")
     entries = data.get(kind, [])
+    # For code, a rule and a file would be too wide: the next finding there could be a real one.
+    needed = {"id", "where", "reason"} | ({"line"} if kind == "codeql" else set())
     for entry in entries:
-        if entry.keys() != {"id", "where", "reason"} or not all(
+        if entry.keys() != needed or not all(
             isinstance(value, str) and value.strip() for value in entry.values()
         ):
-            raise ScanFailed(f"{path.name}: each [[{kind}]] needs an id, a where and a reason")
+            raise ScanFailed(f"{path.name}: each [[{kind}]] needs {', '.join(sorted(needed))}")
     return entries
 
 
@@ -54,7 +57,9 @@ def judge(findings: list[Finding], exceptions: list[dict[str, str]]) -> bool:
         matching = [
             entry
             for entry in exceptions
-            if entry["id"] in finding.ids and entry["where"] == finding.where
+            if entry["id"] in finding.ids
+            and entry["where"] == finding.where
+            and entry.get("line", "") == finding.line
         ]
         used += matching
         if matching:
@@ -143,7 +148,7 @@ def npm_findings(folder: Path) -> list[Finding]:
     return findings
 
 
-def codeql_findings(results: Path) -> list[Finding]:
+def codeql_findings(results: Path, repository: Path = REPOSITORY) -> list[Finding]:
     """Reads the SARIF files that CodeQL wrote."""
     files = sorted(results.glob("*.sarif"))
     if not files:
@@ -154,9 +159,11 @@ def codeql_findings(results: Path) -> list[Finding]:
             for result in run["results"]:
                 place = result["locations"][0]["physicalLocation"]
                 path = place["artifactLocation"]["uri"]
-                line = place.get("region", {}).get("startLine", 1)
-                text = f"{path}:{line}: {result['ruleId']}: {result['message']['text']}"
-                findings.append(Finding(frozenset({result["ruleId"]}), path, text))
+                number = place.get("region", {}).get("startLine", 1)
+                source = (repository / path).read_text(encoding="utf-8").splitlines()
+                line = source[number - 1].strip() if number <= len(source) else ""
+                text = f"{path}:{number}: {result['ruleId']}: {result['message']['text']}"
+                findings.append(Finding(frozenset({result["ruleId"]}), path, text, line=line))
     return findings
 
 

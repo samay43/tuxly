@@ -70,7 +70,7 @@ class Exceptions(InTemporaryFolder):
 class Python(InTemporaryFolder):
     def install(self, name, version):
         # The scanner only reads the name and version, so nothing vulnerable is downloaded.
-        info = self.folder / f"{name}-{version}.dist-info"
+        info = self.folder / f"{name.replace('-', '_')}-{version}.dist-info"
         info.mkdir()
         (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n")
 
@@ -211,7 +211,8 @@ class Codeql(InTemporaryFolder):
         (self.folder / "python.sarif").write_text(json.dumps(report))
 
     def test_a_result_fails_unless_it_has_an_exception(self):
-        place = {"artifactLocation": {"uri": "brain/a.py"}, "region": {"startLine": 7}}
+        (self.folder / "a.py").write_text("import os\n\n    bait()\n")
+        place = {"artifactLocation": {"uri": "a.py"}, "region": {"startLine": 3}}
         self.write(
             {
                 "ruleId": "py/bait",
@@ -219,12 +220,14 @@ class Codeql(InTemporaryFolder):
                 "locations": [{"physicalLocation": place}],
             }
         )
-        findings = check.codeql_findings(self.folder)
+        findings = check.codeql_findings(self.folder, self.folder)
         passed, output = judged(findings)
         self.assertFalse(passed)
-        self.assertIn("brain/a.py:7: py/bait: Bad.", output)
-        entry = {"id": "py/bait", "where": "brain/a.py", "reason": "It is bait."}
+        self.assertIn("a.py:3: py/bait: Bad.", output)
+        entry = {"id": "py/bait", "where": "a.py", "line": "bait()", "reason": "It is bait."}
         self.assertTrue(judged(findings, [entry])[0])
+        # Another finding of the same rule in the same file is not covered.
+        self.assertFalse(judged(findings, [entry | {"line": "other()"}])[0])
 
     def test_no_results_pass(self):
         self.write()
