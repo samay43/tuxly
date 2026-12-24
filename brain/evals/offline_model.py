@@ -417,9 +417,10 @@ async def _facts(model: str) -> dict[str, Any]:
     }
 
 
-async def evaluate(model: str, runs: int, only: str | None) -> dict[str, Any]:
+async def evaluate(model: str, runs: int, only: str | None, output: Path | None) -> dict[str, Any]:
     backend = ollama.OllamaBackend(model)
-    results = []
+    results: list[dict[str, Any]] = []
+    report: dict[str, Any] = {}
     for run in range(runs):
         for scenario in SCENARIOS:
             if only and scenario.name not in only.split(","):
@@ -433,7 +434,14 @@ async def evaluate(model: str, runs: int, only: str | None) -> dict[str, Any]:
                 f"{[call['tool'] for call in result['calls']]} {failed or ''}",
                 flush=True,
             )
-    return {"summary": _summary(model, results, await _facts(model)), "results": results}
+            report = {
+                "summary": _summary(model, results, await _facts(model)),
+                "results": results,
+            }
+            # After every question, because a slow model can run into the time limit.
+            if output:
+                output.write_text(json.dumps(report, indent=2, ensure_ascii=False))
+    return report
 
 
 def main() -> None:
@@ -443,9 +451,9 @@ def main() -> None:
     parser.add_argument("--only", help="names of scenarios, separated by commas")
     parser.add_argument("--output", type=Path, help="where to write everything as JSON")
     arguments = parser.parse_args()
-    report = asyncio.run(evaluate(arguments.model, arguments.runs, arguments.only))
-    if arguments.output:
-        arguments.output.write_text(json.dumps(report, indent=2, ensure_ascii=False))
+    report = asyncio.run(
+        evaluate(arguments.model, arguments.runs, arguments.only, arguments.output)
+    )
     print(json.dumps(report["summary"], indent=2))
 
 
