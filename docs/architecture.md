@@ -110,8 +110,8 @@ The brain sends:
 | Type | Fields | Meaning |
 |---|---|---|
 | `text` | `text` | The next piece of text |
-| `tool_start` | `id`, `name`, `label` | A tool was requested. `label` is meant for people, such as "checking disk usage". |
-| `tool_end` | `id`, `name`, `label`, `duration_ms`, `is_error` | The tool with the same `id` has finished. `label` now says what was done, such as "checked disk usage". If `is_error` is true, it still says what the tool was trying to do. |
+| `tool_start` | `id`, `name`, `label`, `makes_changes` | A tool was requested. `label` is meant for people, such as "checking disk usage". `makes_changes` is true for a tool that can change something, and so has to ask. |
+| `tool_end` | `id`, `name`, `label`, `duration_ms`, `is_error`, `makes_changes` | The tool with the same `id` has finished. `label` now says what was done, such as "checked disk usage". If `is_error` is true, it still says what the tool was trying to do. |
 | `approval` | `id`, `timeout_s`, `kind`, and what is asked | The user has to approve or deny something. The answer waits. |
 | `approval_end` | `id`, `outcome` | The request is over, and can't be answered any more. `outcome` is `approved`, `denied`, `expired` or `stopped`. |
 | `approval_result` | `id`, `outcome`, `text` | How the approved change went: `done`, `failed`, or `unknown` if it was cut off. `text` is what the tool said about it. |
@@ -139,8 +139,8 @@ A full exchange, where `→` is sent by the window and `←` by the brain:
 
 ```text
 → {"type": "ask", "question": "how full are my disks?"}
-← {"type": "tool_start", "id": "toolu_01", "name": "disk_usage", "label": "checking disk usage"}
-← {"type": "tool_end", "id": "toolu_01", "name": "disk_usage", "label": "checked disk usage", "duration_ms": 34, "is_error": false}
+← {"type": "tool_start", "id": "toolu_01", "name": "disk_usage", "label": "checking disk usage", "makes_changes": false}
+← {"type": "tool_end", "id": "toolu_01", "name": "disk_usage", "label": "checked disk usage", "duration_ms": 34, "is_error": false, "makes_changes": false}
 ← {"type": "text", "text": "Your system disk is "}
 ← {"type": "text", "text": "75% full."}
 ← {"type": "done", "answer": "Your system disk is 75% full."}
@@ -174,7 +174,7 @@ Whatever goes wrong means no:
 - `stop`, a closed window, a lost connection and a failed answer end the request.
 - Something of a kind that the server doesn't know is denied without asking.
 
-If the model asks for several changes at once, the window gets one request at a time. Each request ends with one `approval_end`, unless the connection is gone, and an approved one is usually followed by its `approval_result`.
+If the model asks for several changes at once, they are made one after the other. The next one is only prepared, and asked about, when the one before it is over, because that can change what it would do. Each request ends with one `approval_end`, unless the connection is gone, and an approved one is usually followed by its `approval_result`.
 
 A change that has started can't be undone halfway. After a `stop`, there is no `approval_result`, because the change may still finish. The window then says that it doesn't know, and the next question in the same chat tells the model the same.
 

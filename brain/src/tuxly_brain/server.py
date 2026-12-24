@@ -207,8 +207,6 @@ class Approvals:
             logger.error("The window can't show a %s", type(change).__name__)
             return False
         async with self.lock:
-            if self.closed:
-                return False
             request_id = secrets.token_urlsafe(16)
             reply: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
             self.open = (request_id, reply)

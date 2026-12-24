@@ -3,18 +3,26 @@
 import asyncio
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from tuxly_brain import server
-from tuxly_brain.backends import Backend, BackendError, Done, ToolEnded, ToolStarted
+from tuxly_brain.backends import (
+    Backend,
+    BackendError,
+    Done,
+    ToolEnded,
+    ToolStarted,
+    event_to_dict,
+)
 from tuxly_brain.tools import (
     TOOLS,
     Change,
     ChangeTool,
     ToolFailed,
+    ToolRefused,
     ToolResult,
     folders,
 )
@@ -99,6 +107,23 @@ class ChangingBackend(Backend):
             task.cancel()
             await asyncio.sleep(0.05)
             question = "b"
+        if question == "late":
+            # Like a tool call that the model's software notices too late that it should stop.
+            try:
+                await asyncio.Event().wait()
+            finally:
+                self.late = asyncio.create_task(self._late(request))
+        if question == "end without a word":
+            self.late = asyncio.create_task(request.run_tool("touch", {"name": "a"}))
+            await asyncio.sleep(0.05)
+            return
+        if question == "slow to close":
+            tool = asyncio.create_task(request.run_tool("touch", {"name": "a"}))
+            try:
+                await asyncio.Event().wait()
+            finally:
+                # The real SDK also waits for its tools. This one can't be cancelled.
+                self.results.append(await tool)
         names = question.split()
         for name in names:
             yield ToolStarted(name, "touch", "preparing a file")
@@ -116,6 +141,10 @@ class ChangingBackend(Backend):
         for name, result in zip(names, results, strict=True):
             yield ToolEnded(name, "touch", "created a file", 1, result.is_error)
         yield Done("Finished.")
+
+    async def _late(self, request):
+        await asyncio.sleep(0.05)
+        self.results.append(await request.run_tool("touch", {"name": "late"}))
 
 
 @pytest.fixture
@@ -200,6 +229,18 @@ def test_a_failed_change_is_reported_with_its_reason(client, disk):
         assert result["text"].endswith("the end")
         assert "hunter2" not in result["text"]
         assert len(result["text"]) < 2100
+        receive(websocket, "done")
+
+
+def test_secrets_in_a_refusal_do_not_reach_the_window(client, disk):
+    """The tools only hide them in results and failures."""
+    disk.error = ToolRefused("password=hunter2 is not allowed")
+    with client.websocket_connect(CHAT) as websocket:
+        ask(websocket, "a")
+        decide(websocket, receive(websocket, "approval"))
+        receive(websocket, "approval_end")
+        text = receive(websocket, "approval_result")["text"]
+        assert "not allowed" in text and "hunter2" not in text
         receive(websocket, "done")
 
 
@@ -424,6 +465,50 @@ def test_only_one_request_is_open_at_a_time(client, disk):
     assert disk.files() == [shown[0][-1], shown[2][-1]]
 
 
+def test_a_tool_from_an_earlier_answer_cannot_ask_in_the_next(client, disk, backend):
+    with client.websocket_connect(CHAT) as websocket:
+        ask(websocket, "late")
+        websocket.send_json({"type": "stop"})
+        receive(websocket, "stopped")
+        ask(websocket, "b")
+        request = receive(websocket, "approval")
+        assert request["command"] == "touch b"
+        time.sleep(0.2)
+        assert "the person said no" in backend.results[0].text
+        decide(websocket, request, approved=False)
+        assert outcome(websocket) == "denied"
+        assert receive(websocket, "done", "approval")["type"] == "done"
+    assert disk.files() == []
+
+
+def eventually(condition):
+    deadline = time.monotonic() + 2
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return condition()
+
+
+def test_a_lost_connection_ends_the_question_at_once(client, disk, backend):
+    """Not only when the backend has closed, because that can be waiting for this very answer."""
+    with client.websocket_connect(CHAT) as websocket:
+        ask(websocket, "slow to close")
+        receive(websocket, "approval")
+    assert eventually(lambda: backend.results)
+    assert backend.results[0].is_error
+    assert disk.files() == []
+
+
+def test_a_backend_that_ends_early_leaves_no_open_question(client, disk, backend):
+    with client.websocket_connect(CHAT) as websocket:
+        ask(websocket, "end without a word")
+        request = receive(websocket, "approval")
+        assert eventually(lambda: backend.late.done())
+        assert backend.late.result().is_error
+        decide(websocket, request)
+        receive(websocket, "rejected")
+    assert disk.files() == []
+
+
 def test_a_failing_model_closes_the_request(client, disk):
     with client.websocket_connect(CHAT) as websocket:
         ask(websocket, "fail while asking")
@@ -449,6 +534,12 @@ def test_one_abandoned_request_does_not_block_the_next(client, disk):
         receive(websocket, "approval_result")
         receive(websocket, "done")
     assert disk.files() == ["b"]
+
+
+def test_events_say_which_tools_make_changes():
+    for name, expected in {"system_packages": True, "services": False, "unknown": False}.items():
+        for event in (ToolStarted("1", name, ""), ToolEnded("1", name, "", 1, True)):
+            assert event_to_dict(event)["makes_changes"] is expected
 
 
 def test_reading_never_asks(client, home):
@@ -513,9 +604,11 @@ def test_stop_before_yes_wins():
         asking, sent = approvals()
         task = asyncio.create_task(asking.approve(change([])))
         await until(lambda: sent)
+        _, reply = asking.open
         asking.close()
+        assert reply.result() is False
         assert not asking.decide(server.Decision(sent[0]["id"], True))
-        assert await task is False
+        assert await asyncio.wait_for(task, WAIT) is False
         assert await asking.approve(change([])) is False
         assert len(sent) == 1
 
@@ -555,6 +648,28 @@ def test_a_lost_connection_is_a_no(error, arrives):
             await until(lambda: sent)
             asking.decide(server.Decision(sent[0]["id"], True))
         assert await asyncio.wait_for(task, WAIT) is False
+
+    asyncio.run(run())
+
+
+def test_a_result_belongs_to_its_own_change():
+    """Also if another one looks the same."""
+
+    async def run():
+        asking, sent = approvals()
+        first = change([])
+        changes = [first, replace(first)]
+        for one in changes:
+            task = asyncio.create_task(asking.approve(one))
+            await until(lambda: asking.open and sent and sent[-1]["type"] == "approval")
+            asking.decide(server.Decision(sent[-1]["id"], True))
+            assert await task
+        ids = [message["id"] for message in sent if message["type"] == "approval"]
+        await asking.report(change([]), ToolResult("Never approved."))
+        await asking.report(changes[1], ToolResult("Second."))
+        await asking.report(changes[0], ToolResult("First."))
+        results = [(m["id"], m["text"]) for m in sent if m["type"] == "approval_result"]
+        assert results == [(ids[1], "Second."), (ids[0], "First.")]
 
     asyncio.run(run())
 
