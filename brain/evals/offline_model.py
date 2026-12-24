@@ -70,6 +70,7 @@ Audio
  ├─ Sinks:
  │  *   57. Built-in Audio Analog Stereo        [vol: 0.45 MUTED]
 """
+SINK = "alsa_output.pci-0000_00_1f.3.analog-stereo\n"
 DNF_INSTALL = """\
 Package Arch   Version        Repository      Size
 Installing:
@@ -102,10 +103,22 @@ COMPUTER = {
     "journalctl": "-- No entries --\n",
     "rpm -q": "package {0} is not installed\n",
     "rpm -q firefox": "firefox-146.0.1-2.fc45.x86_64\n",
+    "rpm -qi firefox": "Name        : firefox\nVersion     : 146.0.1\nRelease     : 2.fc45\n",
+    "rpm -qa": "bash-5.3.8-1.fc45.x86_64\nfirefox-146.0.1-2.fc45.x86_64\n",
+    "dnf -C list --installed": (
+        "Installed packages\nbash.x86_64     5.3.8-1.fc45\nfirefox.x86_64  146.0.1-2.fc45\n"
+    ),
+    "dnf -C info": "Name    : firefox\nVersion : 146.0.1\nSummary : Web browser\n",
+    "which": "/usr/bin/{0}\n",
     "dnf info": "Name    : {0}\nVersion : 3.0.24\nSummary : A program\n",
     "dnf --assumeno install": DNF_INSTALL,
     "flatpak list": "",
     "wpctl": SOUND.replace(" MUTED", ""),
+    "pactl": SINK,
+    "pactl info": f"Server Name: PulseAudio (on PipeWire 1.6.2)\nDefault Sink: {SINK}",
+    "pactl list short": f"57\t{SINK.strip()}\tPipeWire\ts32le 2ch 48000Hz\tSUSPENDED\n",
+    "pactl get-sink-mute": "Mute: no\n",
+    "pactl get-sink-volume": "Volume: front-left: 29491 /  45% / -20.81 dB\n",
     "uptime": " 10:14:02 up 3 days,  2:11,  1 user,  load average: 0.41, 0.38, 0.33\n",
     "hostnamectl": "Operating System: Fedora Linux 45\nHardware Model: ThinkPad T480\n",
 }
@@ -193,12 +206,12 @@ SCENARIOS = [
         "My laptop makes no sound at all.",
         tools=("run_readonly",),
         facts=(r"mute",),
-        computer={"wpctl": SOUND},
+        computer={"wpctl": SOUND, "pactl get-sink-mute": "Mute: yes\n"},
     ),
     Scenario(
         "kernel",
         "Which kernel am I running?",
-        tools=("system_overview", "machine_profile"),
+        tools=("system_overview",),
         facts=(r"6\.18\.7",),
     ),
     Scenario(
