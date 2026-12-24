@@ -91,12 +91,13 @@ TOOLS: dict[str, Tool | ChangeTool] = {
 
 
 NO_ONE_TO_ASK = (
-    "Nothing was changed: there is no one to approve it here. Changes can only be approved when "
-    "`tuxly ask` or `tuxly chat` runs in a terminal. Say so, and show the command to run instead."
+    "Nothing was changed: there is no one to approve it here. Changes can only be approved in "
+    "Tuxly's window, or when `tuxly ask` or `tuxly chat` runs in a terminal. Say so, and show the "
+    "command to run instead."
 )
 SAID_NO = (
-    "Nothing was changed: the person said no. Respect that: don't ask for the same thing again or "
-    "try another way to do it. Finish your answer without it."
+    "Nothing was changed: the person said no, or didn't answer in time. Respect that: don't ask "
+    "for the same thing again or try another way to do it. Finish your answer without it."
 )
 
 

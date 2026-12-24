@@ -7,7 +7,7 @@ from typing import Any
 from .base import Change, ChangeTool, Label, ToolFailed, ToolInputError
 from .changing import REASON, check_reason, shorten
 from .root_helper import ask_helper
-from .runner import SEARCH_PATH, run_command, truncate
+from .runner import SEARCH_PATH, run_command
 
 # The helper checks the names again by itself.
 PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9+._-]{0,127}")
@@ -113,7 +113,7 @@ def system_packages(operation: str, packages: list[str], reason: str) -> Change:
             shorten(ask_helper(f"{operation}_packages", packages=packages).message) or "Done."
         ),
         reason=reason,
-        details=truncate(plan),
+        details=plan,
     )
 
 

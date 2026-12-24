@@ -4,6 +4,7 @@ import { formatDuration } from "../format";
 function result(tool: ToolRun): string {
   if (tool.status === "running") return "Running…";
   if (tool.status === "stopped") return "Stopped";
+  if (tool.status === "skipped") return "Not done";
   const duration = tool.durationMs === undefined ? "" : formatDuration(tool.durationMs);
   return tool.status === "failed" ? `Failed · ${duration}` : duration;
 }

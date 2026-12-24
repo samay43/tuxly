@@ -97,20 +97,24 @@ A detail that can't be read is `null`. `used_percent` is the number `df` shows. 
 
 ### Chat messages
 
-Every message is a JSON object with a `type`. The window sends two kinds:
+Every message is a JSON object with a `type`. The window sends three kinds:
 
 | Type | Fields | Meaning |
 |---|---|---|
 | `ask` | `question`, `chat` (optional) | Ask a question. Questions with the same `chat` belong to one conversation. |
 | `stop` | | Cancel the current answer. Ignored if there is none. |
+| `decision` | `id`, `approved` | Answer the `approval` with this `id`. Only `true` is a yes. |
 
 The brain sends:
 
 | Type | Fields | Meaning |
 |---|---|---|
 | `text` | `text` | The next piece of text |
-| `tool_start` | `id`, `name`, `label` | A tool was requested. `label` is meant for people, such as "checking disk usage". |
-| `tool_end` | `id`, `name`, `label`, `duration_ms`, `is_error` | The tool with the same `id` has finished. `label` now says what was done, such as "checked disk usage". If `is_error` is true, it still says what the tool was trying to do. |
+| `tool_start` | `id`, `name`, `label`, `makes_changes` | A tool was requested. `label` is meant for people, such as "checking disk usage". `makes_changes` is true for a tool that can change something, and so has to ask. |
+| `tool_end` | `id`, `name`, `label`, `duration_ms`, `is_error`, `makes_changes` | The tool with the same `id` has finished. `label` now says what was done, such as "checked disk usage". If `is_error` is true, it still says what the tool was trying to do. |
+| `approval` | `id`, `timeout_s`, `kind`, and what is asked | The user has to approve or deny something. The answer waits. |
+| `approval_end` | `id`, `outcome` | The request is over, and can't be answered any more. `outcome` is `approved`, `denied`, `expired` or `stopped`. |
+| `approval_result` | `id`, `outcome`, `text` | How the approved change went: `done`, `failed`, or `unknown` if it was cut off. `text` is what the tool said about it. |
 | `done` | `answer` | The answer is complete |
 | `error` | `message`, `kind` | The answer failed. The message says what to do. |
 | `stopped` | | The answer was cancelled |
@@ -135,12 +139,44 @@ A full exchange, where `→` is sent by the window and `←` by the brain:
 
 ```text
 → {"type": "ask", "question": "how full are my disks?"}
-← {"type": "tool_start", "id": "toolu_01", "name": "disk_usage", "label": "checking disk usage"}
-← {"type": "tool_end", "id": "toolu_01", "name": "disk_usage", "label": "checked disk usage", "duration_ms": 34, "is_error": false}
+← {"type": "tool_start", "id": "toolu_01", "name": "disk_usage", "label": "checking disk usage", "makes_changes": false}
+← {"type": "tool_end", "id": "toolu_01", "name": "disk_usage", "label": "checked disk usage", "duration_ms": 34, "is_error": false, "makes_changes": false}
 ← {"type": "text", "text": "Your system disk is "}
 ← {"type": "text", "text": "75% full."}
 ← {"type": "done", "answer": "Your system disk is 75% full."}
 ```
+
+### Asking for approval
+
+`kind` says what the user is asked about, and which other fields there are. So far there is one kind, `change`:
+
+| Field | Meaning |
+|---|---|
+| `command` | Exactly what will be done |
+| `explanation` | What that means |
+| `risk` | `low`, `medium` or `high` |
+| `needs_root` | Whether the system may ask for the password |
+| `reason` | Why the model wants it. The only text here that comes from the model. |
+| `details` | What exactly changes, such as the packages or the lines of a file. Can be empty. |
+
+```text
+← {"type": "approval", "id": "q0v3...", "timeout_s": 600, "kind": "change", "command": "dnf -y install vlc", "explanation": "Installs vlc from the repositories set up on this computer.", "risk": "low", "needs_root": true, "reason": "You asked for a video player.", "details": "..."}
+→ {"type": "decision", "id": "q0v3...", "approved": true}
+← {"type": "approval_end", "id": "q0v3...", "outcome": "approved"}
+← {"type": "approval_result", "id": "q0v3...", "outcome": "done", "text": "Complete!"}
+```
+
+Whatever goes wrong means no:
+
+- Each request has a random ID that works once, for this answer and on this connection only. A decision with any other ID, or one that comes too late, gets `rejected`, and the answer goes on.
+- Anything but `true` in `approved` is a no.
+- After 10 minutes without a decision the request expires.
+- `stop`, a closed window, a lost connection and a failed answer end the request.
+- Something of a kind that the server doesn't know is denied without asking.
+
+If the model asks for several changes at once, they are made one after the other. The next one is only prepared, and asked about, when the one before it is over, because that can change what it would do. Each request ends with one `approval_end`, unless the connection is gone, and an approved one is usually followed by its `approval_result`.
+
+A change that has started can't be undone halfway. After a `stop`, there is no `approval_result`, because the change may still finish. The window then says that it doesn't know, and the next question in the same chat tells the model the same.
 
 ### Protection
 
@@ -154,7 +190,7 @@ Other programs running as the same user are not kept out, because they could rea
 
 1. The model asks for a change with a tool such as `change_service`. It can only ask.
 2. The tool checks the request and describes the change: the exact command, what it does and its risk. Tuxly writes this, not the model. Only the reason comes from the model, and it is labelled.
-3. Tuxly asks the user. Only a clear yes counts. No, no answer, a closed program, or nobody to ask all mean that nothing happens. The server has no way to ask yet, so through it nothing can be changed.
+3. Tuxly asks the user. Only a clear yes counts. No, no answer, a closed program, or nobody to ask all mean that nothing happens. `tuxly ask` and `tuxly chat` ask in the terminal, and the window shows [a card in the chat](#asking-for-approval).
 4. If the change needs root, Tuxly starts a small helper with `pkexec`. The system asks for the password in its own prompt.
 5. The helper checks the request again, makes the change and reports back.
 
