@@ -35,7 +35,12 @@ Operation aborted by the user.
 APT_REMOVE = """\
 NOTE: This is only a simulation!
       apt-get needs root privileges for real execution.
+      Keep also in mind that locking is deactivated,
+      so don't depend on the relevance to the real current situation!
 Reading package lists...
+Building dependency tree...
+Reading state information...
+Solving dependencies...
 The following packages will be REMOVED:
   firefox ubuntu-desktop
 0 upgraded, 0 newly installed, 2 to remove and 4 not upgraded.
@@ -89,8 +94,11 @@ def test_removing_something_important_is_a_high_risk(act, commands, manager, hel
     assert commands.calls[-1][0] == ["apt-get", "--simulate", "remove", "firefox"]
     assert change.command == "apt-get -y remove firefox"
     assert change.risk == "high"
-    assert "firefox ubuntu-desktop" in change.details
-    assert "Remv" not in change.details
+    assert change.details == (
+        "The following packages will be REMOVED:\n"
+        "  firefox ubuntu-desktop\n"
+        "0 upgraded, 0 newly installed, 2 to remove and 4 not upgraded."
+    )
 
 
 @pytest.mark.parametrize("answer", [False, None])

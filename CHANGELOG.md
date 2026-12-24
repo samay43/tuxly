@@ -22,4 +22,9 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 - Read-only disk tools: disk usage, largest folders, largest files, disks and partitions, and cleanup candidates.
 - Repository skeleton: Python package, tests, CI, documentation and community files.
 
+### Fixed
+
+- The plan for installing or removing packages on Ubuntu no longer starts with apt's "Solving dependencies..." line.
+- Tuxly no longer offers `flatpak info` with the options `--app` and `--runtime`, which Flatpak doesn't have there.
+
 [Unreleased]: https://github.com/samay43/tuxly/commits/main

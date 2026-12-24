@@ -100,8 +100,7 @@ commands:
     forms: ["policy <package>"]
   flatpak:
     description: Installed Flatpak apps and runtimes.
-    forms: ["list", "info <app_id>"]
-    options: ["--app", "--runtime"]
+    forms: ["list", "list --app", "list --runtime", "info <app_id>"]
 
   which:
     description: Where a program is, also one installed by hand in the home folder.
