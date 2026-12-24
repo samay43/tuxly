@@ -1,8 +1,9 @@
 #!/bin/bash
 # Runs the brain's tests, and its real read-only commands, on Fedora or Ubuntu.
 #
-# Only for a container that is thrown away afterwards, because `setup` installs packages. From the
-# repository's folder (the same with ubuntu:latest):
+# Only for a container that is thrown away afterwards, because `setup` installs packages. Never for
+# one that is kept, such as those of Toolbx and Distrobox. From the repository's folder (the same
+# with ubuntu:latest):
 #
 #   podman run --rm --security-opt label=disable -v "$PWD:/src:ro" fedora:latest \
 #     /src/scripts/distro-tests.sh
@@ -15,7 +16,7 @@ user=tuxly-tests
 work=/home/$user
 
 # A program of every command in tools/allowlist.yaml and of every other tool. The tests fail if one
-# is missing. vlc must not be here: the tests ask what installing it would do.
+# is missing. vlc and fakeroot must not be here: the tests ask what installing them would do.
 fedora_packages=(
   # Hardware, disks and the system
   pciutils usbutils util-linux procps-ng btrfs-progs findutils systemd which
@@ -24,6 +25,8 @@ fedora_packages=(
   # Developer tools
   python3 python3-pip nodejs nodejs-npm git-core docker-cli podman gcc make
   java-latest-openjdk-headless rust cargo /usr/bin/ruby php-cli golang
+  # For the root helper
+  gnupg2 grub2-tools
   # For this script
   tar
 )
@@ -32,6 +35,7 @@ ubuntu_packages=(
   wireplumber pulseaudio-utils bluez iproute2 network-manager systemd-resolved flatpak dbus rfkill
   python3 python3-pip python3-venv nodejs npm git docker.io podman gcc make
   default-jre-headless rustc cargo ruby php-cli golang-go
+  gpg gpg-agent grub2-common
   tar
 )
 
@@ -96,6 +100,11 @@ commands() {
 
 if [ ! -e /run/.containerenv ] && [ ! -e /.dockerenv ]; then
   echo "This installs packages, so it only runs in a container." >&2
+  exit 2
+fi
+# Toolbx and Distrobox both create this file, and show the computer's own files in /run/host.
+if [ -e /run/.toolboxenv ] || [ -e /run/host/etc ]; then
+  echo "This container is kept, and shares your home folder. Use a new one, as shown above." >&2
   exit 2
 fi
 case ${1:-all} in

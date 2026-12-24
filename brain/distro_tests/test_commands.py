@@ -6,7 +6,7 @@ import pytest
 from expectations import HELP, NOT_INSTALLED, OTHER_FAMILY, UNCHECKED, Ran, problem
 
 from tuxly_brain.system_info import system_info
-from tuxly_brain.tools import TOOLS, ChangeTool, disk_usage, run_tool
+from tuxly_brain.tools import disk_usage, run_tool
 from tuxly_brain.tools.allowlist import ALLOWLIST, PLACEHOLDER, AllowedCommand
 from tuxly_brain.tools.runner import run_command
 
@@ -22,10 +22,12 @@ EXAMPLES = {
     "lines": "5",
     "boot": "0",
 }
-# These are lists of words that the command must know, so each of them is tried.
+# These are lists of words, so each of them is tried. systemctl accepts any word as a state, so
+# that proves nothing about states. `test_the_choices_are_known` checks those.
 CHOICES = ("unit_type", "unit_state", "priority")
 
-# What to ask each read-only tool. A new tool must be added here or to NO_COMMANDS.
+# What to ask each read-only tool. A new one must be added here or to NO_COMMANDS, and a new tool
+# that changes something to CHANGE_TOOLS in test_changes.py.
 ALL_FOLDERS = [
     {"path": path} for path in ("home", "/var", "/var/log", "/var/cache", "/tmp", "/opt", "/usr")
 ]
@@ -61,9 +63,7 @@ def _filled_in(command: AllowedCommand, usage: str) -> list[list[str]]:
     if not choices:
         return [PLACEHOLDER.sub(lambda match: EXAMPLES[match[1]], usage).split()]
     [name] = choices
-    # The last choice for a priority is a pattern, [0-7].
-    values = command.values[name].replace("[0-7]", "3").split("|")
-    return [usage.replace(f"<{name}>", value).split() for value in values]
+    return [usage.replace(f"<{name}>", value).split() for value in _choices(name)]
 
 
 def _allowed_arguments(command: AllowedCommand) -> list[list[str]]:
@@ -113,9 +113,21 @@ def test_every_read_only_tool_works(name, ran, monkeypatch):
     assert NOT_INSTALLED not in {command.output for command in ran}
 
 
-def test_no_tool_is_forgotten():
-    read_only = {name for name, tool in TOOLS.items() if not isinstance(tool, ChangeTool)}
-    assert read_only == CASES.keys() | NO_COMMANDS.keys()
+def _choices(name: str) -> list[str]:
+    [pattern] = {command.values[name] for command in ALLOWLIST.values()}
+    # The last choice for a priority is a pattern, [0-7].
+    return pattern.replace("[0-7]", "3").split("|")
+
+
+def test_the_choices_are_known(recorder, distribution):
+    states = run_command(["systemctl", "--state=help"]).stdout.split()
+    assert "active" in states and "tuxly-gone" not in states
+    assert set(_choices("unit_state")) <= set(states)
+    types = run_command(["systemctl", "--type=help"]).stdout.split()
+    assert set(_choices("unit_type")) <= set(types)
+    # The other tests try each of these, so it is enough that a wrong one would be noticed.
+    run_command(["journalctl", "--no-pager", "--priority=tuxly-gone"])
+    assert problem(recorder.ran[-1], distribution)
 
 
 def _parts(report: str) -> dict[str, str]:

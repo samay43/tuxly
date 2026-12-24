@@ -3,6 +3,7 @@
 Not part of an ordinary `pytest` run. `scripts/distro-tests.sh` prepares a container and starts it.
 """
 
+import importlib.util
 import os
 import platform
 import subprocess
@@ -72,6 +73,12 @@ def pytest_terminal_summary(terminalreporter):
 
 
 @pytest.fixture(scope="session")
+def all_that_ran() -> list[Ran]:
+    """What the tests before this one ran, apart from what they broke on purpose."""
+    return summary
+
+
+@pytest.fixture(scope="session")
 def distribution() -> str:
     name = platform.freedesktop_os_release()["ID"]
     assert name in PACKAGE_LISTS, f"There are no expectations for {name} yet."
@@ -112,6 +119,16 @@ def own_folders(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     return home
+
+
+@pytest.fixture
+def helper():
+    """The program that makes changes as root. Here it is only a module, without any rights."""
+    source = Path(__file__).parent.parent / "helper" / "tuxly_helper.py"
+    spec = importlib.util.spec_from_file_location("tuxly_helper", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class Recorder:

@@ -56,7 +56,7 @@ docs: explain backend interface
 The ordinary tests use sample output, so they can't show that a command works the same everywhere. On every pull request, the `distro-tests` jobs therefore start a Fedora and an Ubuntu container and run two things in each:
 
 1. All the ordinary tests, with the distribution's own Python.
-2. The checks in `brain/distro_tests/`, which run Tuxly's real read-only commands: every form in `allowlist.yaml`, every read-only tool, and the previews of `dnf` and `apt-get`. They fail if a program or an option is missing, and at the end they check that no package and no system file has changed.
+2. The checks in `brain/distro_tests/`, which run Tuxly's real read-only commands: every form in `allowlist.yaml`, every read-only tool, and the previews of `dnf` and `apt-get`. They fail if a program or an option is missing. Commands that would change something don't run: their options are looked up in the command's help. At the end, the list of packages and the files in `/boot`, `/etc`, `/opt`, `/usr` and the package managers' folders in `/var/lib` must be the same as before. Services, `/home` and the rest of `/var` are not compared.
 
 | Container | What `latest` means | In December 2026 |
 |---|---|---|
@@ -65,16 +65,23 @@ The ordinary tests use sample output, so they can't show that a command works th
 
 `latest` moves to a new release by itself. A job can then fail without a change in this repository, which is how we learn that a command has changed. Older releases, Ubuntu's releases between two LTS ones, and Debian are not tested.
 
-To run the same thing on your computer, use [Podman](https://podman.io/) from the repository's folder. **Have at least 3 GB of free disk space for each**, and run them one after the other. `--rm` frees it again, apart from the images (up to 200 MB each), which `podman rmi fedora:latest ubuntu:latest` removes. The repository is mounted read-only:
+To run the same thing on your computer, use a new container of [Podman](https://podman.io/) from the repository's folder. **Have at least 3 GB of free disk space for each**, and run them one after the other. `--rm` frees it again, apart from the images (up to 200 MB each), which `podman rmi fedora:latest ubuntu:latest` removes. The repository is mounted read-only:
 
 ```bash
 podman run --rm --security-opt label=disable -v "$PWD:/src:ro" fedora:latest /src/scripts/distro-tests.sh
 podman run --rm --security-opt label=disable -v "$PWD:/src:ro" ubuntu:latest /src/scripts/distro-tests.sh
 ```
 
-If you don't have the space, let the pull request run them. An ordinary `pytest` never does.
+Never run the script in a Toolbx or Distrobox container. Those are kept, and share your home folder, so it refuses to start there. If you don't have the space, let the pull request run them. An ordinary `pytest` never does.
 
-If you use a new command in Tuxly, add its package for both distributions to `scripts/distro-tests.sh`. If it can't work in a container, for example because it needs systemd or hardware, add exactly how it fails, and why, to `brain/distro_tests/expectations.py`. It still runs, and any other error fails the job. Nothing in there is skipped.
+When you add something to Tuxly:
+
+- **A new command:** add its package for both distributions to `scripts/distro-tests.sh`.
+- **A new read-only tool:** add what to ask it to `CASES` in `test_commands.py`. New entries in `allowlist.yaml` are covered by themselves.
+- **A new tool that changes something:** add an example to `CHANGE_TOOLS` in `test_changes.py`, together with the test that runs what it looks up before asking. If it uses a new command, add how to get that command's help to `CHANGE_HELP` in `expectations.py`.
+- **A command that can't work in a container**, for example because it needs systemd or hardware: add exactly how it fails, and why, to `EXPECTED` in `expectations.py`. It still runs, and any other error fails the job. Nothing is skipped.
+
+A test fails if you forget one of these.
 
 ## Ground rules for code
 

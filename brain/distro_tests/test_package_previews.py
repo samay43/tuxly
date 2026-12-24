@@ -1,11 +1,10 @@
 """The package manager's real answers, which Tuxly shows before anything is installed or removed."""
 
 import asyncio
-import importlib.util
 import re
-from pathlib import Path
 
 import pytest
+from expectations import NO_SUCH_PACKAGE
 
 from tuxly_brain.tools import ToolFailed, developer_packages, flathub, system_packages, use_tool
 from tuxly_brain.tools.runner import run_command
@@ -14,7 +13,6 @@ from tuxly_brain.tools.system_packages import package_manager, preview
 MANAGERS = {"fedora": "dnf", "ubuntu": "apt-get"}
 # Has the same name everywhere, needs other packages, and scripts/distro-tests.sh leaves it out.
 NEW = "vlc"
-NONE = "tuxly-no-such-package"
 # A library, and the program that has to go with it. The script installs both, for `lspci`.
 LIBRARY = {"fedora": "pciutils-libs", "ubuntu": "libpci3"}
 PROGRAM = "pciutils"
@@ -69,6 +67,19 @@ def test_what_a_removal_would_do(ran, manager, distribution):
     assert all(map(_installed, removed))
 
 
+def test_every_package_is_in_the_plan(ran, distribution):
+    """fakeroot has a word in it that apt also uses in its remarks."""
+    if distribution == "fedora":
+        plan, _ = preview("dnf", "install", ["fakeroot"])
+        assert re.search(r"^ fakeroot +", plan, re.M)
+        return
+    for package in ("fakeroot", NEW):
+        plan, _ = preview("apt-get", "install", [package])
+        names = re.findall(r"^Inst (\S+) ", ran[-1].output, re.M)
+        assert package in names
+        assert set(names) <= set(plan.split())
+
+
 def test_the_whole_question_and_a_no(ran, distribution):
     shown = []
 
@@ -100,17 +111,13 @@ def test_removing_the_shell_is_refused_or_a_high_risk(ran, distribution):
 def test_nothing_to_do(ran, manager):
     with pytest.raises(ToolFailed, match="(?s)Nothing was changed.*(?:already|Nothing to do)"):
         preview(manager, "install", ["bash"])
-    with pytest.raises(ToolFailed, match=f"(?s)Nothing was changed.*{NONE}"):
-        preview(manager, "install", [NONE])
+    with pytest.raises(ToolFailed, match=f"(?s)Nothing was changed.*{NO_SUCH_PACKAGE}"):
+        preview(manager, "install", [NO_SUCH_PACKAGE])
 
 
-def test_what_the_root_helper_looks_up(ran, distribution):
-    source = Path(__file__).parent.parent / "helper" / "tuxly_helper.py"
-    spec = importlib.util.spec_from_file_location("tuxly_helper", source)
-    helper = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(helper)
+def test_what_the_root_helper_looks_up(ran, distribution, helper):
     assert helper.is_installed("bash")
-    assert not helper.is_installed(NONE)
+    assert not helper.is_installed(NO_SUCH_PACKAGE)
     if distribution == "ubuntu":
         assert helper.apt_knows(NEW)
         # Only the start of a name, which apt itself would take for a pattern.
