@@ -69,3 +69,42 @@ jobs:
         with:
           name: results-${{ strategy.job-index }}
           path: ${{ runner.temp }}/results.json
+
+  no-network:
+    name: Answers without a network
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MODEL: ${{ inputs.proof || 'qwen3.5:4b-q4_K_M' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Tuxly
+        run: pip install ./brain
+      - name: Install Ollama
+        run: scripts/ci-ollama.sh "$RUNNER_TEMP/ollama"
+      - name: Download the model
+        run: |
+          "$RUNNER_TEMP/ollama/bin/ollama" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          timeout 30 sh -c 'until curl -sf http://127.0.0.1:11434/api/version; do sleep 1; done'
+          "$RUNNER_TEMP/ollama/bin/ollama" pull "$MODEL" 2>&1 | tail -n 1
+          kill %1
+      - name: Disconnect and ask
+        run: |
+          sudo --preserve-env=OLLAMA_MODELS,OLLAMA_NO_CLOUD unshare --net bash -c '
+            ip link set lo up
+            exec setpriv --reuid="$1" --regid="$2" --init-groups env HOME="$3" PATH="$4" \
+              scripts/ci-offline.sh "$5" "$6"
+          ' - "$(id -u)" "$(id -g)" "$HOME" "$PATH" "$RUNNER_TEMP/ollama/bin/ollama" "$MODEL"
+      - name: Ask with too little memory
+        run: |
+          sudo --preserve-env=OLLAMA_MODELS,OLLAMA_NO_CLOUD systemd-run --scope --quiet \
+            --uid="$(id -u)" -p MemoryMax=1500M -p MemorySwapMax=0 \
+            env HOME="$HOME" "$RUNNER_TEMP/ollama/bin/ollama" serve > "$RUNNER_TEMP/small.log" 2>&1 &
+          timeout 30 sh -c 'until curl -sf http://127.0.0.1:11434/api/version; do sleep 1; done'
+          TUXLY_OFFLINE_MODEL="$MODEL" timeout 900 tuxly ask --offline "How full are my disks?" 2>&1 \
+            | tee "$RUNNER_TEMP/memory.txt" || true
+          grep -iE 'killed|memory|terminated' "$RUNNER_TEMP/small.log" | tail -n 20 || true
+          grep -q "free memory" "$RUNNER_TEMP/memory.txt"

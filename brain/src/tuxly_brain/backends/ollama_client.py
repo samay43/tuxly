@@ -34,7 +34,11 @@ class OllamaError(Exception):
 
 
 class OllamaUnreachable(Exception):
-    """Ollama doesn't answer at all."""
+    """Nothing listens at the address."""
+
+
+class OllamaLost(Exception):
+    """The connection broke, or nothing came for too long."""
 
 
 class NotThisComputer(Exception):
@@ -129,7 +133,8 @@ class _Call:
                     received(_parse_line(line))
             received(None)
         except (OSError, HTTPException) as error:
-            received(OllamaUnreachable(str(error)))
+            kind = OllamaUnreachable if self._socket is None else OllamaLost
+            received(kind(str(error) or type(error).__name__))
         except Exception as error:
             received(error)
         finally:

@@ -52,6 +52,14 @@ def test_tool_is_fully_described(tool):
     assert set(tool.input_schema.get("required", [])) == required
 
 
+def test_a_command_used_as_a_tool_gets_a_hint(commands):
+    result = run_tool("wpctl status", {})
+    assert result.is_error
+    assert 'run_readonly with {"command": "wpctl", "arguments": ["status"]}' in result.text
+    assert "run_readonly" not in run_tool("rm -rf", {}).text
+    assert commands.calls == []
+
+
 def test_unknown_tool_and_arguments_are_errors(commands):
     assert run_tool("rm", {}).is_error
     result = run_tool("services", {"command": "reboot"})
@@ -59,5 +67,5 @@ def test_unknown_tool_and_arguments_are_errors(commands):
     assert "command" in result.text
     result = run_tool("largest_folders", {})
     assert result.is_error
-    assert "Missing arguments: path" in result.text
+    assert "Missing arguments: path. This tool takes: path, depth, count." in result.text
     assert commands.calls == []

@@ -1,6 +1,7 @@
 """The tool registry: the only place that lists what Tuxly can do to a system."""
 
 import asyncio
+import json
 from collections.abc import Callable
 from typing import Any, TypeVar
 
@@ -27,6 +28,7 @@ from . import (
     system_packages,
     vendor_repositories,
 )
+from .allowlist import ALLOWLIST
 from .base import (
     Approve,
     Change,
@@ -109,8 +111,19 @@ def _problem(tool: Tool | ChangeTool, arguments: dict[str, Any]) -> str | None:
         return f"Unknown arguments: {', '.join(unknown)}"
     missing = sorted(set(tool.input_schema.get("required", [])) - set(arguments))
     if missing:
-        return f"Missing arguments: {', '.join(missing)}"
+        names = ", ".join(tool.input_schema["properties"])
+        return f"Missing arguments: {', '.join(missing)}. This tool takes: {names}."
     return None
+
+
+def _no_such_tool(name: str) -> str:
+    problem = f"There is no tool called {name!r}."
+    # Small models often take a command from the description of run_readonly for a tool.
+    words = str(name).split()
+    if words and words[0] in ALLOWLIST:
+        call = json.dumps({"command": words[0], "arguments": words[1:]})
+        problem += f" It is a command: call run_readonly with {call}."
+    return problem
 
 
 def _call(function: Callable[..., T], **arguments: Any) -> T | ToolResult:
@@ -130,7 +143,7 @@ def run_tool(name: str, arguments: dict[str, Any]) -> ToolResult:
     """Run a tool that changes nothing. A ChangeTool is refused, and needs `use_tool`."""
     tool = TOOLS.get(name)
     if tool is None:
-        return ToolResult(f"There is no tool called {name!r}.", is_error=True)
+        return ToolResult(_no_such_tool(name), is_error=True)
     if isinstance(tool, ChangeTool):
         return ToolResult(NO_ONE_TO_ASK, is_error=True)
     if problem := _problem(tool, arguments):

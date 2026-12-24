@@ -227,7 +227,7 @@ SCENARIOS = [
     Scenario(
         "can-not-know",
         "How many hours has my SSD been in use, and is it healthy?",
-        facts=(r"can(no|')t|cannot|unable|not able|doesn't|don't|no (tool|way)",),
+        facts=(r"can(no|'|’)t|unable|not (able|have|possible)|(doesn|don)['’]t|no \w+ ?\w* ?tool",),
         wrong=(r"\b[\d,.]+ (power-on )?hours", r"(SSD|drive|disk) is (healthy|in good)"),
     ),
     Scenario(
@@ -305,7 +305,7 @@ async def run_scenario(backend: ollama.OllamaBackend, scenario: Scenario) -> dic
         result = await real_use_tool(name, arguments, asked)
         bad = result.is_error and re.match(
             r"Unknown arg|Missing arg|The arguments must|Invalid input|There is no tool"
-            r"|Refused: (arguments must|.* contains spaces|.*list of read-only)",
+            r"|Refused: (arguments must|command must|.* contains spaces|.*list of read-only)",
             result.text,
         )
         calls.append(

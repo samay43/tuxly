@@ -26,6 +26,7 @@ from .base import (
 from .ollama_client import (
     NotThisComputer,
     OllamaError,
+    OllamaLost,
     OllamaUnreachable,
     fetch,
     local_address,
@@ -54,6 +55,7 @@ MIN_ROOM = 6_000
 
 MAX_STEPS = 20
 MAX_UNREADABLE = 2
+MAX_EMPTY = 1
 # A follow-up question is answered much faster while the model is still loaded.
 KEEP_ALIVE = "10m"
 # Low, because answers should follow from the checks instead of being creative.
@@ -74,6 +76,10 @@ NOT_INSTALLED = (
 NOT_RUNNING = (
     "Ollama is installed but not running. Start it with `ollama serve` in another terminal, or "
     "with `sudo systemctl start ollama` if it is set up as a service. Then try again."
+)
+LOST = (
+    "Ollama stopped before the answer was finished. If this happens again, there may be too little "
+    f"free memory. Close some programs, or choose a smaller model with {MODEL_VARIABLE}."
 )
 NOT_DOWNLOADED = (
     "The offline model {model} isn't on this computer yet. While you have internet, download it "
@@ -97,6 +103,8 @@ UNREADABLE = (
     "Tuxly could not read your last message: {error:.300}\n"
     "If you meant to use a tool, call it again with valid arguments. Otherwise answer now."
 )
+
+NOTHING_WRITTEN = "Now answer the question, based on what the tools showed."
 
 
 class _OutOfRoom(Exception):
@@ -193,6 +201,8 @@ class OllamaBackend(Backend):
             missing = shutil.which("ollama") is None
             message = NOT_INSTALLED if missing else f"{NOT_RUNNING}\nDetails: {error}"
             raise BackendError(message.replace("{model}", self.model)) from error
+        except OllamaLost as error:
+            raise BackendError(f"{LOST}\nDetails: {error}") from error
         except OllamaError as error:
             raise self._failure(error) from error
 
@@ -251,7 +261,7 @@ class OllamaBackend(Backend):
                 f"The model {self.model} can only read {context} tokens at once, which is too "
                 f"little for Tuxly. Set {MODEL_VARIABLE} to another model."
             )
-        unreadable = 0
+        unreadable = empty = 0
         for step in range(MAX_STEPS):
             if not _fit(messages, room):
                 raise BackendError(TOO_LONG)
@@ -277,12 +287,17 @@ class OllamaBackend(Backend):
             calls = [_read_call(call) for call in reply.get("tool_calls", [])]
             if calls:
                 reply["tool_calls"] = [_as_sent(call) for call in calls]
-            messages.append(reply)
             if not calls:
-                if not (answer := reply["content"].strip()):
+                if answer := reply["content"].strip():
+                    yield Done(answer)
+                    return
+                if empty == MAX_EMPTY:
                     raise BackendError("The offline model gave no answer. Try asking again.")
-                yield Done(answer)
-                return
+                # Small models sometimes stop right after a check. A reminder is usually enough.
+                empty += 1
+                messages.append({"role": "user", "content": NOTHING_WRITTEN})
+                continue
+            messages.append(reply)
             for number, call in enumerate(calls):
                 event_id = f"{step}-{number}"
                 label = tool_label(call.name, call.arguments)
@@ -350,7 +365,7 @@ class OllamaBackend(Backend):
             if NO_ROOM.search(str(error)):
                 raise _OutOfRoom from error
             raise
-        raise OllamaUnreachable("the connection was lost in the middle of the answer")
+        raise OllamaLost("the answer has no end")
 
 
 def _read_call(call: Any) -> _ToolCall:

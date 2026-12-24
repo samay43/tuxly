@@ -322,3 +322,11 @@ def test_the_user_sees_the_exact_command():
         assert label(command, arguments) == refused
     assert tool_label("run_readonly", {}).running == refused
     assert tool_label("services", {}).running == TOOLS["services"].progress
+
+
+def test_a_whole_command_as_the_name_gets_an_example(commands):
+    result = run_tool("run_readonly", {"command": "rpm -q firefox"})
+    assert result.is_error
+    assert '{"command": "rpm", "arguments": ["-q", "firefox"]}' in result.text
+    assert "Write it like this" not in run_tool("run_readonly", {"command": "rm -rf /"}).text
+    assert commands.calls == []

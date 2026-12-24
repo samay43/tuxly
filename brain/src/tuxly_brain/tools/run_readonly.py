@@ -1,5 +1,6 @@
 """Runs one command from the allowlist."""
 
+import json
 import os
 import re
 from collections.abc import Sequence
@@ -17,6 +18,12 @@ SHELL_SYNTAX = re.compile(r"[\s|&;<>$`*?\[\](){}!\\'\"~#]")
 def _check(command: str, arguments: Sequence[str]) -> None:
     allowed = ALLOWLIST.get(command) if isinstance(command, str) else None
     if allowed is None:
+        # Small models often put the whole command here. It is still not split for them: what is
+        # checked must be what was asked for.
+        words = command.split() if isinstance(command, str) else []
+        if len(words) > 1 and words[0] in ALLOWLIST:
+            example = json.dumps({"command": words[0], "arguments": words[1:]})
+            raise ToolRefused(f"command must be the name only. Write it like this: {example:.300}")
         raise ToolRefused(
             f"{command!r:.80} is not on Tuxly's list of read-only commands. "
             f"The list has: {', '.join(ALLOWLIST)}."

@@ -1,6 +1,6 @@
 import pytest
 
-from tuxly_brain import cli
+from tuxly_brain import cli, server
 from tuxly_brain.backends import (
     Backend,
     BackendError,
@@ -9,6 +9,7 @@ from tuxly_brain.backends import (
     ToolEnded,
     ToolStarted,
     agent_sdk,
+    ollama,
 )
 
 
@@ -30,6 +31,7 @@ class FakeBackend(Backend):
 def fake_backend(monkeypatch):
     monkeypatch.setattr(agent_sdk, "AgentSdkBackend", FakeBackend)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("TUXLY_OFFLINE", raising=False)
 
 
 def test_parses_the_question():
@@ -74,3 +76,79 @@ def test_warns_about_an_api_key_without_printing_it(capsys, monkeypatch):
     warning = capsys.readouterr().err
     assert "ANTHROPIC_API_KEY is set" in warning
     assert "sk-secret" not in warning
+
+
+# Online or offline
+
+
+class OfflineBackend(FakeBackend):
+    model = "small"
+
+
+@pytest.fixture
+def chosen(monkeypatch):
+    """Which backend each command starts with. No command gets any further than that."""
+    seen = []
+    monkeypatch.setattr(ollama, "OllamaBackend", OfflineBackend)
+
+    async def ask(backend, question, conversation=None):
+        seen.append(type(backend))
+        return 0
+
+    def start(backend, *_):
+        seen.append(type(backend))
+        return 0
+
+    monkeypatch.setattr(cli, "ask", ask)
+    monkeypatch.setattr(cli, "chat", start)
+    monkeypatch.setattr(server, "serve", start)
+    return seen
+
+
+COMMANDS = [["ask", "hello"], ["chat"], ["serve"]]
+
+
+@pytest.mark.parametrize("argv", COMMANDS)
+def test_the_online_model_is_the_default(chosen, argv, monkeypatch):
+    for value in (None, "", "0", "false", "No"):
+        if value is not None:
+            monkeypatch.setenv("TUXLY_OFFLINE", value)
+        assert cli.main(argv) == 0
+    assert chosen == [FakeBackend] * 5
+
+
+@pytest.mark.parametrize("argv", COMMANDS)
+def test_offline_is_chosen_the_same_way_everywhere(chosen, argv, monkeypatch, capsys):
+    def never(*_):
+        raise AssertionError("the online model was used")
+
+    monkeypatch.setattr(agent_sdk, "AgentSdkBackend", never)
+    assert cli.main([argv[0], "--offline", *argv[1:]]) == 0
+    for value in ("1", "true", " YES "):
+        monkeypatch.setenv("TUXLY_OFFLINE", value)
+        assert cli.main(argv) == 0
+    assert chosen == [OfflineBackend] * 4
+    output = capsys.readouterr()
+    # The window reads the first line of stdout, so the note can't go there.
+    assert output.out == ""
+    assert "offline model small" in output.err
+
+
+@pytest.mark.parametrize("value", ["2", "offline", "ture"])
+def test_an_unclear_setting_never_means_online(chosen, monkeypatch, capsys, value):
+    monkeypatch.setenv("TUXLY_OFFLINE", value)
+    with pytest.raises(SystemExit) as error:
+        cli.main(["ask", "hello"])
+    assert error.value.code == 2
+    assert "TUXLY_OFFLINE must be 1 or 0" in capsys.readouterr().err
+    assert chosen == []
+
+
+def test_a_failing_offline_model_does_not_fall_back(monkeypatch, capsys):
+    def never(*_):
+        raise AssertionError("the online model was used")
+
+    monkeypatch.setattr(agent_sdk, "AgentSdkBackend", never)
+    monkeypatch.setenv("OLLAMA_HOST", "127.0.0.1:1")
+    assert cli.main(["ask", "--offline", "hello"]) == 1
+    assert "Ollama" in capsys.readouterr().err
