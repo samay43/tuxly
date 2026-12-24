@@ -1,0 +1,8 @@
+# Findings that were looked at and accepted, for check.py. Each needs a reason that explains why
+# Tuxly isn't affected, or why it can't be fixed yet. How to decide: CONTRIBUTING.md, "Security
+# scans". Exceptions for gitleaks are in .gitleaks.toml.
+#
+# [[python]]                      # or [[npm]], or [[codeql]]
+# id = "GHSA-xxxx-xxxx-xxxx"      # the advisory, or the CodeQL rule such as "py/path-injection"
+# where = "package-name"          # the package, or the file for CodeQL
+# reason = "Only affects ..., which Tuxly doesn't use. Remove after the update to 1.2."

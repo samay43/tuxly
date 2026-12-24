@@ -1,0 +1,19 @@
+# Settings for gitleaks, which looks for secrets in the whole commit history.
+# Exceptions go here, each with its reason and as narrow as possible. Never add a real secret:
+# it stays public in the history, so it has to be revoked instead.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = """
+Not a key: a test for hiding secrets has the first and last line of one, with a placeholder
+between them. Only this exact text is allowed, so a real key in the same file is still found.
+"""
+condition = "AND"
+targetRules = ["private-key"]
+paths = ['''^brain/tests/test_redact\.py$''']
+regexTarget = "match"
+regexes = [
+  '''^-----BEGIN OPENSSH PRIVATE KEY-----\\n\{SECRET\}\\n-----END OPENSSH PRIVATE KEY-----",\s+f"-----BEGIN PRIVATE KEY-----$''',
+]
