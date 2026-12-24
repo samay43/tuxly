@@ -85,6 +85,8 @@ def tool_label(name: str, arguments: dict[str, Any]) -> Label:
     tool = TOOLS.get(name)
     if tool is None:
         return Label(name, name)
+    if not isinstance(arguments, dict):
+        return Label(tool.progress, tool.finished)
     return tool.detail(arguments) or Label(tool.progress, tool.finished)
 
 

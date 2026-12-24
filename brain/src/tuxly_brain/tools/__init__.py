@@ -101,6 +101,9 @@ SAID_NO = (
 
 
 def _problem(tool: Tool | ChangeTool, arguments: dict[str, Any]) -> str | None:
+    # Not every backend checks what the model wrote.
+    if not isinstance(arguments, dict):
+        return "The arguments must be an object with a value for each name."
     unknown = sorted(set(arguments) - set(tool.input_schema["properties"]))
     if unknown:
         return f"Unknown arguments: {', '.join(unknown)}"

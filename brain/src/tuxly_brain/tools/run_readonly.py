@@ -21,7 +21,7 @@ def _check(command: str, arguments: Sequence[str]) -> None:
             f"{command!r:.80} is not on Tuxly's list of read-only commands. "
             f"The list has: {', '.join(ALLOWLIST)}."
         )
-    if isinstance(arguments, str) or not all(isinstance(word, str) for word in arguments):
+    if not isinstance(arguments, list | tuple) or not all(isinstance(w, str) for w in arguments):
         raise ToolRefused('arguments must be a list of words, such as ["status", "bluetooth"].')
     if len(arguments) > MAX_ARGUMENTS:
         raise ToolRefused(f"more than {MAX_ARGUMENTS} arguments.")
@@ -58,7 +58,7 @@ def _detail(request: dict[str, Any]) -> Label | None:
     command, arguments = request.get("command"), request.get("arguments", [])
     try:
         _check(command, arguments)
-    except (ToolRefused, TypeError):
+    except ToolRefused:
         return None
     shown = " ".join([command, *arguments])
     return Label(f"running {shown}", f"ran {shown}")
