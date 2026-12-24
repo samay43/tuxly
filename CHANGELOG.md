@@ -27,6 +27,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 - The instructions for undoing a change to the boot menu now also rebuild it.
 - Removing more packages that the system needs to start, such as the C library or the tools for encrypted disks, is now shown as high risk.
+- A new Python environment is not made in a folder that got files while Tuxly was asking.
 - The reason for a change is marked as the model's words, so that it can't look like something Tuxly says.
 
 [Unreleased]: https://github.com/samay43/tuxly/commits/main

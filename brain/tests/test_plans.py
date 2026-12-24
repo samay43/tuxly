@@ -33,6 +33,7 @@ from tuxly_brain.tools import (
     use_tool,
     vendor_repositories,
 )
+from tuxly_brain.tools.calling import make_if_approved
 from tuxly_brain.tools.root_helper import Reply
 
 HELPER = Path(__file__).parent.parent / "helper" / "tuxly_helper.py"
@@ -395,7 +396,7 @@ def test_what_can_not_be_backed_up_can_not_be_planned(system, monkeypatch):
         kernel-core kernel-rt-core kernel-uki-virt linux-signed-image-generic linux-base
         grub2-common shim-x64 systemd-boot initramfs-tools dracut-config-rescue glibc libc6
         bash coreutils util-linux udev systemd-udev lvm2 cryptsetup cryptsetup-initramfs
-        btrfs-progs dbus-broker
+        btrfs-progs dbus-broker device-mapper-multipath
     """.split()
     system.packages |= set(important)
     for package in important:
@@ -413,7 +414,8 @@ def test_what_can_not_be_backed_up_can_not_be_planned(system, monkeypatch):
 
 
 def test_ordinary_packages_can_be_removed_in_a_plan(system, home):
-    for package in ("vlc", "kernel-devel", "glibc-devel", "libudev-dev"):
+    for package in ("vlc", "kernel-devel", "glibc-devel", "libudev-dev", "systemd-container",
+                    "systemd-import-keys", "device-mapper-multipath-libs"):  # fmt: skip
         system.packages.add(package)
         assert system_packages.system_packages("remove", [package], "x").risk == "medium"
         result, _ = carry_out(step("system_packages", operation="remove", packages=[package]), LAST)
@@ -650,6 +652,36 @@ def test_what_was_there_before_the_change_is_never_to_be_undone(home):
         assert STEP_TOOLS[tool].effect(**arguments).undo_now(None) == ""
 
 
+@pytest.mark.parametrize("was_there", [False, True])
+@pytest.mark.parametrize("path", ["thesis.txt", "bin/python"])
+def test_no_environment_is_made_around_files_of_the_user(system, home, was_there, path):
+    """Python itself would accept the folder, and undoing the step would then delete the files."""
+    file = home / "dev/.venv" / path
+    if was_there:
+        (home / "dev/.venv").mkdir(parents=True)
+
+    def action():
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("mine")
+
+    result, _ = carry_out(ENVIRONMENT, LAST, user=while_asked("venv", action))
+    assert result.is_error and "Refused: ~/dev/.venv" in result.text
+    assert "To undo" not in result.text and "nothing to undo" in result.text
+    assert memory_store.load_notes() == []
+    assert file.read_text() == "mine"
+    assert not any("venv" in call or "pip" in call for call in system.calls)
+
+
+def test_a_folder_that_was_there_is_emptied_but_not_deleted(system, home):
+    (home / "dev/.venv").mkdir(parents=True)
+    result, user = carry_out(ENVIRONMENT, LAST)
+    assert user.shown[0].steps[0].undo == "empty the folder ~/dev/.venv"
+    [note] = memory_store.load_notes()
+    for text in (result.text, note.result):
+        assert "To undo it: empty the folder ~/dev/.venv." in text
+        assert "delete the folder ~/dev/.venv" not in text
+
+
 def test_a_folder_that_appears_at_the_last_moment_stays_the_users(system, home, monkeypatch):
     real = Path.mkdir
 
@@ -800,6 +832,42 @@ def test_clearing_the_memory_during_a_plan_does_no_harm(system, home):
     plan, other = memory_store.load_notes()
     assert "All steps were done" in plan.result
     assert (other.task, other.result) == ("Another task", "Another result")
+
+
+def test_a_cleared_note_never_becomes_another_one(home):
+    """Not even for a plan with the same goal, which another conversation can have."""
+    old = memory_store.save_note("Same goal", "first")
+    memory_store.clear()
+    new = memory_store.save_note("Same goal", "second")
+    assert new != old
+    assert not memory_store.update_note(old, "Same goal", "changed", None)
+    memory_store.delete_note(old, "Same goal")
+    assert [note.result for note in memory_store.load_notes()] == ["second"]
+
+
+def test_notes_stay_in_order(home, monkeypatch):
+    """Also with those from before, which were counted from 1, and when the clock is set back."""
+    memory_store.save_note("x", "old")
+    with memory_store._open() as database:
+        database.execute("UPDATE notes SET id = 1")
+    memory_store.save_note("x", "now")
+    monkeypatch.setattr(memory_store.time, "time_ns", lambda: 0)
+    memory_store.save_note("x", "clock set back")
+    assert [note.result for note in memory_store.load_notes()] == ["clock set back", "now", "old"]
+
+
+def test_a_crash_while_making_a_change_is_reported(system, home, monkeypatch):
+    def crash(self, *arguments, **options):
+        raise RuntimeError("a bug")
+
+    user = User()
+    change = folders.create_folder("~/dev", "x")
+    monkeypatch.setattr(Path, "mkdir", crash)
+    with pytest.raises(RuntimeError, match="a bug"):
+        asyncio.run(make_if_approved(change, user.approve, user.report))
+    [event] = user.reported
+    assert isinstance(event, ChangeEnded)
+    assert event.change is change and event.result is None
 
 
 def test_every_change_reports_how_it_ended(system, home):

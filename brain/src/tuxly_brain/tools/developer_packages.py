@@ -57,6 +57,15 @@ def _check_packages(manager: str, packages: Any) -> list[str]:
     return packages
 
 
+def _check_new_environment(folder: Path) -> None:
+    """Python would also make an environment around files that are already in the folder."""
+    if not folder.exists() or (folder.is_dir() and not any(folder.iterdir())):
+        return
+    if (folder / "bin" / "python").exists():
+        raise ToolRefused(f"{short(folder)} has become a virtual environment in the meantime.")
+    raise ToolRefused(f"{short(folder)} exists and is not a virtual environment.")
+
+
 def _pip(packages: list[str], environment: str) -> tuple[list[list[str]], str]:
     if environment:
         folder = home_path(environment)
@@ -68,8 +77,7 @@ def _pip(packages: list[str], environment: str) -> tuple[list[list[str]], str]:
         where = f"into the virtual environment {short(folder)}"
         if python.exists():
             return [install], where
-        if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
-            raise ToolRefused(f"{short(folder)} exists and is not a virtual environment.")
+        _check_new_environment(folder)
         return [[PYTHON, "-m", "venv", str(folder)], install], f"{where}, which is created first"
     if run_command([PYTHON, "-c", PIP_IS_BLOCKED]).stdout.strip() != "False":
         raise ToolFailed(
@@ -98,11 +106,18 @@ def developer_packages(
     else:
         commands = [["cargo", "install", "--locked", "--", *packages]]
         where = "for your user, in ~/.cargo, after compiling them, which can take minutes"
+
+    def check() -> None:
+        # The user can put something into the folder while deciding.
+        if len(commands) > 1:
+            _check_new_environment(home_path(environment))
+
     return commands_change(
         commands,
         f"Installs {', '.join(packages)} from {SOURCES[manager]} {where}. {WARNING}",
         "medium",
         reason,
+        check=check,
     )
 
 

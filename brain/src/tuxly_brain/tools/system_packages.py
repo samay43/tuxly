@@ -19,6 +19,9 @@ OPERATIONS = ("install", "remove")
 IMPORTANT = re.compile(
     # Files for developers can be removed, for example along with a compiler.
     r"(?!\S*-(?:devel|dev|headers|docs?|rpm-macros|debuginfo|debugsource)$)"
+    # Only for containers and virtual machines. A computer that starts from a multipath drive also
+    # has the package device-mapper-multipath, which would then be removed too and is on the list.
+    r"(?!(?:systemd-container|systemd-import-keys|device-mapper-multipath-libs)$)"
     # The kernel and what starts it
     r"(?:kernel(?!-(?:devel|headers|doc|srpm))\S*|linux-(?:image|modules|signed|base|firmware)\S*|"
     r"linux-(?:generic|virtual|lowlatency|oem|raspi|aws|azure|gcp)\S*|grub\S*|shim\S*|"

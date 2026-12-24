@@ -5,6 +5,7 @@ It is opened for each use and closed again, so `tuxly memory clear` can simply d
 
 import os
 import sqlite3
+import time
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -112,17 +113,23 @@ def load_notes(search: str = "", limit: int = -1) -> list[Note]:
 
 
 def save_note(task: str, result: str, backup: str | None = None) -> int:
-    """Returns the note's ID."""
+    """Returns the note's ID.
+
+    It is made from the time, so that it isn't used again after `clear`, when a running plan can
+    still have the ID of a note that is gone. It is always higher than the others, which keeps
+    the notes in order.
+    """
     with _open() as database:
         cursor = database.execute(
-            "INSERT INTO notes (task, result, backup, created_at) VALUES (?, ?, ?, ?)",
-            (task, result, backup, _now()),
+            "INSERT INTO notes (id, task, result, backup, created_at) VALUES "
+            "(max(?, (SELECT coalesce(max(id), 0) + 1 FROM notes)), ?, ?, ?, ?)",
+            (time.time_ns() // 1000, task, result, backup, _now()),
         )
     return cursor.lastrowid or 0
 
 
 def update_note(note: int, task: str, result: str, backup: str | None) -> bool:
-    """Returns False if the note is gone. After `clear`, its ID can belong to another task."""
+    """Returns False if the note is gone, for example after `clear`."""
     with _open() as database:
         cursor = database.execute(
             "UPDATE notes SET result = ?, backup = ? WHERE id = ? AND task = ?",
