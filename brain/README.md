@@ -29,6 +29,7 @@ pytest
 - `helper/`: the program that makes changes as root, and its polkit policy
 - `src/tuxly_brain/prompts/`: the system prompt, with one part for single questions and one for chats
 - `tests/`: the tests, which run no system commands and call no model
+- `distro_tests/`: checks that run the real read-only commands [in a Fedora or Ubuntu container](../CONTRIBUTING.md#tests-on-fedora-and-ubuntu)
 
 ## Trying the server
 

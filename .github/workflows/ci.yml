@@ -37,6 +37,30 @@ jobs:
       - name: Test
         run: pytest
 
+  # The same as running scripts/distro-tests.sh with podman, as CONTRIBUTING.md describes.
+  distro-tests:
+    name: distro-tests (${{ matrix.distribution }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: [fedora, ubuntu]
+    container: ${{ matrix.distribution }}:latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the distribution's own packages
+        id: setup
+        run: scripts/distro-tests.sh setup
+      - name: Test
+        run: scripts/distro-tests.sh suite
+      # Also after a failed test, because the two show different problems.
+      - name: Run the real read-only commands
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: scripts/distro-tests.sh commands
+
   app:
     name: App (frontend)
     runs-on: ubuntu-latest

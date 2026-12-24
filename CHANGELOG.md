@@ -27,4 +27,10 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 - New config files and downloads get the permissions that your umask allows, instead of always being readable by other users.
 
+### Fixed
+
+- On Ubuntu, the plan for installing or removing packages no longer leaves out lines with a package name such as `fakeroot`.
+- The plan no longer starts with apt's "Solving dependencies..." line.
+- Tuxly no longer offers `flatpak info` with the options `--app` and `--runtime`, which Flatpak doesn't have there.
+
 [Unreleased]: https://github.com/samay43/tuxly/commits/main
