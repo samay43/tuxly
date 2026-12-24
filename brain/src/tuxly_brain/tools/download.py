@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from .base import Change, ChangeTool, ToolFailed, ToolInputError, ToolRefused
-from .changing import REASON, check_reason, home_path, short
+from .changing import REASON, check_reason, home_path, new_file_mode, short
 from .folders import readable_size
 from .web import CODE_HOSTS, check_url, open_url
 
@@ -77,7 +77,7 @@ def download_file(url: str, reason: str) -> Change:
                     raise ToolFailed("The download was cut off. Nothing was saved.")
                 file.flush()
                 # Readable, but never executable.
-                os.chmod(file.name, 0o644)
+                os.chmod(file.name, new_file_mode())
                 # Unlike a rename, this fails if the name was taken in the meantime.
                 os.link(file.name, target)
         except FileExistsError:

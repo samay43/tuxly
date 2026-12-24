@@ -22,4 +22,8 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 - Read-only disk tools: disk usage, largest folders, largest files, disks and partitions, and cleanup candidates.
 - Repository skeleton: Python package, tests, CI, documentation and community files.
 
+### Changed
+
+- New config files and downloads get the permissions that your umask allows, instead of always being readable by other users.
+
 [Unreleased]: https://github.com/samay43/tuxly/commits/main
