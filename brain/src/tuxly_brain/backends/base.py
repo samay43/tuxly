@@ -3,12 +3,12 @@
 import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import aclosing
+from contextlib import aclosing, nullcontext
 from dataclasses import asdict, dataclass
 from typing import Any, ClassVar, Literal
 
 from ..prompts import load_system_prompt
-from ..tools import TOOLS, Approve, Label, Report, ToolResult, use_tool
+from ..tools import TOOLS, Approve, ChangeTool, Label, Report, ToolResult, use_tool
 from .conversation import Conversation, Turn
 
 # Why there is no answer: the model can't be reached, the user has to log in, something is wrong
@@ -78,7 +78,11 @@ Event = TextChunk | ToolStarted | ToolEnded | Done | Failed
 
 
 def event_to_dict(event: Event) -> dict[str, Any]:
-    return {"type": event.type, **asdict(event)}
+    message = {"type": event.type, **asdict(event)}
+    if isinstance(event, ToolStarted | ToolEnded):
+        # Worked out here, so that no backend has to know which tools change something.
+        message["makes_changes"] = isinstance(TOOLS.get(event.name), ChangeTool)
+    return message
 
 
 def tool_label(name: str, arguments: dict[str, Any]) -> Label:
@@ -87,6 +91,9 @@ def tool_label(name: str, arguments: dict[str, Any]) -> Label:
         return Label(name, name)
     return tool.detail(arguments) or Label(tool.progress, tool.finished)
 
+
+# For a change that was stopped while it waited for another one.
+NOT_STARTED = ToolResult("Stopped before it was started. Nothing was changed.", is_error=True)
 
 # Runs a tool by name with the arguments the model chose.
 RunTool = Callable[[str, dict[str, Any]], Awaitable[ToolResult]]
@@ -106,13 +113,22 @@ class Request:
 
 
 def _remembering(turn: Turn, approve: Approve | None, report: Report | None) -> RunTool:
+    # The model can ask for several changes at once. Each one is prepared only after the one before
+    # it is over, because that can change what it would do, and what the user should be shown.
+    # A plan counts as one change here, with all of its steps.
+    one_change = asyncio.Lock()
+
     async def run(name: str, arguments: dict[str, Any]) -> ToolResult:
+        alone = one_change if isinstance(TOOLS.get(name), ChangeTool) else nullcontext()
+        started = False
         try:
-            result = await use_tool(name, arguments, approve, report)
+            async with alone:
+                started = True
+                result = await use_tool(name, arguments, approve, report)
+            turn.record(name, arguments, result)
         except asyncio.CancelledError:
-            turn.record(name, arguments, None)
+            turn.record(name, arguments, None if started else NOT_STARTED)
             raise
-        turn.record(name, arguments, result)
         return result
 
     return run

@@ -21,7 +21,7 @@ from .base import (
     ToolInputError,
     ToolRefused,
 )
-from .changing import REASON, check_reason, home, home_path, short
+from .changing import REASON, check_reason, home, home_path, new_file_mode, short
 from .redact import HIDDEN, redact
 from .root_helper import ask_helper
 from .runner import is_there, section
@@ -205,7 +205,7 @@ def _write_own(
             with open(descriptor, "w", encoding="utf-8", newline="") as opened:
                 opened.write(content)
             if current is None:
-                os.chmod(temporary, 0o644)
+                os.chmod(temporary, new_file_mode())
             else:
                 shutil.copystat(file, temporary)
                 os.utime(temporary)

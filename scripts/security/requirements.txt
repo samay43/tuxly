@@ -1,0 +1,2 @@
+# Tools for the security scans. In a file of their own, so that Dependabot keeps them up to date.
+pip-audit==2.10.1

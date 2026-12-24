@@ -78,6 +78,18 @@ def test_removing_shows_what_goes_with_it(act, commands, helper_requests):
     assert helper_requests == [{"action": "remove_packages", "packages": ["firefox"]}]
 
 
+def test_a_long_plan_is_shown_to_the_end(act, commands, helper_requests):
+    """What is removed comes last, so cutting the list would hide exactly that."""
+    many = "\n".join(f" lib{number} x86_64 1.0-1.fc45 fedora 1.0 MiB" for number in range(500))
+    plan = DNF_INSTALL.replace(
+        "Transaction", f"{many}\nRemoving:\n old-player x86_64\n\nTransaction"
+    )
+    commands.reply("dnf", stdout=plan, code=1)
+    _, [change] = act("system_packages", operation="install", packages=["vlc"])
+    assert "lib499" in change.details and "old-player" in change.details
+    assert "REMOVES 1 packages" in change.explanation
+
+
 def test_removing_something_important_is_a_high_risk(act, commands, manager, helper_requests):
     commands.reply("dnf", stdout=DNF_REMOVE.format("gnome-shell"), code=1)
     _, [change] = act("system_packages", operation="remove", packages=["firefox"])

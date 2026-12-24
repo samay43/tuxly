@@ -6,6 +6,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Added
 
+- Approve or deny changes in the window. A card in the chat shows the exact command, what it does, the model's reason and the risk, and stays there with what came of it. No answer within 10 minutes, Stop, or closing the window means no.
 - Plans for requests that need several changes, such as setting up a Python development environment. Tuxly shows all steps with their risk and how to undo them, asks before each one, checks that it worked, and stops at the first problem. What was done is saved as a note, with how to undo it.
 - Install and remove software, each time after approval: system packages with dnf or apt, Flathub apps, and pip, npm and cargo packages for your user. VS Code and Chrome can be installed from their vendors' own repositories.
 - Edit config files: Tuxly shows the lines that change, makes a backup first, and remembers where it is.
@@ -22,6 +23,10 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 - Read-only diagnostic tools and `tuxly ask` command.
 - Read-only disk tools: disk usage, largest folders, largest files, disks and partitions, and cleanup candidates.
 - Repository skeleton: Python package, tests, CI, documentation and community files.
+
+### Changed
+
+- New config files and downloads get the permissions that your umask allows, instead of always being readable by other users.
 
 ### Fixed
 

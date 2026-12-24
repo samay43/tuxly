@@ -1,0 +1,41 @@
+# Findings that were looked at and accepted, for check.py. Each needs a reason that explains why
+# Tuxly isn't affected, or why it can't be fixed yet. How to decide: CONTRIBUTING.md, "Security
+# scans". Exceptions for gitleaks are in .gitleaks.toml.
+#
+# [[python]]                      # or [[npm]]
+# id = "GHSA-xxxx-xxxx-xxxx"      # one of the names of the advisory
+# where = "package-name"
+# reason = "Only affects ..., which Tuxly doesn't use. Remove after the update to 1.2."
+#
+# [[codeql]]
+# id = "py/path-injection"        # the rule
+# where = "brain/src/..."         # the file
+# line = "the_code(on, that, line)" # covers one finding, so a second one needs its own entry
+# reason = "..."
+
+[[codeql]]
+id = "py/overly-permissive-file"
+where = "brain/helper/tuxly_helper.py"
+line = "os.chmod(temporary, 0o644)"
+reason = """The root helper only creates files that everyone has to be able to read: settings from \
+its fixed list in /etc, package sources, and the public keys for them. apt reads those as its own \
+user. They hold no secrets, and only root can write them."""
+
+[[codeql]]
+id = "py/incomplete-url-substring-sanitization"
+where = "brain/tests/test_packages.py"
+line = 'assert "packages.microsoft.com" in change.command'
+reason = "A test that looks for the address in the text the user sees. It doesn't check an address."
+
+[[codeql]]
+id = "py/incomplete-url-substring-sanitization"
+where = "brain/tests/test_packages.py"
+line = 'assert result.is_error and "example.com" in result.text'
+reason = "A test that looks for the address in an error message. It doesn't check an address."
+
+[[codeql]]
+id = "py/clear-text-logging-sensitive-data"
+where = "brain/src/tuxly_brain/cli.py"
+line = "print(API_KEY_WARNING, file=sys.stderr)"
+reason = """Prints a fixed text from the top of the same file. The rule goes by the words API_KEY in \
+its name. The key itself is only checked for being there, and never becomes part of the text."""

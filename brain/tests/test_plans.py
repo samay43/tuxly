@@ -396,7 +396,7 @@ def test_what_can_not_be_backed_up_can_not_be_planned(system, monkeypatch):
         kernel-core kernel-rt-core kernel-uki-virt linux-signed-image-generic linux-base
         grub2-common shim-x64 systemd-boot initramfs-tools dracut-config-rescue glibc libc6
         bash coreutils util-linux udev systemd-udev lvm2 cryptsetup cryptsetup-initramfs
-        btrfs-progs dbus-broker device-mapper-multipath
+        btrfs-progs dbus-broker device-mapper-multipath multipath-tools multipath-tools-boot
     """.split()
     system.packages |= set(important)
     for package in important:

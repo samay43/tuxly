@@ -7,7 +7,7 @@ from typing import Any
 from .base import Change, ChangeTool, Effect, Label, ToolFailed, ToolInputError
 from .changing import REASON, check_reason, shorten
 from .root_helper import ask_helper
-from .runner import SEARCH_PATH, run_command, truncate
+from .runner import SEARCH_PATH, run_command
 
 # The helper checks the names again by itself.
 PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9+._-]{0,127}")
@@ -27,8 +27,8 @@ IMPORTANT = re.compile(
     r"linux-(?:generic|virtual|lowlatency|oem|raspi|aws|azure|gcp)\S*|grub\S*|shim\S*|"
     r"efibootmgr|dracut\S*|initramfs-tools\S*|initscripts\S*|microcode_ctl|"
     # Drives
-    r"lvm2\S*|cryptsetup\S*|device-mapper\S*|dmsetup|mdadm|btrfs-progs|e2fsprogs|xfsprogs|"
-    r"dosfstools|zfs\S*|mount|util-linux\S*|"
+    r"lvm2\S*|cryptsetup\S*|device-mapper\S*|dmsetup|multipath-tools\S*|mdadm|btrfs-progs|"
+    r"e2fsprogs|xfsprogs|dosfstools|zfs\S*|mount|util-linux\S*|"
     # The base of the system
     r"glibc\S*|libc6|libc-bin|bash|dash|coreutils\S*|systemd\S*|libsystemd\S*|udev|libudev\S*|"
     r"init|dbus\S*|filesystem|setup|base-files|base-passwd|libselinux\S*|selinux-policy\S*|"
@@ -132,7 +132,7 @@ def system_packages(operation: str, packages: list[str], reason: str) -> Change:
             shorten(ask_helper(f"{operation}_packages", packages=packages).message) or "Done."
         ),
         reason=reason,
-        details=truncate(plan),
+        details=plan,
         # Packages can't be backed up.
         needs_backup=bool(removed) and risk == "high",
     )

@@ -85,7 +85,13 @@ def test_events_arrive_in_order(client):
         ask(websocket, "hi")
         assert receive_until_end(websocket) == [
             {"type": "text", "text": "Hello"},
-            {"type": "tool_start", "id": "1", "name": "disk_usage", "label": LABEL},
+            {
+                "type": "tool_start",
+                "id": "1",
+                "name": "disk_usage",
+                "label": LABEL,
+                "makes_changes": False,
+            },
             {
                 "type": "tool_end",
                 "id": "1",
@@ -93,6 +99,7 @@ def test_events_arrive_in_order(client):
                 "label": FINISHED,
                 "duration_ms": 5,
                 "is_error": False,
+                "makes_changes": False,
             },
             {"type": "done", "answer": "Hello"},
         ]

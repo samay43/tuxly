@@ -45,6 +45,14 @@ OFFLINE_HINT = (
 )
 # The default keeps retrying for about three minutes, which looks like a hang when offline.
 MAX_RETRIES = "3"
+# A tool call can wait for the user's approval and then for a long installation. These are close to
+# the defaults, but set here so that the user's own environment can't cut a change off halfway.
+TOOL_LIMITS = {
+    # A day, in milliseconds.
+    "MCP_TOOL_TIMEOUT": str(24 * 60 * 60 * 1000),
+    # Don't answer the model before the tool has finished.
+    "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "0",
+}
 
 
 def _sdk_tool(tool: Tool | ChangeTool, run_tool: RunTool) -> SdkMcpTool[Any]:
@@ -84,7 +92,7 @@ def build_options(cwd: str, request: Request) -> ClaudeAgentOptions:
         verbatim_prompts=True,
         # Tool results can hold private log lines, so don't save the conversation.
         extra_args={"no-session-persistence": None},
-        env={"CLAUDE_CODE_MAX_RETRIES": MAX_RETRIES},
+        env={"CLAUDE_CODE_MAX_RETRIES": MAX_RETRIES, **TOOL_LIMITS},
         max_turns=MAX_TURNS,
         include_partial_messages=True,
         cwd=cwd,

@@ -1,0 +1,143 @@
+name: Security
+
+# CONTRIBUTING.md, "Security scans", says how to handle a finding and how to run these locally.
+on:
+  push:
+    branches: [main]
+  # Not pull_request_target: these jobs run code from the pull request, so they must not get a
+  # token that can write. With pull_request, forks and Dependabot get a read-only one, and that is
+  # enough: GitHub accepts CodeQL results for a pull request without security-events: write.
+  pull_request:
+  schedule:
+    # New vulnerabilities are published for code that didn't change.
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+# Each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: security-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Actions are pinned to a commit, because a tag can be moved to other code later. Dependabot
+# updates the commit and the version behind it.
+jobs:
+  codeql:
+    name: CodeQL (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # To show the results in the Security tab.
+    env:
+      # On pull requests, CodeQL would otherwise follow data only through the changed lines. Then a
+      # problem in the rest of the code would first show up on main.
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Python, language: python }
+          - { name: TypeScript, language: javascript-typescript }
+          # Little code of our own, but it starts the brain and hands over its token. Takes about
+          # five minutes, because CodeQL reads all of Tauri to understand it.
+          - { name: Rust, language: rust }
+          - { name: Workflows, language: actions }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that findings fail
+        run: python3 scripts/security/test_check.py Codeql Exceptions
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+      - id: analyze
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+      # On its own, CodeQL only reports what it finds, and the job passes.
+      - name: Fail on findings
+        run: python3 scripts/security/check.py codeql "$RESULTS"
+        env:
+          RESULTS: ${{ steps.analyze.outputs.sarif-output }}
+
+  python:
+    name: Dependencies (Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install pip-audit
+        run: pip install -r scripts/security/requirements.txt
+      - name: Check that a vulnerable package fails
+        run: python scripts/security/test_check.py Python
+      # In an environment of its own, so that only what the brain needs is audited.
+      - name: Install the brain
+        run: |
+          python -m venv --without-pip "$RUNNER_TEMP/brain"
+          pip --python "$RUNNER_TEMP/brain" install "./brain[dev]"
+      - name: Audit
+        run: python scripts/security/check.py python "$RUNNER_TEMP"/brain/lib/python*/site-packages
+
+  npm:
+    name: Dependencies (npm)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Check that a vulnerable package fails
+        run: python3 scripts/security/test_check.py Npm
+      # Only reads the lock file, so nothing has to be installed.
+      - name: Audit
+        run: python3 scripts/security/check.py npm
+
+  secrets:
+    name: Secrets (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The whole history
+          persist-credentials: false
+      # The program itself (MIT) instead of gitleaks-action, which has its own licence and needs a
+      # key for organizations. Dependabot doesn't update this: change the version and the checksum
+      # together. The checksum is in the release's checksums.txt.
+      - name: Install gitleaks
+        run: |
+          file="gitleaks_${VERSION}_linux_x64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --remote-name \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/${file}"
+          echo "${SHA256}  ${file}" | sha256sum --check --strict
+          mkdir gitleaks
+          tar --extract --gzip --file "$file" --directory gitleaks gitleaks
+          echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      - name: Check that a secret fails
+        run: python3 scripts/security/test_check.py Secrets
+      # A pull request only answers for its own history. Everything else looks at every branch.
+      - name: Scan the history
+        run: python3 scripts/security/check.py secrets ${{ github.event_name != 'pull_request' && '--all' || '' }}

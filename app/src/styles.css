@@ -30,6 +30,11 @@
   --notice-border: #fcd34d;
   --notice-text: #78350f;
   --notice-icon: #b45309;
+  --danger: #fef2f2;
+  --danger-border: #f87171;
+  --danger-text: #991b1b;
+  --danger-button: #b91c1c;
+  --danger-button-hover: #991b1b;
   --shadow: 17 24 39;
   --sans: "Inter Variable", Inter, system-ui, sans-serif;
   --mono: "JetBrains Mono Variable", "JetBrains Mono", monospace;
@@ -64,6 +69,11 @@
     --notice-border: #6b4a0c;
     --notice-text: #fde68a;
     --notice-icon: #fbbf24;
+    --danger: #2a1113;
+    --danger-border: #b4393d;
+    --danger-text: #fca5a5;
+    --danger-button: #b91c1c;
+    --danger-button-hover: #991b1b;
     --shadow: 0 0 0;
   }
 }
@@ -645,6 +655,254 @@ pre,
   margin-top: 8px;
   font-size: 12px;
   color: var(--text-faint);
+}
+
+.button-link {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 12px;
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Approve or deny a change */
+
+.approval {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow:
+    0 1px 2px rgb(var(--shadow) / 0.04),
+    0 2px 8px rgb(var(--shadow) / 0.04);
+}
+
+.approval-waiting {
+  /* In small windows, the question box covers the end of the page. */
+  scroll-margin-block: 16px 130px;
+  border-color: var(--border-strong);
+  animation: word-in 0.25s var(--ease-out);
+}
+
+.approval-waiting.approval-high {
+  border: 2px solid var(--danger-border);
+}
+
+.approval-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.approval h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.approval h3 {
+  margin: 0 0 6px;
+}
+
+.approval :is(h3, dt, summary) {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-faint);
+}
+
+.approval summary {
+  width: fit-content;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.approval details > pre {
+  margin-top: 6px;
+}
+
+.approval-risk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--fill);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-strong);
+}
+
+.approval-medium .approval-risk {
+  border-color: var(--notice-border);
+  background: var(--notice);
+  color: var(--notice-text);
+}
+
+.approval-high .approval-risk {
+  border-color: var(--danger-border);
+  background: var(--danger);
+  color: var(--danger-text);
+}
+
+.approval pre {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--code-header);
+  /* In the order it is written, because a script from right to left reorders what is around it. */
+  direction: ltr;
+  unicode-bidi: bidi-override;
+}
+
+/* Wrapped, so that nothing is out of sight at the side. */
+:is(.approval-command, .approval-details) {
+  padding: 10px 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.approval-line {
+  display: block;
+  padding-left: 3ch;
+  text-indent: -3ch;
+}
+
+.approval-command {
+  font-size: 13px;
+}
+
+.approval-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+
+.approval-facts dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.approval-details {
+  max-height: 260px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 12px;
+}
+
+.approval-more {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.approval-more-seen {
+  visibility: hidden;
+}
+
+.approval-warning {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--danger);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--danger-text);
+}
+
+.approval-note {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-soft);
+}
+
+.approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.approval-actions button {
+  min-width: 104px;
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.approval-actions .button-deny:hover {
+  background: var(--hover);
+}
+
+.approval-actions .button-approve {
+  border-color: transparent;
+  background: var(--button);
+  color: #ffffff;
+}
+
+.approval-actions .button-approve:hover:enabled {
+  background: var(--button-hover);
+}
+
+.approval-high .approval-actions .button-approve {
+  background: var(--danger-button);
+}
+
+.approval-high .approval-actions .button-approve:hover:enabled {
+  background: var(--danger-button-hover);
+}
+
+.approval-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Not hidden, because screen readers skip a region that only appears together with its text. */
+.approval-result:empty {
+  margin-top: -14px;
+}
+
+.approval-outcome {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.approval-outcome svg {
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+
+.approval-outcome-done svg {
+  color: var(--ok);
+}
+
+.approval-outcome-failed svg {
+  color: var(--bad);
+}
+
+.approval-outcome-unknown svg {
+  color: var(--notice-icon);
+}
+
+.approval-outcome:is(.approval-outcome-approving, .approval-outcome-denying, .approval-outcome-making)
+  svg {
+  color: var(--accent);
 }
 
 /* Errors */
