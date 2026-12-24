@@ -1,8 +1,7 @@
 """The tool registry: the only place that lists what Tuxly can do to a system."""
 
 import asyncio
-from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import Any
 
 from . import (
     change_service,
@@ -20,6 +19,7 @@ from . import (
     machine_profile,
     memory,
     network_status,
+    plans,
     recent_logs,
     run_readonly,
     services,
@@ -32,13 +32,17 @@ from .base import (
     Change,
     ChangeTool,
     Label,
+    Plan,
+    PlannedStep,
+    PlanStep,
+    Report,
     Tool,
     ToolFailed,
     ToolInputError,
     ToolRefused,
     ToolResult,
 )
-from .redact import redact
+from .calling import call, make_if_approved, problem_with
 
 __all__ = [
     "TOOLS",
@@ -46,6 +50,10 @@ __all__ = [
     "Change",
     "ChangeTool",
     "Label",
+    "Plan",
+    "PlanStep",
+    "PlannedStep",
+    "Report",
     "Tool",
     "ToolFailed",
     "ToolInputError",
@@ -54,8 +62,6 @@ __all__ = [
     "run_tool",
     "use_tool",
 ]
-
-T = TypeVar("T")
 
 TOOLS: dict[str, Tool | ChangeTool] = {
     tool.name: tool
@@ -88,6 +94,13 @@ TOOLS: dict[str, Tool | ChangeTool] = {
         download.TOOL,
     )
 }
+# What a plan can be made of. The tool that makes plans is added after this, so it isn't one.
+STEP_TOOLS = {
+    name: tool
+    for name, tool in TOOLS.items()
+    if isinstance(tool, ChangeTool) and tool.effect is not None
+}
+TOOLS[plans.NAME] = plans.tool(STEP_TOOLS)
 
 
 NO_ONE_TO_ASK = (
@@ -100,29 +113,6 @@ SAID_NO = (
 )
 
 
-def _problem(tool: Tool | ChangeTool, arguments: dict[str, Any]) -> str | None:
-    unknown = sorted(set(arguments) - set(tool.input_schema["properties"]))
-    if unknown:
-        return f"Unknown arguments: {', '.join(unknown)}"
-    missing = sorted(set(tool.input_schema.get("required", [])) - set(arguments))
-    if missing:
-        return f"Missing arguments: {', '.join(missing)}"
-    return None
-
-
-def _call(function: Callable[..., T], **arguments: Any) -> T | ToolResult:
-    """Run part of a tool. Expected problems come back as errors the model can act on."""
-    try:
-        return function(**arguments)
-    except ToolInputError as error:
-        return ToolResult(f"Invalid input: {error}", is_error=True)
-    except ToolRefused as error:
-        return ToolResult(f"Refused: {error}", is_error=True)
-    except ToolFailed as error:
-        # It can have the output of a command in it.
-        return ToolResult(redact(str(error)), is_error=True)
-
-
 def run_tool(name: str, arguments: dict[str, Any]) -> ToolResult:
     """Run a tool that changes nothing. A ChangeTool is refused, and needs `use_tool`."""
     tool = TOOLS.get(name)
@@ -130,37 +120,36 @@ def run_tool(name: str, arguments: dict[str, Any]) -> ToolResult:
         return ToolResult(f"There is no tool called {name!r}.", is_error=True)
     if isinstance(tool, ChangeTool):
         return ToolResult(NO_ONE_TO_ASK, is_error=True)
-    if problem := _problem(tool, arguments):
+    if problem := problem_with(tool, arguments):
         return ToolResult(problem, is_error=True)
-    result = _call(tool.func, **arguments)
+    result = call(tool.func, **arguments)
     return result if isinstance(result, ToolResult) else ToolResult(result)
 
 
 async def use_tool(
-    name: str, arguments: dict[str, Any], approve: Approve | None = None
+    name: str,
+    arguments: dict[str, Any],
+    approve: Approve | None = None,
+    report: Report | None = None,
 ) -> ToolResult:
     """Run any tool for a model. Every backend goes through here.
 
     A change is made only if `approve` returns True for it. Without `approve`, none is.
+    `report` hears how far a plan is.
     """
     tool = TOOLS.get(name)
     if not isinstance(tool, ChangeTool):
         # Tools wait on commands, so a thread keeps the event loop free.
         return await asyncio.to_thread(run_tool, name, arguments)
-    if problem := _problem(tool, arguments):
+    if problem := problem_with(tool, arguments):
         return ToolResult(problem, is_error=True)
     # Looking up what would change can take a while, for example with a package manager.
-    change = await asyncio.to_thread(_call, tool.plan, **arguments)
+    change = await asyncio.to_thread(call, tool.plan, **arguments)
     if isinstance(change, ToolResult):
         return change
     if approve is None:
         return ToolResult(NO_ONE_TO_ASK, is_error=True)
-    # Only a real True counts, so a mistake elsewhere can't turn into a yes.
-    if await approve(change) is not True:
-        return ToolResult(SAID_NO, is_error=True)
-    try:
-        result = await asyncio.to_thread(_call, change.make)
-    except asyncio.CancelledError:
-        change.cancel()
-        raise
-    return result if isinstance(result, ToolResult) else ToolResult(redact(result))
+    if isinstance(change, Plan):
+        return await plans.run(change, STEP_TOOLS, approve, report)
+    result = await make_if_approved(change, approve)
+    return ToolResult(SAID_NO, is_error=True) if result is None else result

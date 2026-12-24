@@ -150,6 +150,7 @@ def test_only_change_tools_can_change_something():
         "download_file",
         "edit_config_file",
         "flatpak_app",
+        "run_plan",
         "system_packages",
     }
 

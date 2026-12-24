@@ -1,11 +1,14 @@
-"""Asks for approval in the terminal."""
+"""Asks for approval in the terminal, and shows how far a plan is."""
 
 import asyncio
 import sys
 
-from .tools import Approve, Change
+from .tools import Approve, Change, Plan, PlannedStep, PlanStep
 
 YES = ("y", "yes")
+PASSWORD = "the system may ask for it. Tuxly never sees it."
+# Longer ones, such as lists of packages, are shown in full when the step is about to be made.
+MAX_PLAN_DETAILS = 12
 
 
 def describe(change: Change) -> str:
@@ -24,8 +27,58 @@ def describe(change: Change) -> str:
         lines.append(f"  Why:          {change.reason}")
     lines.append(f"  Risk:         {change.risk}")
     if change.needs_root:
-        lines.append("  Password:     the system may ask for it. Tuxly never sees it.")
+        lines.append(f"  Password:     {PASSWORD}")
     return "\n".join(lines)
+
+
+def _describe_step(number: int, step: PlannedStep) -> list[str]:
+    lines = ["", f"  {number}. {step.action[:1].upper()}{step.action[1:]}", ""]
+    if step.command:
+        lines += [f"         {step.command}", ""]
+    details = step.details.splitlines()
+    if len(details) > MAX_PLAN_DETAILS:
+        details = [f"({len(details)} lines of details are shown before this step is made)"]
+    if details:
+        lines += [*(f"         {line}" for line in details), ""]
+    lines.append(f"     What it does: {step.explanation}")
+    if step.reason:
+        lines.append(f"     Why:          {step.reason}")
+    lines.append(f"     Risk:         {step.risk or 'not known yet, shown before this step'}")
+    if step.needs_root:
+        lines.append(f"     Password:     {PASSWORD}")
+    if step.backup_first:
+        lines.append("     Backup:       made first. Without it, this step is not made.")
+    lines.append(f"     Check after:  {step.expected}")
+    lines.append(f"     To undo:      {step.undo}")
+    return lines
+
+
+def describe_plan(plan: Plan) -> str:
+    lines = ["", f"Tuxly proposes a plan with {len(plan.steps)} steps:", "", f"  Goal: {plan.goal}"]
+    for number, step in enumerate(plan.steps, 1):
+        lines += _describe_step(number, step)
+    return "\n".join(
+        [
+            *lines,
+            "",
+            "A yes changes nothing yet: Tuxly shows each change again and asks before making it.",
+            "It checks every step, and stops at the first one that fails or that you say no to.",
+        ]
+    )
+
+
+async def show_plan_step(step: PlanStep) -> None:
+    start = f"Step {step.number} of {step.total}"
+    match step.status:
+        case "running":
+            text = f"\n→ {start}: {step.action}"
+        case "done":
+            text = f"✓ {start} is done and checked: {step.message}"
+        case "declined":
+            text = f"✗ {start} was not made. The plan stops here."
+        case _:
+            text = f"✗ {start} failed, so the plan stops here: {step.message}"
+    print(text, file=sys.stderr, flush=True)
 
 
 async def _read_line() -> str:
@@ -54,11 +107,18 @@ def terminal_approval() -> Approve | None:
     # The model can ask for several changes at once. They are shown one by one.
     lock = asyncio.Lock()
 
-    async def approve(change: Change) -> bool:
+    async def approve(change: Change | Plan) -> bool:
+        if isinstance(change, Plan):
+            shown, question = describe_plan(change), "Start this plan?"
+        elif isinstance(change, Change):
+            shown, question = describe(change), "Make this change?"
+        else:
+            # What can't be shown can't be approved.
+            return False
         async with lock:
-            print(describe(change), file=sys.stderr)
+            print(shown, file=sys.stderr)
             _forget_typed_keys()
-            print("\nMake this change? [y/N] ", end="", file=sys.stderr, flush=True)
+            print(f"\n{question} [y/N] ", end="", file=sys.stderr, flush=True)
             approved = (await _read_line()).strip().lower() in YES
             print("Working on it..." if approved else "Not changed.", file=sys.stderr)
             return approved

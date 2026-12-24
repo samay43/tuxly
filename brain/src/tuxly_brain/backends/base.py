@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, ClassVar, Literal
 
 from ..prompts import load_system_prompt
-from ..tools import TOOLS, Approve, Label, ToolResult, use_tool
+from ..tools import TOOLS, Approve, Label, Report, ToolResult, use_tool
 from .conversation import Conversation, Turn
 
 # Why there is no answer: the model can't be reached, the user has to log in, something is wrong
@@ -105,10 +105,10 @@ class Request:
     run_tool: RunTool
 
 
-def _remembering(turn: Turn, approve: Approve | None) -> RunTool:
+def _remembering(turn: Turn, approve: Approve | None, report: Report | None) -> RunTool:
     async def run(name: str, arguments: dict[str, Any]) -> ToolResult:
         try:
-            result = await use_tool(name, arguments, approve)
+            result = await use_tool(name, arguments, approve, report)
         except asyncio.CancelledError:
             turn.record(name, arguments, None)
             raise
@@ -130,11 +130,14 @@ class Backend(ABC):
         question: str,
         approve: Approve | None = None,
         conversation: Conversation | None = None,
+        report: Report | None = None,
     ) -> AsyncGenerator[Event, None]:
         """Yield events as they happen. The last one is always either Done or Failed.
 
         `approve` asks the user about each change. Without it, nothing can be changed.
         With `conversation`, the model sees what was said before, and this is added to it.
+        `report` hears about each step of a plan. It isn't an event, because it has to be shown
+        before the question about that step, and events can arrive after it.
         """
         if conversation is None:
             turn, prompt = Turn(question), question
@@ -143,7 +146,7 @@ class Backend(ABC):
         request = Request(
             prompt=prompt,
             system_prompt=load_system_prompt(chat=conversation is not None),
-            run_tool=_remembering(turn, approve),
+            run_tool=_remembering(turn, approve, report),
         )
         try:
             async with aclosing(self._events(request)) as events:
