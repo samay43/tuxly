@@ -188,11 +188,11 @@ For system packages, the user also sees what else would be installed or removed,
 When a request needs several changes, such as setting up a development environment, the model proposes them together with the `run_plan` tool.
 
 1. The model sends a goal and 2 to 8 steps. A step is a call of one of the tools that change something, with its arguments. It can't be a command, a check that the model wrote, or another plan.
-2. Tuxly prepares every step like a single change, without making it. A step that is not allowed or can't work means that the whole plan goes back to the model, and the user is not asked. Some steps can't be worked out yet, for example installing a package from a repository that an earlier step adds. They are only accepted when an earlier step can really help, and the plan says that the command and the risk are not known yet.
+2. Tuxly prepares every step like a single change, without making it. A step that is not allowed or can't work means that the whole plan goes back to the model, and the user is not asked. Some steps can't be worked out yet, for example installing a package from a repository that an earlier step adds. They are only accepted when an earlier step can really help, and the plan says that the command and the risk are not known yet. Whether that step really brings what is missing only shows later. If it doesn't, the plan stops there.
 3. The user sees the whole plan: each command, its risk, how it will be checked and how to undo it. A yes starts the plan, but changes nothing.
-4. For each step, Tuxly prepares the change again, because things may be different by now, and asks with the exact change. If it differs from the plan, the question says so.
+4. For each step, Tuxly prepares the change again, because things may be different by now, and asks with the exact change. If the command, a higher risk or the details, such as the lines of an edit, differ from the plan, the question says so.
 5. After each change, Tuxly looks whether it worked.
-6. The first step that fails, doesn't pass its check or gets a no ends the plan. So does stopping the answer. The result says what was done, what was not, and how to undo what was done.
+6. The first step that fails, doesn't pass its check, or gets a no or no answer in time ends the plan. So does stopping the answer. The result says what was done, what was not, and how to undo what was done.
 
 `Approve` gets either a `Change` or a `Plan`. It must say no to anything it can't show. The server has nobody to ask yet, so it refuses plans like any change.
 
@@ -201,29 +201,38 @@ When a request needs several changes, such as setting up a development environme
 | Step | What is checked |
 |---|---|
 | System packages | The list of installed packages |
-| Service | Whether it runs a moment later, was really started again, or is set to start by itself |
-| Config file | The whole content |
+| Service | Whether it runs a moment later, was really started again, or is set to start by itself. A service that does one job and ends must have a new run ID from systemd. Without one, Tuxly says that it can't confirm the run. |
+| Config file | The whole content. The boot menu that is made from `/etc/default/grub` is not checked, and Tuxly says so. |
 | pip, npm, cargo | The installed version. For a virtual environment, also that its own Python works. |
 | Flathub app | The list of installed apps |
 | Vendor repository | The repository file and its key |
 | Clone, folder, download | That it is there, has the right origin and code, or has the SHA-256 of what was received |
 
-What to undo comes from comparing before and after, so it also covers a step that failed halfway.
+What to undo comes from comparing before and after, so it also covers a step that failed halfway. "Before" is recorded again right after the yes. If the user created the same folder or edited the same file while the question was open, that is their work, and Tuxly doesn't suggest to undo it. A tool that stops before it did anything raises `NothingDone`, so that nothing is suggested at all. A command to undo something is never shortened.
 
-**Backups first.** A change that could keep the computer from starting is only allowed in a plan if Tuxly can make a backup first. For `/etc/default/grub`, Tuxly copies the file to its own folder and compares the copy before the root helper is asked for anything. If that fails, the step is not made. The helper then makes its own backup too. Removing the boot loader or the kernel can't be backed up, so it can't be part of a plan. Tuxly has no tools that change disks or partitions.
+Not everything can be undone with a command. For system packages, the text also names other packages that were installed or updated, but Tuxly has no command to bring back an older version of them.
 
-**The note.** Everything that was done is saved as one note in the memory, with how to undo it, also when the plan stopped halfway or was interrupted. Editing a config file saves its own note as well, right when it happens, so the backup can be found even if Tuxly is killed.
+**Backups first.** A change that could keep the computer from starting is only allowed in a plan if Tuxly can make a backup first. For `/etc/default/grub`, Tuxly copies the file to its own folder and compares the copy before the root helper is asked for anything. If that fails, the step is not made. The helper then makes its own backup too, and that is the one to put back: only root can change it, while other programs of the user could change Tuxly's copy, and the boot menu tools run this file as root. Packages can't be backed up. So removing something that the system depends on, such as the kernel, the boot loader or the C library, can't be part of a plan, and neither can an installation that removes other packages. Tuxly has no tools that change disks or partitions.
 
-**Progress.** `Backend.ask` takes an optional `report` function, which gets a `PlanStep` when a step starts and when it ends:
+**The note.** Everything that was done is saved as one note in the memory, with how to undo it. It is updated before and after every change, so it is right even if the terminal is closed in the middle. Editing a config file saves its own note as well.
+
+**Text from the model.** Only the goal and the reasons come from the model. They are shown as its words, with a mark at every line and without extra spaces, so that they can't look like something Tuxly says.
+
+**Progress.** `Backend.ask` takes an optional `report` function. It only informs, so a problem in it changes nothing. It gets two kinds of objects.
+
+A `ChangeEnded` follows every approved change, also outside of a plan. It has the same `change` object that `approve` got, and its `result`, which is `None` if it was stopped halfway.
+
+A `PlanStep` comes when a step of a plan starts and when it ends:
 
 | Field | Meaning |
 |---|---|
+| `plan` | The same object that `approve` got |
 | `number`, `total` | Which step, and how many there are |
 | `action` | What the step does, such as "create the folder ~/dev" |
 | `status` | `running`, then `done`, `failed` or `declined` |
 | `message` | What the check found, or what went wrong |
 
-It is separate from the events of an answer, because it has to be shown before the question about that step. The terminal prints it. The server doesn't use it yet.
+Both are separate from the events of an answer, because a step has to be shown before the question about it. The terminal prints the steps. The server doesn't use this yet.
 
 ## Design rules
 
