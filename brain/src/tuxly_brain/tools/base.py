@@ -16,6 +16,10 @@ class ToolFailed(Exception):
     """The tool could not do its job. The message says why."""
 
 
+class NothingDone(ToolFailed):
+    """A change stopped before it did anything, so there is nothing to undo."""
+
+
 class ToolRefused(Exception):
     """The request is not allowed. The message is written so that the model can explain it."""
 
@@ -57,9 +61,10 @@ class Change:
     the user has approved, and does exactly what `command` says. `details` is shown in full, for
     example the lines of a file that change. `cancel` stops `make` when the user stops the answer.
 
-    `can_stop_startup` marks a change that could keep the computer from starting. `backup` saves
-    what is about to be replaced, before `make`, and returns where. A plan refuses the first
-    without the second.
+    `needs_backup` marks a change that could keep the computer from starting, or take away
+    something that the system depends on. `backup` saves what is about to be replaced, before
+    `make`. A plan refuses the first without the second. After `make`, `old_version` returns where
+    the file is that can be put back, if there is one.
     """
 
     command: str
@@ -70,23 +75,26 @@ class Change:
     reason: str = ""
     details: str = ""
     cancel: Callable[[], None] = lambda: None
-    can_stop_startup: bool = False
+    needs_backup: bool = False
     backup: Callable[[], str] | None = None
+    old_version: Callable[[], str | None] = lambda: None
 
 
 @dataclass(frozen=True)
 class Effect:
     """What a change should lead to, how to check that, and how to undo it.
 
-    Written by Tuxly from the arguments of a ChangeTool, just before the change, so that it can
-    compare before and after. Nothing here changes anything.
+    Written by Tuxly from the arguments of a ChangeTool. It remembers how things are at that moment,
+    so it is made once for the plan, and again right before the change. Nothing here changes
+    anything.
 
     `action`, `expected` and `undo` are parts of sentences: "create the folder ~/x", "~/x is
-    there", "delete the folder ~/x". `problem` says why the change can't work as things are now.
+    there", "delete the folder ~/x". `unchecked` is what Tuxly can't look at itself, and `problem`
+    says why the change can't work as things are now.
 
     `check` gets the text that the change returned, and raises ToolFailed if the change didn't
     really work. `undo_now` compares with how things were, and returns how to undo exactly what is
-    different, or nothing if there is no difference. It gets the path of the backup, if any.
+    different, or nothing if there is no difference. It gets the path of the old version, if any.
     """
 
     action: str
@@ -94,6 +102,7 @@ class Effect:
     undo: str
     check: Callable[[str], None]
     undo_now: Callable[[str | None], str]
+    unchecked: str = ""
     problem: str = ""
     # A file or folder that the change creates, and that must not be there before.
     creates: Path | None = None
@@ -118,6 +127,7 @@ class PlannedStep:
     needs_root: bool
     expected: str
     undo: str
+    unchecked: str = ""
     backup_first: bool = False
     reason: str = ""
     details: str = ""
@@ -141,6 +151,7 @@ class PlanStep:
     """How far a plan is. Sent when a step starts and when it ends."""
 
     type: ClassVar[str] = "plan_step"
+    plan: Plan
     number: int
     total: int
     action: str
@@ -149,11 +160,29 @@ class PlanStep:
     message: str = ""
 
 
+@dataclass(frozen=True)
+class ToolResult:
+    text: str
+    is_error: bool = False
+
+
+@dataclass(frozen=True)
+class ChangeEnded:
+    """How an approved change ended. `change` is the same object that the user was asked about.
+
+    `result` is None if it was stopped halfway, so that it may or may not have finished.
+    """
+
+    change: Change
+    result: ToolResult | None
+
+
 # Shows a change or a whole plan to the user, and returns True only if they say yes. It must say
 # no to anything it doesn't know how to show.
 Approve = Callable[[Change | Plan], Awaitable[bool]]
-# Tells the user how far a plan is.
-Report = Callable[[PlanStep], Awaitable[None]]
+# Tells the user how a change ended, or how far a plan is. It only informs: asking is left to
+# Approve, and a problem while reporting changes nothing.
+Report = Callable[[ChangeEnded | PlanStep], Awaitable[None]]
 
 
 @dataclass(frozen=True)
@@ -176,9 +205,3 @@ class ChangeTool:
     plan: Callable[..., Change | Plan]
     detail: Callable[[dict[str, Any]], Label | None] = lambda arguments: None
     effect: Callable[..., Effect] | None = None
-
-
-@dataclass(frozen=True)
-class ToolResult:
-    text: str
-    is_error: bool = False

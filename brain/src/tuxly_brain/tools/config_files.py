@@ -11,7 +11,16 @@ import time
 from pathlib import Path
 
 from . import memory_store
-from .base import Change, ChangeTool, Effect, Tool, ToolFailed, ToolInputError, ToolRefused
+from .base import (
+    Change,
+    ChangeTool,
+    Effect,
+    NothingDone,
+    Tool,
+    ToolFailed,
+    ToolInputError,
+    ToolRefused,
+)
 from .changing import REASON, check_reason, home, home_path, short
 from .redact import HIDDEN, redact
 from .root_helper import ask_helper
@@ -34,6 +43,8 @@ ROOT_FILES = {
     ),
 }
 GRUB = "/etc/default/grub"
+# Where the helper keeps old versions. Only root can read or change them.
+ROOT_BACKUPS = "/var/backups/tuxly"
 
 HOME_FILES = {
     ".bashrc", ".bash_profile", ".bash_aliases", ".profile", ".zshrc", ".zprofile", ".inputrc",
@@ -159,9 +170,9 @@ def _back_up(file: Path, current: bytes) -> str:
         shutil.copy2(file, backup)
         right = backup.read_bytes() == current
     except OSError as error:
-        raise ToolFailed(f"{file} was not changed, because the backup failed: {error}") from None
+        raise NothingDone(f"{file} was not changed, because the backup failed: {error}") from None
     if not right:
-        raise ToolFailed(f"{file} has changed since it was shown. Nothing was written.")
+        raise NothingDone(f"{file} has changed since it was shown. Nothing was written.")
     return str(backup)
 
 
@@ -183,7 +194,7 @@ def _write_own(
     `backup` is where the old version already is, if a plan has saved it before.
     """
     if _read(file) != current:
-        raise ToolFailed(f"{file} has changed since it was shown. Nothing was written.")
+        raise NothingDone(f"{file} has changed since it was shown. Nothing was written.")
     if current is not None and backup is None:
         backup = _back_up(file, current)
     try:
@@ -207,10 +218,16 @@ def _write_own(
     return backup
 
 
+def _note_text(reason: str) -> str:
+    if not reason:
+        return "Changed as approved."
+    return f"The reason, in the model's words: {redact(reason)}"
+
+
 def _save_note(path: str, reason: str, backup: str | None) -> str:
     """The change is already made, so a problem with the memory must not look like a failure."""
     try:
-        memory_store.save_note(f"Edited {path}", redact(reason) or "Changed as approved.", backup)
+        memory_store.save_note(f"Edited {path}", _note_text(reason), backup)
     except ToolFailed as error:
         return f"This could not be noted in Tuxly's memory: {error}"
     return "The change is noted in Tuxly's memory."
@@ -226,7 +243,10 @@ def edit_config_file(path: str, new_text: str, reason: str, old_text: str = "") 
         raise ToolInputError("the file would not change, or would become too large")
     shown = str(file) if needs_root else short(file)
     diff = _diff(shown, old or "", new)
+    # A copy that Tuxly made itself, and the old version that can be put back. For a file of the
+    # system they differ: only the helper's backup is safe from other programs of this user.
     saved: str | None = None
+    old_version: str | None = None
 
     def back_up() -> str:
         nonlocal saved
@@ -244,7 +264,8 @@ def edit_config_file(path: str, new_text: str, reason: str, old_text: str = "") 
         ).backup
 
     def make() -> str:
-        backup = write()
+        nonlocal old_version
+        backup = old_version = write()
         lines = [f"Wrote {shown}."]
         if backup:
             lines.append(f"Backup of the old version: {backup}")
@@ -278,8 +299,9 @@ def edit_config_file(path: str, new_text: str, reason: str, old_text: str = "") 
         make=make,
         reason=reason,
         details=diff,
-        can_stop_startup=shown == GRUB,
+        needs_backup=shown == GRUB,
         backup=None if current is None else back_up,
+        old_version=lambda: old_version if needs_root else old_version or saved,
     )
 
 
@@ -295,20 +317,34 @@ def _edited(path: str, new_text: str, old_text: str = "") -> Effect:
         if _read(file) != new.encode():
             raise ToolFailed(f"{shown} doesn't have the new content.")
 
-    def undo_now(backup: str | None) -> str:
-        if _read(file) == current:
+    def undo_now(old_version: str | None) -> str:
+        now = _read(file)
+        if now == current:
             return ""
+        if now != new.encode():
+            other = "because something else changed it too"
+            if current is None:
+                return f"look at {shown} by hand, {other}"
+            # Without an old version nothing was written, so all of this is someone else's.
+            return f"compare {shown} with {old_version} by hand, {other}" if old_version else ""
         if current is None:
             return delete
-        return f"run `{_undo_command(file, backup, needs_root)}`" if backup else undo
+        return f"run `{_undo_command(file, old_version, needs_root)}`" if old_version else undo
 
-    undo = f"put the backup of {shown} back" + (" and rebuild the boot menu" if is_grub else "")
-    expected = f"{shown} has exactly the new content"
+    undo = f"put the backup of {shown} back"
+    if needs_root:
+        undo += f", which is in {ROOT_BACKUPS}"
     if is_grub:
-        expected += ", and the boot menu was rebuilt. How it looks only shows at the next startup"
+        undo += ", and rebuild the boot menu"
     return Effect(
         action=f"{'create' if current is None else 'change'} {shown}",
-        expected=expected,
+        expected=f"{shown} has exactly the new content",
+        unchecked=(
+            "the boot menu itself. The helper reports whether rebuilding it worked, and how it "
+            "looks shows at the next startup"
+            if is_grub
+            else ""
+        ),
         undo=delete if current is None else undo,
         check=check,
         undo_now=undo_now,

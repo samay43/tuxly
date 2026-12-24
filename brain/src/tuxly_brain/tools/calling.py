@@ -1,13 +1,17 @@
 """How every tool is called, by itself or as a step of a plan."""
 
 import asyncio
+import logging
 from collections.abc import Callable
 from typing import Any, TypeVar
 
 from .base import (
     Approve,
     Change,
+    ChangeEnded,
     ChangeTool,
+    PlanStep,
+    Report,
     Tool,
     ToolFailed,
     ToolInputError,
@@ -17,6 +21,9 @@ from .base import (
 from .redact import redact
 
 T = TypeVar("T")
+logger = logging.getLogger(__name__)
+# asyncio itself doesn't keep tasks alive.
+_reporting: set[asyncio.Task[None]] = set()
 
 
 def problem_with(tool: Tool | ChangeTool, arguments: dict[str, Any]) -> str | None:
@@ -46,8 +53,20 @@ def call(function: Callable[..., T], *args: Any, **arguments: Any) -> T | ToolRe
         return ToolResult(explain(error), is_error=True)
 
 
-async def make_if_approved(change: Change, approve: Approve) -> ToolResult | None:
-    """Ask, and make the change after a yes. Returns None if there was none.
+async def tell(report: Report | None, event: ChangeEnded | PlanStep) -> None:
+    """Report something. A change that is made stays made, so a problem here must not hide it."""
+    if report is None:
+        return
+    try:
+        await report(event)
+    except Exception:
+        logger.exception("Could not report how a change went")
+
+
+async def make_if_approved(
+    change: Change, approve: Approve, report: Report | None = None
+) -> ToolResult | None:
+    """Ask, make the change after a yes, and report how it ended. Returns None without a yes.
 
     This is the only place that makes a change.
     """
@@ -58,5 +77,15 @@ async def make_if_approved(change: Change, approve: Approve) -> ToolResult | Non
         result = await asyncio.to_thread(call, change.make)
     except asyncio.CancelledError:
         change.cancel()
+        # Not waited for, so that stopping never takes longer because of this.
+        task = asyncio.create_task(tell(report, ChangeEnded(change, None)))
+        _reporting.add(task)
+        task.add_done_callback(_reporting.discard)
         raise
-    return result if isinstance(result, ToolResult) else ToolResult(redact(result))
+    except Exception:
+        await tell(report, ChangeEnded(change, None))
+        raise
+    if not isinstance(result, ToolResult):
+        result = ToolResult(redact(result))
+    await tell(report, ChangeEnded(change, result))
+    return result

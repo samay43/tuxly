@@ -89,27 +89,34 @@ def _is_enabled(state: dict[str, str]) -> bool:
 def _changed(operation: str, service: str) -> Effect:
     unit = _unit(operation, service)
     before = _state(unit)
+    if before.get("LoadState") == "masked" and operation in ("start", "restart", "enable"):
+        raise ToolRefused(f"{unit} is masked, which means that it was blocked on purpose.")
     problem = ""
     if before.get("LoadState") == "not-found":
         problem = f"There is no {unit} on this computer."
-    elif before.get("LoadState") == "masked" and operation in ("start", "restart", "enable"):
-        problem = f"{unit} is masked, which means that it was blocked on purpose."
+    # These do one job and end, so not running any more is normal, and stopping undoes nothing.
+    one_job = before.get("Type") == "oneshot" and operation in ("start", "restart")
+
+    def ran_again(state: dict[str, str]) -> bool:
+        """systemd gives each run its own ID. It is empty if systemd remembers no run."""
+        return state.get("InvocationID", "") not in ("", before.get("InvocationID"))
 
     def check(result: str) -> None:
         if operation in ("start", "restart", "stop"):
             time.sleep(SETTLE_SECONDS)
         state = _state(unit)
         if operation in ("start", "restart"):
-            # These do one job and end, so not running any more is normal.
-            finished = (
+            ended_well = (
                 state.get("Type") == "oneshot"
                 and state["ActiveState"] == "inactive"
                 and state.get("Result") == "success"
             )
-            worked = _runs(state) or finished
-            # systemd gives each run its own ID.
-            same_run = state.get("InvocationID") == before.get("InvocationID")
-            if operation == "restart" and _runs(before) and _runs(state) and same_run:
+            worked = _runs(state) or ended_well
+            if ended_well and not ran_again(state):
+                raise ToolFailed(
+                    f"Tuxly can't confirm that {unit} ran. It shows no error, but no new run."
+                )
+            if operation == "restart" and _runs(before) and _runs(state) and not ran_again(state):
                 raise ToolFailed(f"{unit} is running, but it was not restarted.")
         elif operation == "stop":
             worked = state["ActiveState"] in ("inactive", "failed")
@@ -119,8 +126,10 @@ def _changed(operation: str, service: str) -> Effect:
             now = f"{state['ActiveState']}, {state.get('UnitFileState') or 'no startup setting'}"
             raise ToolFailed(f"{unit} is not as expected. It is now: {now}.")
 
-    def undo_now(backup: str | None) -> str:
+    def undo_now(old_version: str | None) -> str:
         state = _state(unit)
+        if one_job:
+            return undo if ran_again(state) else ""
         words = []
         if _runs(state) is not _runs(before):
             words.append("start" if _runs(before) else "stop")
@@ -130,6 +139,19 @@ def _changed(operation: str, service: str) -> Effect:
         return f"run {commands}" if commands else ""
 
     opposite = {"start": "stop", "stop": "start", "enable": "disable", "disable": "enable"}
+    same_already = (
+        _runs(before) is (operation == "start")
+        if operation in ("start", "stop")
+        else _is_enabled(before) is (operation == "enable")
+    )
+    if one_job:
+        undo = f"not possible by stopping it, because {unit} does one job and ends"
+    elif operation == "restart":
+        undo = "not needed, because a restart changes no settings"
+    elif same_already:
+        undo = "not needed, because it is like that already"
+    else:
+        undo = f"run `sudo systemctl {opposite[operation]} {unit}`"
     return Effect(
         action=f"{operation} {unit}",
         expected={
@@ -139,11 +161,7 @@ def _changed(operation: str, service: str) -> Effect:
             "enable": f"{unit} is set to start by itself",
             "disable": f"{unit} is not set to start by itself",
         }[operation],
-        undo=(
-            f"run `sudo systemctl {opposite[operation]} {unit}`"
-            if operation in opposite
-            else "not needed, because a restart changes no settings"
-        ),
+        undo=undo,
         check=check,
         undo_now=undo_now,
         problem=problem,

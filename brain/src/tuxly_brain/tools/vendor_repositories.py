@@ -97,7 +97,7 @@ def _added(name: str) -> Effect:
         if url not in content or not key:
             raise ToolFailed(f"{path} or its signing key doesn't have the expected content.")
 
-    def undo_now(backup: str | None) -> str:
+    def undo_now(old_version: str | None) -> str:
         there = [file for file in new if Path(file).exists()]
         return f"run `sudo rm {' '.join(there)}`" if there else ""
 

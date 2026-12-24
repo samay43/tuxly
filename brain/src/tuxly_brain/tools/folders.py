@@ -4,7 +4,7 @@ import os
 import shlex
 import stat
 
-from .base import Change, ChangeTool, Effect, Tool, ToolFailed, ToolRefused
+from .base import Change, ChangeTool, Effect, NothingDone, Tool, ToolFailed, ToolRefused
 from .changing import REASON, check_reason, home_path, is_hidden, short, undo_new_folder
 from .runner import section
 
@@ -67,6 +67,8 @@ def create_folder(path: str, reason: str) -> Change:
     def make() -> str:
         try:
             folder.mkdir(parents=True)
+        except FileExistsError:
+            raise NothingDone(f"{short(folder)} already exists, so it was not created.") from None
         except OSError as error:
             raise ToolFailed(f"Could not create {short(folder)}: {error.strerror}") from None
         return f"Created {short(folder)}."
@@ -83,7 +85,7 @@ def create_folder(path: str, reason: str) -> Change:
 
 def _created(path: str) -> Effect:
     folder = home_path(path)
-    undo = undo_new_folder(folder)
+    undo, undo_now = undo_new_folder(folder)
 
     def check(result: str) -> None:
         if not folder.is_dir():
@@ -94,7 +96,7 @@ def _created(path: str) -> Effect:
         expected=f"the folder {short(folder)} is there",
         undo=undo,
         check=check,
-        undo_now=lambda backup: undo if folder.exists() else "",
+        undo_now=undo_now,
         creates=folder,
     )
 

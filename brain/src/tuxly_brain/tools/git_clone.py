@@ -73,7 +73,7 @@ def clone_repository(url: str, reason: str, folder: str = "~/Projects") -> Chang
 def _cloned(url: str, folder: str = "~/Projects") -> Effect:
     address, name = _repository(url)
     target = home_path(folder) / name
-    undo = undo_new_folder(target)
+    undo, undo_now = undo_new_folder(target)
 
     def check(result: str) -> None:
         git = ["git", "--git-dir", str(target / ".git")]
@@ -88,7 +88,7 @@ def _cloned(url: str, folder: str = "~/Projects") -> Effect:
         expected=f"{short(target)} has the code from {address}",
         undo=undo,
         check=check,
-        undo_now=lambda backup: undo if target.exists() else "",
+        undo_now=undo_now,
         problem="" if is_there("git", user_path=True) else "git is not installed.",
         creates=target,
     )

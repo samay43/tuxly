@@ -10,7 +10,7 @@ from contextlib import aclosing, suppress
 from . import __version__
 from .backends import Backend, Done, Failed, ToolStarted
 from .backends.conversation import Conversation
-from .terminal import show_plan_step, terminal_approval
+from .terminal import show_progress, terminal_approval
 
 API_KEY_WARNING = (
     "warning: ANTHROPIC_API_KEY is set, so it will be used instead of your Claude login and the "
@@ -112,7 +112,7 @@ def run_memory(args: argparse.Namespace) -> int:
 
 async def ask(backend: Backend, question: str, conversation: Conversation | None = None) -> int:
     """Print the answer to stdout, and progress to stderr so that it can be piped away."""
-    answer = backend.ask(question, terminal_approval(), conversation, show_plan_step)
+    answer = backend.ask(question, terminal_approval(), conversation, show_progress)
     async with aclosing(answer) as events:
         async for event in events:
             match event:

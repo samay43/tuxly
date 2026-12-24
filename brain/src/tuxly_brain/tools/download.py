@@ -10,7 +10,7 @@ from http.client import HTTPException
 from typing import Any
 from urllib.parse import unquote
 
-from .base import Change, ChangeTool, Effect, ToolFailed, ToolInputError, ToolRefused
+from .base import Change, ChangeTool, Effect, NothingDone, ToolFailed, ToolInputError, ToolRefused
 from .changing import REASON, check_reason, home_path, short
 from .folders import readable_size
 from .web import CODE_HOSTS, check_url, open_url
@@ -64,17 +64,17 @@ def download_file(url: str, reason: str) -> Change:
                 expected = response.headers.get("Content-Length")
                 while chunk := response.read(CHUNK):
                     if stopped.is_set():
-                        raise ToolFailed("The download was stopped. Nothing was saved.")
+                        raise NothingDone("The download was stopped. Nothing was saved.")
                     size += len(chunk)
                     if size > limit:
-                        raise ToolFailed(
+                        raise NothingDone(
                             f"Stopped after {readable_size(size)}, because the file is too large "
                             "or the disk is nearly full. Nothing was saved."
                         )
                     digest.update(chunk)
                     file.write(chunk)
                 if expected is not None and expected.isdigit() and int(expected) != size:
-                    raise ToolFailed("The download was cut off. Nothing was saved.")
+                    raise NothingDone("The download was cut off. Nothing was saved.")
                 file.flush()
                 # Readable, but never executable.
                 os.chmod(file.name, 0o644)
@@ -83,7 +83,7 @@ def download_file(url: str, reason: str) -> Change:
         except FileExistsError:
             raise ToolRefused(f"{short(target)} already exists.") from None
         except (OSError, HTTPException) as error:
-            raise ToolFailed(f"The download failed: {error}. Nothing was saved.") from None
+            raise NothingDone(f"The download failed: {error}. Nothing was saved.") from None
         return (
             f"Saved as {short(target)}. It was not opened or run.\n"
             f"Size: {readable_size(size)} ({size} bytes)\n"
@@ -105,6 +105,7 @@ def download_file(url: str, reason: str) -> Change:
 
 def _saved(url: str) -> Effect:
     target = home_path("~/Downloads") / _file_name(url)
+    was_there = target.exists() or target.is_symlink()
     undo = f"delete the file {short(target)}"
 
     def check(result: str) -> None:
@@ -121,7 +122,7 @@ def _saved(url: str) -> Effect:
         expected=f"{short(target)} is there, with the SHA-256 of what was downloaded",
         undo=undo,
         check=check,
-        undo_now=lambda backup: undo if target.exists() else "",
+        undo_now=lambda old_version: undo if target.exists() and not was_there else "",
         creates=target,
     )
 

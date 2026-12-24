@@ -1,14 +1,25 @@
 """Asks for approval in the terminal, and shows how far a plan is."""
 
 import asyncio
+import shutil
 import sys
+import textwrap
 
-from .tools import Approve, Change, Plan, PlannedStep, PlanStep
+from .tools import Approve, Change, ChangeEnded, Plan, PlannedStep, PlanStep
 
 YES = ("y", "yes")
 PASSWORD = "the system may ask for it. Tuxly never sees it."
 # Longer ones, such as lists of packages, are shown in full when the step is about to be made.
 MAX_PLAN_DETAILS = 12
+
+
+def _model_says(label: str, text: str, indent: int) -> list[str]:
+    """Text from the model. Every line is marked, so that none can pass for Tuxly's own words."""
+    mark = f"{' ' * (indent + 4)}> "
+    # Wrapped here, because the terminal would continue a long line at its left edge.
+    width = max(30, min(100, shutil.get_terminal_size().columns - 1))
+    lines = textwrap.wrap(text, width, initial_indent=mark, subsequent_indent=mark)
+    return [f"{' ' * indent}{label}, in the model's words:", *lines]
 
 
 def describe(change: Change) -> str:
@@ -24,7 +35,7 @@ def describe(change: Change) -> str:
         lines += [*(f"    {line}" for line in change.details.splitlines()), ""]
     lines.append(f"  What it does: {change.explanation}")
     if change.reason:
-        lines.append(f"  Why:          {change.reason}")
+        lines += _model_says("Why", change.reason, 2)
     lines.append(f"  Risk:         {change.risk}")
     if change.needs_root:
         lines.append(f"  Password:     {PASSWORD}")
@@ -42,19 +53,22 @@ def _describe_step(number: int, step: PlannedStep) -> list[str]:
         lines += [*(f"         {line}" for line in details), ""]
     lines.append(f"     What it does: {step.explanation}")
     if step.reason:
-        lines.append(f"     Why:          {step.reason}")
+        lines += _model_says("Why", step.reason, 5)
     lines.append(f"     Risk:         {step.risk or 'not known yet, shown before this step'}")
     if step.needs_root:
         lines.append(f"     Password:     {PASSWORD}")
     if step.backup_first:
         lines.append("     Backup:       made first. Without it, this step is not made.")
     lines.append(f"     Check after:  {step.expected}")
+    if step.unchecked:
+        lines.append(f"     Not checked:  {step.unchecked}")
     lines.append(f"     To undo:      {step.undo}")
     return lines
 
 
 def describe_plan(plan: Plan) -> str:
-    lines = ["", f"Tuxly proposes a plan with {len(plan.steps)} steps:", "", f"  Goal: {plan.goal}"]
+    lines = ["", f"Tuxly proposes a plan with {len(plan.steps)} steps.", ""]
+    lines += _model_says("Goal", plan.goal, 2)
     for number, step in enumerate(plan.steps, 1):
         lines += _describe_step(number, step)
     return "\n".join(
@@ -67,7 +81,10 @@ def describe_plan(plan: Plan) -> str:
     )
 
 
-async def show_plan_step(step: PlanStep) -> None:
+async def show_progress(step: ChangeEnded | PlanStep) -> None:
+    if not isinstance(step, PlanStep):
+        # How a change ended is in the answer, and in the next line about the plan.
+        return
     start = f"Step {step.number} of {step.total}"
     match step.status:
         case "running":

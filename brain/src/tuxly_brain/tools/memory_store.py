@@ -111,12 +111,29 @@ def load_notes(search: str = "", limit: int = -1) -> list[Note]:
     return [Note(*row[:3], datetime.fromisoformat(row[3])) for row in rows]
 
 
-def save_note(task: str, result: str, backup: str | None = None) -> None:
+def save_note(task: str, result: str, backup: str | None = None) -> int:
+    """Returns the note's ID."""
     with _open() as database:
-        database.execute(
+        cursor = database.execute(
             "INSERT INTO notes (task, result, backup, created_at) VALUES (?, ?, ?, ?)",
             (task, result, backup, _now()),
         )
+    return cursor.lastrowid or 0
+
+
+def update_note(note: int, task: str, result: str, backup: str | None) -> bool:
+    """Returns False if the note is gone. After `clear`, its ID can belong to another task."""
+    with _open() as database:
+        cursor = database.execute(
+            "UPDATE notes SET result = ?, backup = ? WHERE id = ? AND task = ?",
+            (result, backup, note, task),
+        )
+    return cursor.rowcount > 0
+
+
+def delete_note(note: int, task: str) -> None:
+    with _open() as database:
+        database.execute("DELETE FROM notes WHERE id = ? AND task = ?", (note, task))
 
 
 def load_preferences() -> dict[str, str]:

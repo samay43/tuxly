@@ -136,8 +136,9 @@ class Backend(ABC):
 
         `approve` asks the user about each change. Without it, nothing can be changed.
         With `conversation`, the model sees what was said before, and this is added to it.
-        `report` hears about each step of a plan. It isn't an event, because it has to be shown
-        before the question about that step, and events can arrive after it.
+        `report` hears how each approved change ended, and about each step of a plan. These aren't
+        events, because a step has to be shown before the question about it, and events can arrive
+        after that.
         """
         if conversation is None:
             turn, prompt = Turn(question), question

@@ -14,6 +14,7 @@ from tuxly_brain.tools import (
     TOOLS,
     Change,
     ChangeTool,
+    NothingDone,
     ToolFailed,
     ToolInputError,
     ToolRefused,
@@ -205,6 +206,8 @@ def test_the_request_goes_to_the_helper_through_pkexec(pkexec):
     [
         (126, "", "password window was closed"),
         (127, "", "did not give permission"),
+        (1, "", "a part of the change may be done"),
+        (-9, "", "a part of the change may be done"),
         (0, "", "no clear answer"),
         (0, "[]", "no clear answer"),
         (0, '{"status": "outdated", "message": ""}', "must be updated"),
@@ -216,6 +219,23 @@ def test_helper_problems_are_explained(pkexec, code, output, message):
     pkexec(code, output)
     with pytest.raises(ToolFailed, match=message):
         root_helper.ask_helper("reload_services")
+
+
+def test_only_a_sure_answer_counts_as_nothing_done(pkexec):
+    """A plan tells the user that there is nothing to undo then."""
+    for code, output, sure in [
+        (126, "", True),
+        (127, "", True),
+        (0, '{"status": "refused", "message": ""}', True),
+        (0, '{"status": "failed", "message": ""}', False),
+        (0, "", False),
+        (1, "", False),
+        (-9, "", False),
+    ]:
+        pkexec(code, output)
+        with pytest.raises(ToolFailed) as caught:
+            root_helper.ask_helper("reload_services")
+        assert isinstance(caught.value, NothingDone) is sure, (code, output)
 
 
 def test_a_missing_helper_is_explained(monkeypatch):

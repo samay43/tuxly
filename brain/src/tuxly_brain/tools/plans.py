@@ -8,7 +8,9 @@ first step that doesn't work, or that the user says no to, ends the plan.
 
 import asyncio
 import json
-from collections.abc import Mapping, Sequence
+import re
+import threading
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -19,6 +21,7 @@ from .base import (
     Change,
     ChangeTool,
     Effect,
+    NothingDone,
     Plan,
     PlannedStep,
     PlanStep,
@@ -28,7 +31,7 @@ from .base import (
     ToolRefused,
     ToolResult,
 )
-from .calling import call, explain, make_if_approved, problem_with
+from .calling import call, explain, make_if_approved, problem_with, tell
 from .changing import check_reason
 from .redact import redact
 
@@ -37,22 +40,34 @@ EDIT = "edit_config_file"
 MIN_STEPS = 2
 MAX_STEPS = 8
 MAX_GOAL = 150
-MAX_PROBLEM = 600
+# Long enough for the end of what an installer prints, and for the paths in an undo command.
+MAX_PROBLEM = 4000
 RISKS = ("low", "medium", "high")
 
 NO_BACKUP = (
-    "this could keep the computer from starting, and Tuxly can't make a backup of it first. So it "
-    "can't be a step of a plan."
+    "this could keep the computer from starting or take away something that the system depends on, "
+    "and Tuxly can't make a backup of it first. So it can't be a step of a plan."
 )
 SAID_NO = (
-    "Nothing was changed: the person said no to the plan. Respect that: don't make its changes one "
-    "by one or propose the same plan again. Finish your answer without it."
+    "Nothing was changed: the person said no to the plan, or didn't answer in time. Respect that: "
+    "don't make its changes one by one or propose the same plan again. Finish your answer without "
+    "it."
 )
 WHAT_NOW = (
     "Tell the person what was done, what was not, and how to undo what was done. Say nothing more "
     "than what is written here. Don't make the remaining changes in another way. You can look into "
     "what went wrong with tools that only read, and suggest what to do next."
 )
+
+
+# What brings a program that a step needs, on Fedora and on Ubuntu and Debian.
+BRINGS = {
+    "pip": re.compile(r"python3[\d.]*(-(venv|full|pip))?"),
+    "npm": re.compile(r"npm|nodejs[\d.]*(-npm)?"),
+    "cargo": re.compile(r"cargo(-[\d.]+)?|rust-all"),
+    "git": re.compile(r"git(-core)?"),
+    "flatpak": re.compile(r"flatpak"),
+}
 
 
 # Making a plan
@@ -73,7 +88,7 @@ def _prepare(tool: ChangeTool, arguments: dict[str, Any]) -> tuple[Change, Effec
     change = tool.plan(**arguments)
     if not isinstance(change, Change):
         raise ToolRefused("a plan can't be a step of a plan.")
-    if change.can_stop_startup and change.backup is None:
+    if change.needs_backup and change.backup is None:
         raise ToolRefused(NO_BACKUP)
     effect = _effect(tool, arguments)
     if effect.problem:
@@ -82,27 +97,26 @@ def _prepare(tool: ChangeTool, arguments: dict[str, Any]) -> tuple[Change, Effec
 
 
 def _waits_for(name: str, arguments: dict[str, Any], earlier: Sequence[PlannedStep]) -> int | None:
-    """The number of an earlier step that could be what this one still needs."""
+    """The number of an earlier step that could bring what this one still needs."""
     for number, step in enumerate(earlier, 1):
         given = _arguments(step)
-        installs = given["packages"] if step.tool == "system_packages" else []
-        if step.tool == "system_packages" and given["operation"] != "install":
-            continue
+        installs = step.tool == "system_packages" and given["operation"] == "install"
         match name:
             case "system_packages":
                 # The vendor's packages are unknown until its repository is there.
                 helps = step.tool == "add_vendor_repository"
-            case "flatpak_app":
-                helps = "flatpak" in installs
-            case "clone_repository":
-                helps = "git" in installs
-            case "developer_packages":
-                # Without an environment, pip is blocked whatever is installed.
-                helps = bool(installs) and (
-                    arguments["manager"] != "pip" or bool(arguments.get("environment"))
-                )
             case "change_service":
-                helps = bool(installs)
+                # The name of a package doesn't say which services it has.
+                helps = installs
+            case "developer_packages" if arguments["manager"] == "pip" and not arguments.get(
+                "environment"
+            ):
+                # Then pip is blocked, whatever is installed.
+                helps = False
+            case "flatpak_app" | "clone_repository" | "developer_packages":
+                program = {"flatpak_app": "flatpak", "clone_repository": "git"}.get(name)
+                brings = BRINGS[program or arguments["manager"]]
+                helps = installs and any(map(brings.fullmatch, given["packages"]))
             case _:
                 helps = False
         if helps:
@@ -110,10 +124,10 @@ def _waits_for(name: str, arguments: dict[str, Any], earlier: Sequence[PlannedSt
     return None
 
 
-def _one_line(text: str, limit: int = MAX_PROBLEM) -> str:
+def _one_line(text: str, limit: int | None = MAX_PROBLEM) -> str:
     """Output of commands can have line breaks and characters that move the cursor."""
     line = " ".join("".join(char if char.isprintable() else " " for char in text).split())
-    return line if len(line) <= limit else f"{line[:limit]}..."
+    return line if limit is None or len(line) <= limit else f"{line[:limit]}..."
 
 
 def _plan_step(
@@ -133,12 +147,13 @@ def _plan_step(
             **common,
             action=effect.action,
             command="",
-            explanation=f"Can only be worked out after step {number}. "
-            f"For now: {_one_line(redact(str(error)), 200)}",
+            explanation=f"Not possible yet: {_one_line(redact(str(error)), 200)} It may be after "
+            f"step {number}. If it isn't, the plan stops there.",
             risk=None,
             needs_root=tool.name in ("system_packages", "change_service"),
             expected=effect.expected,
             undo=effect.undo,
+            unchecked=effect.unchecked,
             reason=reason,
             waits_for=number,
         ), effect
@@ -151,6 +166,7 @@ def _plan_step(
         needs_root=change.needs_root,
         expected=effect.expected,
         undo=effect.undo,
+        unchecked=effect.unchecked,
         backup_first=change.backup is not None,
         reason=change.reason,
         details=change.details,
@@ -212,7 +228,8 @@ def make_plan(tools: Mapping[str, ChangeTool], goal: Any, steps: Any) -> Plan:
                 f"Step {number}: {_one_line(explain(error))}\n"
                 "Correct the plan and propose it again. Leave out steps that are not needed."
             ) from None
-    return Plan(goal.strip(), tuple(planned))
+    # Many spaces could push a part of it to where Tuxly's own words are.
+    return Plan(" ".join(goal.split()), tuple(planned))
 
 
 # Running it
@@ -229,15 +246,131 @@ class _Run:
     number: int
     step: PlannedStep
     state: Literal["waiting", "asking", "running", "made", "done", "failed", "declined"] = "waiting"
-    # Did the change start? A step can also fail before that.
-    tried: bool = False
+    # For a failed step: is it certain that it did nothing?
+    did_nothing: bool = False
     problem: str = ""
     result: str = ""
     # Empty if nothing is different from before, and None if nobody has looked.
     undo: str | None = None
-    # How to undo the step in general, as known just before it.
-    usual_undo: str = ""
-    backup: str | None = None
+    # As things were right before the change.
+    effect: Effect | None = None
+    old_version: Callable[[], str | None] = lambda: None
+
+
+def _did_something(run: _Run) -> bool:
+    """Is anything different because of this step, or could it be?"""
+    if run.state == "failed":
+        return not run.did_nothing and run.undo != ""
+    return run.state in ("running", "made", "done")
+
+
+def _describe(run: _Run) -> str:
+    """What happened to a step, in words that claim no more than what is known."""
+    # The second edit of a new file doesn't create it any more.
+    action = run.effect.action if run.effect else run.step.action
+    if run.undo is None:
+        # What is known beforehand, for when Tuxly could not look at what is different.
+        undo = f"To undo it, if needed: {run.effect.undo if run.effect else run.step.undo}."
+        if old_version := run.old_version():
+            undo += f" The old version is in {old_version}."
+    elif run.undo:
+        undo = f"To undo it: {run.undo}."
+    else:
+        undo = "There is nothing to undo, because Tuxly sees no difference from before."
+    match run.state:
+        case "done":
+            unchecked = f" Not checked: {run.step.unchecked}." if run.step.unchecked else ""
+            return f"Done and checked: {action}.{unchecked} {undo}"
+        case "made":
+            what = "Made, but the check failed" if run.problem else "Made, but not checked"
+            return f"{what}: {action}. {undo}"
+        case "running":
+            return (
+                "Stopped while it was being made, so it may be done, or only in part: "
+                f"{action}. {undo}"
+            )
+        case "failed" if _did_something(run):
+            return (
+                f"Failed, but a part of it may be done: {action}. Look first whether that is "
+                f"really from this step. {undo}"
+            )
+        case "failed":
+            return f"Failed, and changed nothing that Tuxly can see: {action}."
+        case "declined":
+            return f"Not done, because the person said no or didn't answer in time: {action}."
+    return f"Not started: {action}."
+
+
+class _Record:
+    """What happened to all steps, and the one note about it in the memory.
+
+    The note is written before a change is made and again after it. So it is right even if the
+    terminal is closed, or if a change is finished after the user stopped the answer.
+    """
+
+    def __init__(self, plan: Plan) -> None:
+        self.runs = [_Run(number, step) for number, step in enumerate(plan.steps, 1)]
+        self.task = redact(f"Plan, in the model's words: {plan.goal}")
+        self.note: int | None = None
+        self.problem = ""
+        # Changes are made in another thread than the one that asks.
+        self.lock = threading.Lock()
+
+    def save(self) -> None:
+        with self.lock:
+            try:
+                self._save()
+                self.problem = ""
+            except ToolFailed as error:
+                # The changes are made, so this must not look like a failure of the plan.
+                self.problem = str(error)
+
+    def _save(self) -> None:
+        runs = self.runs
+        if not any(map(_did_something, runs)):
+            if self.note is not None:
+                memory_store.delete_note(self.note, self.task)
+                self.note = None
+            return
+        done = sum(run.state == "done" for run in runs)
+        start = (
+            "All steps were done." if done == len(runs) else f"{done} of {len(runs)} steps done."
+        )
+        steps = " ".join(f"({run.number}) {_describe(run)}" for run in runs)
+        # Not shortened, because half a command is worse than none.
+        text = _one_line(redact(f"{start} {steps} Undo the last step first."), limit=None)
+        old = [run.old_version() for run in runs if _did_something(run)]
+        # The others are in the text.
+        backup = next(filter(None, old), None)
+        if self.note is None or not memory_store.update_note(self.note, self.task, text, backup):
+            self.note = memory_store.save_note(self.task, text, backup)
+
+    def summary(self) -> str:
+        runs, total = self.runs, len(self.runs)
+        last = next((run for run in runs if run.state != "done"), None)
+        if last is None:
+            lines = [f"The plan is finished. All {total} steps were done and checked."]
+        else:
+            lines = [f"The plan stopped at step {last.number} of {total}. No later step was done."]
+        lines += [f"{run.number}. {_describe(run)}" for run in runs]
+        if last is not None and last.problem:
+            lines.append(f"What went wrong in step {last.number}: {last.problem}")
+        if not any(map(_did_something, runs)):
+            lines.append("Nothing was changed, so there is nothing to undo.")
+        else:
+            if any(run.undo != "" for run in runs if _did_something(run)):
+                lines.append("To undo everything, start with the last step that was done.")
+            lines.append(
+                f"This could not be noted in Tuxly's memory: {self.problem}"
+                if self.problem
+                else "What was done, and how to undo it, is noted in Tuxly's memory."
+            )
+        if last is not None:
+            lines.append(WHAT_NOW)
+        results = [f"Step {run.number}: {_one_line(run.result)}" for run in runs if run.result]
+        if results:
+            lines += ["", "What the steps returned:", *results]
+        return redact("\n".join(lines))
 
 
 def _compared(step: PlannedStep, change: Change) -> Change:
@@ -246,136 +379,80 @@ def _compared(step: PlannedStep, change: Change) -> Change:
         note = "The plan could not show this in full yet."
     elif change.command != step.command or RISKS.index(change.risk) > RISKS.index(step.risk):
         note = f"This is NOT what the plan showed, which was `{step.command}` ({step.risk} risk)."
+    elif change.details != step.details:
+        # Also when an earlier step of the plan has changed the same file.
+        note = "The details are not the same as in the plan, because something has changed since."
     else:
         return change
     return replace(change, explanation=f"{change.explanation} {note}")
 
 
-def _with_backup(change: Change, run: _Run) -> Change:
-    """Make the backup first. If that fails, the change is not made."""
-    if change.backup is None:
-        return change
-    back_up = change.backup
+def _recorded(change: Change, tool: ChangeTool, run: _Run, record: _Record) -> Change:
+    """The same change, which also makes the backup first and keeps track of what happens."""
 
     def make() -> str:
-        run.backup = back_up()
-        return change.make()
+        try:
+            # The user may have worked on the same thing while the question was open. That is
+            # theirs, so what is there now is what counts as before.
+            run.effect = _effect(tool, _arguments(run.step))
+            if change.backup is not None:
+                change.backup()
+        except (ToolInputError, ToolRefused, ToolFailed) as error:
+            run.state, run.did_nothing, run.problem = "failed", True, explain(error)
+            raise
+        record.save()
+        try:
+            result = change.make()
+        except (ToolInputError, ToolRefused, ToolFailed) as error:
+            # A refusal comes from a last look before the change.
+            run.did_nothing = isinstance(error, NothingDone | ToolRefused)
+            run.state, run.problem = "failed", explain(error)
+            record.save()
+            raise
+        run.state, run.result = "made", redact(result)
+        record.save()
+        return result
 
     return replace(change, make=make)
 
 
-def _look_for_undo(effect: Effect, backup: str | None) -> str | None:
-    result = call(effect.undo_now, backup)
-    return None if isinstance(result, ToolResult) else result
+def _look(run: _Run) -> None:
+    """Check what was made, and see what is different from before."""
+    if run.effect is None or run.did_nothing:
+        return
+    worked = False
+    if run.state == "made":
+        checked = call(run.effect.check, run.result)
+        worked = not isinstance(checked, ToolResult)
+        if isinstance(checked, ToolResult):
+            run.problem = checked.text
+    # Also after a failure, which can leave a part of the change behind.
+    undo = call(run.effect.undo_now, run.old_version())
+    run.undo = None if isinstance(undo, ToolResult) else undo
+    if worked:
+        run.state = "done"
 
 
-async def _run_step(run: _Run, tool: ChangeTool, approve: Approve) -> None:
+async def _run_step(
+    run: _Run, tool: ChangeTool, record: _Record, approve: Approve, report: Report | None
+) -> None:
     # Things may have changed since the plan was shown, also through the steps before this one.
     prepared = await asyncio.to_thread(call, _prepare, tool, _arguments(run.step))
     if isinstance(prepared, ToolResult):
-        run.state, run.problem = "failed", prepared.text
+        run.state, run.did_nothing, run.problem = "failed", True, prepared.text
         return
-    change, effect = prepared
-    run.usual_undo = effect.undo
+    change, _ = prepared
+    run.old_version = change.old_version
 
     async def ask(shown: Change | Plan) -> bool:
         run.state = "asking"
         approved = await approve(shown) is True
-        run.state, run.tried = ("running", True) if approved else ("declined", False)
+        run.state = "running" if approved else "declined"
         return approved
 
-    result = await make_if_approved(_with_backup(_compared(run.step, change), run), ask)
-    if result is None:
-        return
-    if result.is_error:
-        run.state, run.problem = "failed", result.text
-    else:
-        run.state, run.result = "made", result.text
-        checked = await asyncio.to_thread(call, effect.check, result.text)
-        if isinstance(checked, ToolResult):
-            run.problem = checked.text
-    # Also after a failure, which can leave a part of the change behind.
-    run.undo = await asyncio.to_thread(_look_for_undo, effect, run.backup)
-    if run.state == "made" and not run.problem:
-        run.state = "done"
-
-
-def _changed_something(run: _Run) -> bool:
-    """Is there anything to undo, or could there be?"""
-    if run.state == "failed":
-        return run.tried and run.undo != ""
-    return run.state in ("running", "made", "done")
-
-
-def _describe(run: _Run) -> str:
-    """What happened to a step, in words that claim no more than what is known."""
-    action = run.step.action
-    if run.undo is None:
-        # What was shown in the plan, for when Tuxly could not look at what is different.
-        undo = f"{run.usual_undo}, if needed"
-        if run.backup:
-            undo += f". The old version is in {run.backup}"
-    else:
-        undo = run.undo or "nothing, because Tuxly sees no difference from before"
-    match run.state:
-        case "done":
-            return f"Done and checked: {action}. To undo it: {undo}."
-        case "made":
-            what = "Made, but the check failed" if run.problem else "Made, but not checked"
-            return f"{what}: {action}. To undo it: {undo}."
-        case "running":
-            return (
-                f"Stopped while it was being made, so it may be done, or only in part: {action}. "
-                f"To undo it: {undo}."
-            )
-        case "failed" if _changed_something(run):
-            return f"Failed, but a part of it may be done: {action}. To undo that: {undo}."
-        case "failed":
-            return f"Failed: {action}. Tuxly found nothing that it left behind."
-        case "declined":
-            return f"Not done, because the person said no: {action}."
-    return f"Not started: {action}."
-
-
-def _save_note(goal: str, runs: list[_Run]) -> str:
-    """One note for the whole plan, about what was really done."""
-    if not any(map(_changed_something, runs)):
-        return ""
-    done = sum(run.state == "done" for run in runs)
-    start = "All steps were done." if done == len(runs) else f"{done} of {len(runs)} steps done."
-    steps = " ".join(f"({run.number}) {_describe(run)}" for run in runs)
-    backups = [run.backup for run in runs if run.backup and _changed_something(run)]
-    try:
-        memory_store.save_note(
-            redact(f"Plan: {goal}"),
-            _one_line(redact(f"{start} {steps} Undo the last step first."), 10_000),
-            # The others are in the text.
-            backups[0] if backups else None,
-        )
-    except ToolFailed as error:
-        # The changes are made, so this must not look like a failure of the plan.
-        return f"This could not be noted in Tuxly's memory: {error}"
-    return "What was done, and how to undo it, is noted in Tuxly's memory."
-
-
-def _summary(runs: list[_Run], note: str) -> str:
-    total = len(runs)
-    last = next((run for run in runs if run.state != "done"), None)
-    if last is None:
-        lines = [f"The plan is finished. All {total} steps were done and checked."]
-    else:
-        lines = [f"The plan stopped at step {last.number} of {total}. Nothing after it was done."]
-    lines += [f"{run.number}. {_describe(run)}" for run in runs]
-    if last is not None and last.problem:
-        lines.append(f"What went wrong in step {last.number}: {last.problem}")
-    lines.append("To undo everything, start with the last step that was done.")
-    lines += [note] if note else []
-    if last is not None:
-        lines.append(WHAT_NOW)
-    results = [f"Step {run.number}: {_one_line(run.result)}" for run in runs if run.result]
-    if results:
-        lines += ["", "What the steps returned:", *results]
-    return redact("\n".join(lines))
+    change = _recorded(_compared(run.step, change), tool, run, record)
+    if await make_if_approved(change, ask, report) is not None:
+        await asyncio.to_thread(_look, run)
 
 
 async def run(
@@ -384,29 +461,30 @@ async def run(
     """Ask for the plan, then make its changes one by one, each after its own yes."""
     if await approve(plan) is not True:
         return ToolResult(SAID_NO, is_error=True)
+    record = _Record(plan)
 
-    async def tell(status: Any, run: _Run, message: str = "") -> None:
-        if report is not None:
-            await report(
-                PlanStep(run.number, len(runs), run.step.action, status, _one_line(redact(message)))
-            )
+    async def show(
+        run: _Run, status: Literal["running", "done", "failed", "declined"], message: str = ""
+    ) -> None:
+        message = _one_line(redact(message))
+        total = len(plan.steps)
+        await tell(report, PlanStep(plan, run.number, total, run.step.action, status, message))
 
-    runs = [_Run(number, step) for number, step in enumerate(plan.steps, 1)]
-    note = ""
     try:
-        for current in runs:
-            await tell("running", current)
-            await _run_step(current, tools[current.step.tool], approve)
-            if current.state == "done":
-                await tell("done", current, current.step.expected)
-                continue
-            status = "declined" if current.state == "declined" else "failed"
-            await tell(status, current, current.problem)
-            break
+        for current in record.runs:
+            await show(current, "running")
+            await _run_step(current, tools[current.step.tool], record, approve, report)
+            record.save()
+            if current.state != "done":
+                status = "declined" if current.state == "declined" else "failed"
+                await show(current, status, current.problem)
+                break
+            unchecked = f". Not checked: {current.step.unchecked}" if current.step.unchecked else ""
+            await show(current, "done", f"{current.step.expected}{unchecked}")
     finally:
         # Also when the user stops the answer or something crashes: what was done stays done.
-        note = _save_note(plan.goal, runs)
-    return ToolResult(_summary(runs, note), is_error=runs[-1].state != "done")
+        record.save()
+    return ToolResult(record.summary(), is_error=record.runs[-1].state != "done")
 
 
 def tool(tools: Mapping[str, ChangeTool]) -> ChangeTool:

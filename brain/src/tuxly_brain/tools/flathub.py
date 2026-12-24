@@ -133,7 +133,7 @@ def _changed(operation: str, app_id: str) -> Effect:
         if (app_id in _user_apps()) is not install:
             raise ToolFailed(f"{app_id} is {'not' if install else 'still'} installed.")
 
-    def undo_now(backup: str | None) -> str:
+    def undo_now(old_version: str | None) -> str:
         commands = []
         if (app_id in _user_apps()) is not had_app:
             commands.append(to_install if had_app else to_remove)

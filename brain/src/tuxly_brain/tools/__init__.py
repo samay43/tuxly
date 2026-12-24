@@ -30,8 +30,10 @@ from . import (
 from .base import (
     Approve,
     Change,
+    ChangeEnded,
     ChangeTool,
     Label,
+    NothingDone,
     Plan,
     PlannedStep,
     PlanStep,
@@ -48,6 +50,7 @@ __all__ = [
     "TOOLS",
     "Approve",
     "Change",
+    "ChangeEnded",
     "ChangeTool",
     "Label",
     "Plan",
@@ -55,6 +58,7 @@ __all__ = [
     "PlannedStep",
     "Report",
     "Tool",
+    "NothingDone",
     "ToolFailed",
     "ToolInputError",
     "ToolRefused",
@@ -135,7 +139,7 @@ async def use_tool(
     """Run any tool for a model. Every backend goes through here.
 
     A change is made only if `approve` returns True for it. Without `approve`, none is.
-    `report` hears how far a plan is.
+    `report` hears how each approved change ended, and how far a plan is.
     """
     tool = TOOLS.get(name)
     if not isinstance(tool, ChangeTool):
@@ -151,5 +155,5 @@ async def use_tool(
         return ToolResult(NO_ONE_TO_ASK, is_error=True)
     if isinstance(change, Plan):
         return await plans.run(change, STEP_TOOLS, approve, report)
-    result = await make_if_approved(change, approve)
+    result = await make_if_approved(change, approve, report)
     return ToolResult(SAID_NO, is_error=True) if result is None else result
