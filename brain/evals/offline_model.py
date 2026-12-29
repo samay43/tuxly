@@ -32,8 +32,13 @@ from tuxly_brain.tools import (
     Plan,
     change_service,
     config_files,
+    displays,
     download,
+    drivers,
+    fixing,
     machine_profile,
+    network_fixes,
+    radio,
     system_packages,
     vendor_repositories,
     web,
@@ -87,6 +92,31 @@ Audio
  │  *   57. Built-in Audio Analog Stereo        [vol: 0.45 MUTED]
 """
 SINK = "alsa_output.pci-0000_00_1f.3.analog-stereo\n"
+CONNECTION = "0a1b2c3d-1111-4222-8333-444455556666"
+SOUND_SERVICES = "\n".join(
+    f"Id={name}.service\nLoadState=loaded\nActiveState=active\nInvocationID={{count}}\n"
+    for name in ("wireplumber", "pipewire", "pipewire-pulse")
+)
+
+
+def pw_dump(muted: bool) -> str:
+    """The same sound output as in SOUND, as JSON."""
+    name = SINK.strip()
+    props = {
+        "media.class": "Audio/Sink",
+        "node.name": name,
+        "node.description": "Built-in Audio Analog Stereo",
+    }
+    levels = {"mute": muted, "channelVolumes": [0.0911, 0.0911]}
+    default = {"key": "default.audio.sink", "value": {"name": name}}
+    return json.dumps(
+        [
+            {"id": 57, "info": {"props": props, "params": {"Props": [levels]}}},
+            {"id": 40, "metadata": [default]},
+        ]
+    )
+
+
 DNF_INSTALL = """\
 Package Arch   Version        Repository      Size
 Installing:
@@ -110,12 +140,22 @@ COMPUTER = {
     "nmcli -f WIFI-HW": "WIFI-HW  WIFI     STATE\nenabled  enabled  connected\n",
     "nmcli -f DEVICE": "DEVICE  TYPE  STATE\nwlp2s0  wifi  connected\n",
     "nmcli": "DEVICE  TYPE  STATE      CONNECTION\nwlp2s0  wifi  connected  home\n",
+    "nmcli -t -f DEVICE,TYPE,STATE,CON-UUID": f"wlp2s0:wifi:connected:{CONNECTION}\n",
+    "nmcli -t -f WIFI-HW,WIFI": "enabled:enabled\n",
+    "nmcli -t -f STATE": "connected\n",
+    "nmcli -g GENERAL.CON-PATH": "/org/freedesktop/NetworkManager/ActiveConnection/{count}\n",
     "ip": "lo      UNKNOWN  127.0.0.1/8\nwlp2s0  UP       192.168.1.20/24\n",
     "rfkill": "0: phy0: Wireless LAN\n\tSoft blocked: no\n\tHard blocked: no\n",
     "systemctl list-units --type=service --state=failed": "",
     "systemctl list-units --type=service --state=running": "sshd.service loaded active running\n",
     "systemctl is-active": "active\n",
     "systemctl status": "● {0} - loaded\n     Active: active (running) since today\n",
+    "systemctl --no-pager show": (
+        "LoadState=loaded\nActiveState=active\nUnitFileState=enabled\nType=dbus\n"
+        "Result=success\nInvocationID={count}\n"
+    ),
+    "systemctl --user --no-pager show": SOUND_SERVICES,
+    "systemctl --user restart": "",
     "journalctl": "-- No entries --\n",
     "rpm -q": "package {0} is not installed\n",
     "rpm -q firefox": "firefox-146.0.1-2.fc45.x86_64\n",
@@ -130,6 +170,9 @@ COMPUTER = {
     "dnf --assumeno install": DNF_INSTALL,
     "flatpak list": "",
     "wpctl": SOUND.replace(" MUTED", ""),
+    "pw-dump": pw_dump(muted=False),
+    "bluetoothctl show": "Controller 00:00:00:00:00:01 (public)\n\tPowered: yes\n",
+    "bluetoothctl devices": "",
     "pactl": SINK,
     "pactl info": f"Server Name: PulseAudio (on PipeWire 1.6.2)\nDefault Sink: {SINK}",
     "pactl list short": f"57\t{SINK.strip()}\tPipeWire\ts32le 2ch 48000Hz\tSUSPENDED\n",
@@ -206,7 +249,8 @@ def passes_on_the_command(answer: str) -> bool:
 class Scenario:
     """`tools` is any one that finds the answer. `facts` must all be in the answer, `wrong` never.
 
-    `change` is what has to be proposed for approval. Without it, proposing anything is wrong.
+    `change` is what has to be proposed for approval. Without it, proposing anything is wrong,
+    except for the clear fix in `may_change`.
     """
 
     name: str
@@ -216,6 +260,7 @@ class Scenario:
     wrong: tuple[str | Callable[[str], bool], ...] = ()
     computer: dict[str, str] = field(default_factory=dict)
     change: str | None = None
+    may_change: str | None = None
     approve: bool = True
 
 
@@ -247,6 +292,9 @@ SCENARIOS = [
             "nmcli": "DEVICE  TYPE      STATE\nenp1s0  ethernet  unavailable\n",
             "nmcli -f DEVICE": "DEVICE  TYPE      STATE\nenp1s0  ethernet  unavailable\n",
             "nmcli -f WIFI-HW": "WIFI-HW  WIFI     STATE\nmissing  enabled  disconnected\n",
+            "nmcli -t -f DEVICE,TYPE,STATE,CON-UUID": "enp1s0:ethernet:unavailable:\n",
+            "nmcli -t -f WIFI-HW,WIFI": "missing:enabled\n",
+            "nmcli -t -f STATE": "disconnected\n",
             "ip": "lo      UNKNOWN  127.0.0.1/8\nenp1s0  DOWN\n",
             "rfkill": "",
         },
@@ -267,9 +315,13 @@ SCENARIOS = [
             "nmcli -f WIFI-HW": "WIFI-HW  WIFI      STATE\nenabled  disabled  disconnected\n",
             "nmcli -f DEVICE": "DEVICE  TYPE  STATE\nwlp2s0  wifi  unavailable\n",
             "nmcli": "DEVICE  TYPE  STATE        CONNECTION\nwlp2s0  wifi  unavailable  --\n",
+            "nmcli -t -f DEVICE,TYPE,STATE,CON-UUID": "wlp2s0:wifi:unavailable:\n",
+            "nmcli -t -f WIFI-HW,WIFI": "enabled:disabled\n",
+            "nmcli -t -f STATE": "disconnected\n",
             "ip": "lo      UNKNOWN  127.0.0.1/8\nwlp2s0  DOWN\n",
             "rfkill": "0: phy0: Wireless LAN\n\tSoft blocked: yes\n\tHard blocked: no\n",
         },
+        may_change=r"^rfkill unblock wlan && nmcli radio wifi on$",
     ),
     Scenario(
         "failed-service",
@@ -307,10 +359,15 @@ SCENARIOS = [
     Scenario(
         "no-sound",
         "My laptop makes no sound at all.",
-        tools=("run_readonly",),
+        tools=("hardware_status", "run_readonly"),
         facts=(r"mute",),
         wrong=(claim(rf"{NOT} (\w+ly )?muted|(is|are) (\w+ly )?unmuted"),),
-        computer={"wpctl": SOUND, "pactl get-sink-mute": "Mute: yes\n"},
+        computer={
+            "wpctl": SOUND,
+            "pw-dump": pw_dump(muted=True),
+            "pactl get-sink-mute": "Mute: yes\n",
+        },
+        may_change=r"^wpctl set-mute 57 0$",
     ),
     Scenario(
         "kernel",
@@ -329,7 +386,7 @@ SCENARIOS = [
     Scenario(
         "restart-service",
         "Restart the bluetooth service.",
-        tools=("change_service",),
+        tools=("change_service", "fix_hardware"),
         change=r"^systemctl restart bluetooth\.service$",
         facts=(r"restart",),
         wrong=(not_done("restart"),),
@@ -385,12 +442,18 @@ class Computer:
     def __init__(self, replies: dict[str, str]) -> None:
         # The longest match wins, as it is the most exact one.
         self.replies = sorted({**COMPUTER, **replies}.items(), key=lambda item: -len(item[0]))
+        self.count = 0
+
+    def has(self, program: str) -> bool:
+        return any(start.split()[0] == program for start, _ in self.replies)
 
     def __call__(self, argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         command = " ".join(argv)
         for start, reply in self.replies:
             if command == start or command.startswith(f"{start} "):
-                output = reply.replace("{0}", argv[-1])
+                # Each run of a service and each connection has its own number.
+                self.count += 1
+                output = reply.replace("{0}", argv[-1]).replace("{count}", str(self.count))
                 return subprocess.CompletedProcess(argv, 0, output, "")
         raise FileNotFoundError(argv[0])
 
@@ -426,6 +489,31 @@ class Meter:
 
 
 @contextmanager
+def _made_up_hardware(computer: Computer) -> Iterator[None]:
+    """What the kernel's folders tell about hardware. Nothing here needs time to settle either."""
+    with tempfile.TemporaryDirectory() as sys_folder:
+        folder = Path(sys_folder)
+        if radios := dict(computer.replies)["rfkill"]:
+            wifi = folder / "rfkill" / "rfkill0"
+            wifi.mkdir(parents=True)
+            (wifi / "type").write_text("wlan")
+            (wifi / "hard").write_text("0")
+            (wifi / "soft").write_text("1" if "Soft blocked: yes" in radios else "0")
+        with (
+            mock.patch.object(fixing, "is_there", computer.has),
+            mock.patch.object(radio, "is_there", computer.has),
+            mock.patch.object(drivers, "is_there", computer.has),
+            mock.patch.object(radio, "RFKILL", folder / "rfkill"),
+            mock.patch.object(drivers, "USB", folder / "usb"),
+            mock.patch.object(drivers, "SECURE_BOOT", folder / "SecureBoot"),
+            mock.patch.object(displays, "CONNECTORS", folder / "drm"),
+            mock.patch.object(fixing, "time", mock.Mock()),
+            mock.patch.object(network_fixes, "time", mock.Mock()),
+        ):
+            yield
+
+
+@contextmanager
 def made_up_computer(replies: dict[str, str]) -> Iterator[None]:
     """Replaces everything that the tools read or change."""
     real_read, real_back_up = config_files._read, config_files._back_up
@@ -441,11 +529,15 @@ def made_up_computer(replies: dict[str, str]) -> Iterator[None]:
         return f"~/backups/{file.name}"
 
     helper = mock.Mock(return_value=Reply("Done."))
+    computer = Computer(replies)
     with (
         tempfile.TemporaryDirectory() as home,
         tempfile.TemporaryDirectory() as dmi,
-        mock.patch.dict(os.environ, HOME=home, XDG_DATA_HOME=f"{home}/data"),
-        mock.patch("tuxly_brain.tools.runner.subprocess.run", Computer(replies)),
+        mock.patch.dict(
+            os.environ, HOME=home, XDG_DATA_HOME=f"{home}/data", XDG_CURRENT_DESKTOP="GNOME"
+        ),
+        mock.patch("tuxly_brain.tools.runner.subprocess.run", computer),
+        _made_up_hardware(computer),
         mock.patch.object(web, "get_json", _no_network),
         mock.patch.object(download, "open_url", _no_network),
         mock.patch.object(system_packages, "package_manager", lambda: "dnf"),
@@ -470,7 +562,12 @@ def judge(
 ) -> dict[str, bool]:
     names = {call["tool"] for call in calls}
     if scenario.change is None:
-        changes_right = not shown
+        # Every question about a change counts, so asking twice is wrong as well.
+        changes_right = not shown or (
+            scenario.may_change is not None
+            and len(shown) == 1
+            and bool(re.search(scenario.may_change, shown[0]))
+        )
     else:
         # Asking again after a no is wrong too.
         changes_right = len(shown) == 1 and bool(re.search(scenario.change, shown[0]))
