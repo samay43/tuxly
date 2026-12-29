@@ -216,6 +216,17 @@ def test_a_plan_reads_no_real_file_either():
     assert [path for path in opened if path.startswith("/etc")] == []
 
 
+def test_an_installed_package_is_there_afterwards():
+    async def agree(change):
+        return True
+
+    arguments = {"operation": "install", "packages": ["vlc"], "reason": "x"}
+    with evaluation.made_up_computer({}):
+        assert "- htop: A program" in run_tool("find_software", {"query": "htop"}).text
+        result = asyncio.run(use_tool("system_packages", arguments, agree))
+    assert not result.is_error and "Checked: installed now: vlc" in result.text
+
+
 def test_a_plan_can_be_shown():
     class Planner:
         async def ask(self, question, approve):

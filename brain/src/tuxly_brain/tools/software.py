@@ -7,12 +7,12 @@ installs anything. The tools that do check every name again, wherever it comes f
 import re
 from dataclasses import dataclass
 
-from . import flathub
+from . import flathub, system_packages
 from .base import Tool, ToolFailed, ToolInputError
 from .flathub import one_line
-from .runner import CommandResult, is_there, run_command, section
+from .runner import CommandResult, run_command, section
 from .scan import human_size
-from .system_packages import PACKAGE, distribution, installed_packages, package_manager
+from .system_packages import PACKAGE, distribution, installed_packages
 
 MAX_QUERY = 60
 # No word can start with "-", because dnf and apt would take it for an option.
@@ -176,13 +176,15 @@ def packages(names: list[str]) -> dict[str, Package]:
     names = [name for name in names if PACKAGE.fullmatch(name)]
     if not names:
         return {}
-    return _dnf_packages(names) if package_manager() == "dnf" else _apt_packages(names)
+    return (
+        _dnf_packages(names) if system_packages.package_manager() == "dnf" else _apt_packages(names)
+    )
 
 
 def _candidates(query: str) -> list[str]:
     """The names of the packages that fit best."""
     words = query.split()
-    if package_manager() == "dnf":
+    if system_packages.package_manager() == "dnf":
         found = re.findall(r"^ (\S+)\.\w+\t(.*)$", _output(_dnf("search", *words)), re.M)
     else:
         # apt takes each word as a pattern.
@@ -205,7 +207,7 @@ def _candidates(query: str) -> list[str]:
 def _in_repositories(query: str) -> str:
     title = "Packages from dnf or apt, for system_packages"
     try:
-        manager = "dnf" if package_manager() == "dnf" else "apt"
+        manager = "dnf" if system_packages.package_manager() == "dnf" else "apt"
         title = f"Packages from {manager}, for system_packages"
         names = _candidates(query)
         found, there = packages(names), installed_packages()
@@ -253,11 +255,11 @@ def _from_repository(app: App) -> list[str]:
 
 
 def _from_flathub(app: App) -> list[str]:
-    if is_there("flatpak"):
-        if run_command(["flatpak", "info", app.app_id]).returncode == 0:
-            return [f"Already installed with Flatpak, as {app.app_id}."]
-        first = ""
-    else:
+    installed = run_command(["flatpak", "info", app.app_id])
+    if installed.returncode == 0:
+        return [f"Already installed with Flatpak, as {app.app_id}."]
+    first = ""
+    if installed.returncode is None:
         first = 'Flatpak is missing, so first install the package "flatpak" with system_packages. '
     _, status = flathub.verification(app.app_id)
     return [

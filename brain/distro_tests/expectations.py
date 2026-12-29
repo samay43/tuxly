@@ -158,9 +158,9 @@ EXPECTED = (
         on=("ubuntu",),
     ),
     Expected(
-        r"flatpak info (?:--user )?org\.example\.App",
+        r"flatpak info (?:--user )?[A-Za-z]+(?:\.[A-Za-z]+){2}$",
         1,
-        r"error: org\.example\.App/\S* not installed",
+        r"error: [A-Za-z.]+/\S* not installed",
         "no apps are installed",
     ),
     Expected(

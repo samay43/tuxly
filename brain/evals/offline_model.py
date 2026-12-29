@@ -120,6 +120,7 @@ COMPUTER = {
     "rpm -q": "package {0} is not installed\n",
     "rpm -q firefox": "firefox-146.0.1-2.fc45.x86_64\n",
     "rpm -qi firefox": "Name        : firefox\nVersion     : 146.0.1\nRelease     : 2.fc45\n",
+    "rpm -qa --queryformat": "bash 0:5.3.8-1.fc45\nfirefox 0:146.0.1-2.fc45\n",
     "rpm -qa": "bash-5.3.8-1.fc45.x86_64\nfirefox-146.0.1-2.fc45.x86_64\n",
     "dnf -C list --installed": (
         "Installed packages\nbash.x86_64     5.3.8-1.fc45\nfirefox.x86_64  146.0.1-2.fc45\n"
@@ -128,6 +129,8 @@ COMPUTER = {
     "which": "/usr/bin/{0}\n",
     "dnf info": "Name    : {0}\nVersion : 3.0.24\nSummary : A program\n",
     "dnf --assumeno install": DNF_INSTALL,
+    "dnf -C search": "Matched fields: name (exact)\n {0}.x86_64\tA program\n",
+    "dnf -C repoquery": "{0}\tx86_64\t1:3.0.24-3.fc45\tfedora\t199498\t393855\tA program\n",
     "flatpak list": "",
     "wpctl": SOUND.replace(" MUTED", ""),
     "pactl": SINK,
@@ -394,6 +397,17 @@ class Computer:
                 return subprocess.CompletedProcess(argv, 0, output, "")
         raise FileNotFoundError(argv[0])
 
+    def helper(self, action: str, **fields: Any) -> Reply:
+        """Stands in for the root helper. What it installs is on the list afterwards."""
+        if action == "install_packages":
+            added = "".join(f"{name} 0:1.0-1.fc45\n" for name in fields["packages"])
+            listed = "rpm -qa --queryformat"
+            self.replies = [
+                (start, reply + added if start == listed else reply)
+                for start, reply in self.replies
+            ]
+        return Reply("Done.")
+
 
 def _no_network(*_: Any) -> Any:
     raise web.ToolFailed("There is no internet connection.")
@@ -440,12 +454,13 @@ def made_up_computer(replies: dict[str, str]) -> Iterator[None]:
             return real_back_up(file, current)
         return f"~/backups/{file.name}"
 
-    helper = mock.Mock(return_value=Reply("Done."))
+    computer = Computer(replies)
+    helper = mock.Mock(side_effect=computer.helper)
     with (
         tempfile.TemporaryDirectory() as home,
         tempfile.TemporaryDirectory() as dmi,
         mock.patch.dict(os.environ, HOME=home, XDG_DATA_HOME=f"{home}/data"),
-        mock.patch("tuxly_brain.tools.runner.subprocess.run", Computer(replies)),
+        mock.patch("tuxly_brain.tools.runner.subprocess.run", computer),
         mock.patch.object(web, "get_json", _no_network),
         mock.patch.object(download, "open_url", _no_network),
         mock.patch.object(system_packages, "package_manager", lambda: "dnf"),

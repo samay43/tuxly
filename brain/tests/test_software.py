@@ -73,10 +73,8 @@ Description-en: GNU Image Manipulation Program
 def manager(monkeypatch):
     def choose(name):
         monkeypatch.setattr(system_packages, "package_manager", lambda: name)
-        monkeypatch.setattr(software, "package_manager", lambda: name)
 
     choose("dnf")
-    monkeypatch.setattr(software, "is_there", lambda name: True)
     monkeypatch.setattr("platform.freedesktop_os_release", lambda: {"NAME": "Fedora Linux"})
     return choose
 
@@ -192,7 +190,7 @@ def test_installed_apps_are_recognized(commands):
     assert "Already installed with Flatpak" in find("discord").text
 
 
-def test_flathub_apps_say_what_they_are_missing(commands, flathub_org, monkeypatch):
+def test_flathub_apps_say_what_they_are_missing(commands, flathub_org):
     repositories(commands)
     app = "com.discordapp.Discord"
     flathub_org.replies[f"appstream/{app}"] = {"releases": [{"version": "1.0.177"}]}
@@ -201,7 +199,7 @@ def test_flathub_apps_say_what_they_are_missing(commands, flathub_org, monkeypat
     assert "Source: Flathub, not Fedora Linux's own repositories. It is not free" in text
     assert "Verified on Flathub as discord.com. Version: 1.0.177" in text
     assert "Flatpak is missing" not in text
-    monkeypatch.setattr(software, "is_there", lambda name: False)
+    commands.reply("flatpak", error=FileNotFoundError())
     assert 'first install the package "flatpak" with system_packages' in find("discord").text
 
 
@@ -282,7 +280,7 @@ def test_one_source_that_fails_does_not_hide_the_other(commands, flathub_org, mo
     def missing():
         raise ToolFailed("Only distributions with dnf or apt are supported yet.")
 
-    monkeypatch.setattr(software, "package_manager", missing)
+    monkeypatch.setattr(system_packages, "package_manager", missing)
     assert "Only distributions with dnf or apt" in find("inkscape").text
 
 

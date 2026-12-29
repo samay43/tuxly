@@ -46,18 +46,31 @@ def _installed(name: str) -> bool:
 
 
 def test_what_an_install_would_do(ran, manager):
-    plan, removed = preview(manager, "install", [NEW])
+    plan, removed, _ = preview(manager, "install", [NEW])
     assert removed == []
     assert not NOISE.search(plan), plan
     # The package itself, and at least one that it needs.
     assert re.search(rf"^ .*\b{NEW}\b", plan, re.M)
     assert len(set(re.findall(rf"\b{NEW}-[a-z-]+", plan))) > 1
-    assert ran[-1].argv[:2] in (("dnf", "--assumeno"), ("apt-get", "--simulate"))
+    assert ran[0].argv[:2] in (("dnf", "--assumeno"), ("apt-get", "--simulate"))
+
+
+def test_the_source_and_size_are_shown(ran, manager, distribution):
+    change = system_packages.system_packages("install", [NEW], "A test.")
+    name = {"fedora": "Fedora Linux", "ubuntu": "Ubuntu"}[distribution]
+    assert f"Everything is from {name}'s own repositories." in change.explanation
+    _, _, incoming = preview(manager, "install", [NEW])
+    assert all(package.name in change.details for package in incoming)
+    # One line for each package, so none was read wrongly.
+    [count] = re.findall(r"^ Installing: +(\d+) packages|(\d+) newly", change.details, re.M)
+    assert len(incoming) == int("".join(count))
+    size = r"Need to download \d+" if manager == "dnf" else r"Download: up to \d+\.\d MiB"
+    assert re.search(size, change.details), change.details[-500:]
 
 
 def test_what_a_removal_would_do(ran, manager, distribution):
     library = LIBRARY[distribution]
-    plan, removed = preview(manager, "remove", [library])
+    plan, removed, _ = preview(manager, "remove", [library])
     assert {library, PROGRAM} <= set(removed)
     assert not NOISE.search(plan), plan
     # The package manager counts them too.
@@ -70,12 +83,13 @@ def test_what_a_removal_would_do(ran, manager, distribution):
 def test_every_package_is_in_the_plan(ran, distribution):
     """fakeroot has a word in it that apt also uses in its remarks."""
     if distribution == "fedora":
-        plan, _ = preview("dnf", "install", ["fakeroot"])
+        plan, _, _ = preview("dnf", "install", ["fakeroot"])
         assert re.search(r"^ fakeroot +", plan, re.M)
         return
     for package in ("fakeroot", NEW):
-        plan, _ = preview("apt-get", "install", [package])
-        names = re.findall(r"^Inst (\S+) ", ran[-1].output, re.M)
+        plan, _, _ = preview("apt-get", "install", [package])
+        [simulated] = [command for command in ran if command.argv[-1] == package]
+        names = re.findall(r"^Inst (\S+) ", simulated.output, re.M)
         assert package in names
         assert set(names) <= set(plan.split())
 

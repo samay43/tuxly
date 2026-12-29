@@ -41,6 +41,7 @@ CASES = {
     "largest_files": ALL_FOLDERS,
     "disks_and_partitions": [{}],
     "cleanup_candidates": [{}],
+    "find_software": [{"query": "photo editor"}, {"query": "vlc"}, {"query": "discord"}],
     "machine_profile": [{"refresh": True}],
 }
 NO_COMMANDS = {
@@ -50,7 +51,6 @@ NO_COMMANDS = {
     "set_preference": "only writes Tuxly's own memory",
     "list_folder": "only uses Python",
     "read_config_file": "only uses Python",
-    "search_flathub": "only asks flathub.org",
 }
 # The list allows no options for these, so there is nothing that could be missing.
 NO_OPTIONS = ("lscpu", "lsmem", "uptime", "which")
