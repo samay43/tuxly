@@ -80,14 +80,14 @@ def local_address(setting: str | None = None) -> tuple[str, int]:
 def _error_text(body: bytes) -> str:
     try:
         return str(json.loads(body)["error"])
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, RecursionError):
         return "it gave an answer that Tuxly doesn't understand"
 
 
 def _parse_line(line: bytes) -> dict[str, Any]:
     try:
         data = json.loads(line)
-    except ValueError:
+    except (ValueError, RecursionError):
         data = None
     if not isinstance(data, dict):
         raise OllamaError("it gave an answer that Tuxly doesn't understand")

@@ -58,6 +58,7 @@ MAX_STEPS = 15
 STEPS_BEFORE_REMINDER = 12
 # More tools at once than this is a model that went wrong.
 MAX_CALLS = 8
+MAX_DEPTH = 20
 MAX_UNREADABLE = 2
 MAX_EMPTY = 1
 # A follow-up question is answered much faster while the model is still loaded.
@@ -87,7 +88,7 @@ _AFTER_ANGLE = (
 )
 _AFTER_BRACKET = (
     r"/?(?:INST|SYSTEM_PROMPT|MODEL_SETTINGS|AVAILABLE_TOOLS|TOOL_CALLS|TOOL_RESULTS|TOOL_CONTENT"
-    r"|CALL_ID|ARGS|THINK|gMASK)\]"
+    r"|CALL_ID|ARGS|THINK|gMASK|img(?:-\d+)?)\]"
 )
 CONTROL_WORD = re.compile(rf"<(?={_AFTER_ANGLE})|\[(?={_AFTER_BRACKET})")
 BROKEN_WORD = re.compile(rf"< (?={_AFTER_ANGLE})|\[ (?={_AFTER_BRACKET})")
@@ -196,6 +197,21 @@ def _length(messages: list[dict[str, Any]]) -> int:
         + len(json.dumps(message.get("tool_calls", ""), ensure_ascii=False))
         for message in messages[1:]
     )
+
+
+def _too_deep(value: Any) -> bool:
+    """Whether data is nested so deeply that working with it could fail. No tool needs that."""
+    level = [value]
+    for _ in range(MAX_DEPTH):
+        level = [
+            child
+            for item in level
+            if isinstance(item, dict | list)
+            for child in (item.values() if isinstance(item, dict) else item)
+        ]
+        if not level:
+            return False
+    return True
 
 
 def _has_broken_word(value: Any) -> bool:
@@ -471,6 +487,9 @@ def _read_call(call: Any) -> _ToolCall:
     function = call.get("function")
     function = function if isinstance(function, dict) else {}
     arguments = function.get("arguments")
+    if _too_deep(arguments):
+        # The registry then says that it must be an object.
+        arguments = "too deeply nested"
     return _ToolCall(
         name=str(function.get("name") or ""),
         arguments={} if arguments is None else arguments,

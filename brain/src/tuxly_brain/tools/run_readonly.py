@@ -26,7 +26,7 @@ def _split(command: str, arguments: Sequence[str]) -> tuple[str, Sequence[str]]:
     words = command.split()
     if command.startswith("["):
         # Or as a list inside the text: ["rpm", "-q", "firefox"]
-        with suppress(ValueError):
+        with suppress(ValueError, RecursionError):
             words = json.loads(command)
         if not all(isinstance(word, str) for word in words):
             return command, arguments

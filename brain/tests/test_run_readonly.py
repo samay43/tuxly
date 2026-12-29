@@ -364,6 +364,7 @@ def test_a_whole_command_as_the_name_is_the_same_command(commands, request_):
         '["rpm"',
         "[]",
         "[1]",
+        pytest.param("[" * 60_000, id="nested"),
     ],
 )
 def test_a_whole_command_is_checked_like_any_other(commands, command):

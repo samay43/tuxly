@@ -439,6 +439,25 @@ def test_the_same_check_with_a_new_result_is_fine(fake, commands):
     assert "after" in fake.chats[-1]["messages"][-1]["content"]
 
 
+@pytest.mark.parametrize("depth", [100, 2_000, 200_000])
+def test_deeply_nested_arguments_do_not_crash(fake, depth):
+    nested = '{"path":' + "[" * depth + "]" * depth + "}"
+
+    def reply(handler):
+        call = '{"function": {"name": "largest_files", "arguments": ' + nested + "}}"
+        line = ('{"message": {"tool_calls": [' + call + "]}}\n").encode()
+        handler.start()
+        handler.wfile.write(b"%x\r\n%s\r\n" % (len(line), line))
+        for more in text():
+            handler.send_line(more)
+        handler.finish_chunks()
+
+    fake.replies = [reply, text("ok")]
+    assert ask()[-1] == Done("ok")
+    problem = fake.chats[1]["messages"][-1]["content"]
+    assert "must be an object" in problem or "could not read" in problem
+
+
 def test_a_reply_with_very_many_calls_is_limited(fake, commands):
     fake.replies = [calls(*[("services", {})] * 500), text("ok")]
     events = ask()
@@ -528,7 +547,7 @@ CONTROL_WORDS = """
 <start_of_image> <image_soft_token> <start_system> <start_user> <start_assistant> <end_message>
 <start_function_call> <end_function_response> <s> </s> <bos> <sop> <BOS_TOKEN> <<SYS>> <</SYS>>
 [INST] [/INST] [SYSTEM_PROMPT] [TOOL_CALLS] [TOOL_RESULTS] [/TOOL_RESULTS] [AVAILABLE_TOOLS]
-[MODEL_SETTINGS] [ARGS] [THINK] [/THINK] [gMASK]
+[MODEL_SETTINGS] [ARGS] [THINK] [/THINK] [gMASK] [img] [img-0]
 """.split()
 
 
