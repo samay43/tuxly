@@ -1,8 +1,10 @@
 """Runs one command from the allowlist."""
 
+import json
 import os
 import re
 from collections.abc import Sequence
+from contextlib import suppress
 from typing import Any
 
 from .allowlist import ALLOWLIST
@@ -21,7 +23,14 @@ def _split(command: str, arguments: Sequence[str]) -> tuple[str, Sequence[str]]:
     """
     if not isinstance(command, str) or not isinstance(arguments, list | tuple):
         return command, arguments
-    name, *words = command.split() or [command]
+    words = command.split()
+    if command.startswith("["):
+        # Or as a list inside the text: ["rpm", "-q", "firefox"]
+        with suppress(ValueError):
+            words = json.loads(command)
+        if not all(isinstance(word, str) for word in words):
+            return command, arguments
+    name, *words = words or [command]
     # Some also repeat the arguments in their own place.
     return name, [*words, *arguments] if words != list(arguments) else arguments
 

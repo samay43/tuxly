@@ -334,6 +334,7 @@ def test_the_user_sees_the_exact_command():
         {"command": "rpm", "arguments": ["-q", "firefox"]},
         {"command": "rpm -q", "arguments": ["firefox"]},
         {"command": "rpm -q firefox", "arguments": ["-q", "firefox"]},
+        {"command": '["rpm", "-q", "firefox"]'},
     ],
 )
 def test_a_whole_command_as_the_name_is_the_same_command(commands, request_):
@@ -357,6 +358,12 @@ def test_a_whole_command_as_the_name_is_the_same_command(commands, request_):
         "rpm -q $(reboot)",
         "/bin/lspci",
         " ",
+        '["rm", "-rf", "/"]',
+        '["rpm", "-q", "firefox; reboot"]',
+        '["rpm", ["-q"]]',
+        '["rpm"',
+        "[]",
+        "[1]",
     ],
 )
 def test_a_whole_command_is_checked_like_any_other(commands, command):
