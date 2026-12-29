@@ -209,6 +209,14 @@ EXPECTED = (
         on=("fedora",),
     ),
     Expected(
+        rf"rpm -q (?:--whatprovides )?--queryformat \S+ -- (?:{NO_SUCH_PACKAGE}|config\(bash\))$",
+        1,
+        rf"package (?:{NO_SUCH_PACKAGE}|config\(bash\)) is not installed|"
+        rf"no package provides {NO_SUCH_PACKAGE}",
+        "there is no package with this name",
+        on=("fedora",),
+    ),
+    Expected(
         rf"dpkg-query -W -- {NO_SUCH_PACKAGE}$",
         1,
         rf"dpkg-query: no packages found matching {NO_SUCH_PACKAGE}",
