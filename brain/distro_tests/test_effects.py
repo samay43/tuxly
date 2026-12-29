@@ -139,7 +139,7 @@ def test_installed_packages_are_recognized(ran, distribution):
     """The other direction: a check that never finds anything would pass the tests above."""
     effect = STEP_TOOLS["system_packages"].effect(operation="install", packages=["bash"])
     effect.check("")
-    installed = system_packages._installed()
+    installed = system_packages.installed_packages()
     assert len(installed) > 100
     assert all(re.search(r"\d\.\d", version) for version in installed["bash"])
     if distribution == "fedora":

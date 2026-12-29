@@ -407,7 +407,7 @@ def test_what_can_not_be_backed_up_can_not_be_planned(system, monkeypatch):
         assert result.is_error and "backup" in result.text
         assert user.shown == []
     # An installation can remove something too.
-    monkeypatch.setattr(system_packages, "preview", lambda *a: ("a table", ["old-player"]))
+    monkeypatch.setattr(system_packages, "preview", lambda *a: ("a table", ["old-player"], []))
     result, user = carry_out(PIP, LAST)
     assert result.is_error and "backup" in result.text
     assert user.shown == []
@@ -511,7 +511,7 @@ def test_things_that_change_while_a_plan_runs_are_noticed(system, home):
 
 def test_a_change_that_became_riskier_says_so(system, monkeypatch):
     checks = iter([(True, "Verified."), (False, "NOT verified.")])
-    monkeypatch.setattr("tuxly_brain.tools.flathub._verification", lambda app: next(checks))
+    monkeypatch.setattr("tuxly_brain.tools.flathub.verification", lambda app: next(checks))
     app = step("flatpak_app", operation="install", app_id=DISCORD)
     _, user = carry_out(app, LAST)
     assert (user.shown[0].steps[0].risk, user.shown[1].risk) == ("low", "medium")
@@ -1074,7 +1074,7 @@ def test_checks_notice_changes_that_did_not_work(
 ):
     system.packages.add("vlc")
     system.units["sshd.service"] = system.unit(active="active", enabled="enabled")
-    monkeypatch.setattr("tuxly_brain.tools.flathub._verification", lambda app: (True, "Verified."))
+    monkeypatch.setattr("tuxly_brain.tools.flathub.verification", lambda app: (True, "Verified."))
     temporary_repository(monkeypatch, tmp_path)
     (home / ".bashrc").write_text("mine\n")
     misbehave(system, home, monkeypatch)
@@ -1216,7 +1216,7 @@ def test_a_download_is_compared_with_what_was_received(system, home, monkeypatch
 
 def test_every_kind_of_step_can_work(system, home, monkeypatch, tmp_path):
     """Otherwise the checks above could fail for another reason."""
-    monkeypatch.setattr("tuxly_brain.tools.flathub._verification", lambda app: (True, "Verified."))
+    monkeypatch.setattr("tuxly_brain.tools.flathub.verification", lambda app: (True, "Verified."))
     system.units["sshd.service"] = system.unit(active="active", enabled="enabled")
     url, path, key = temporary_repository(monkeypatch, tmp_path)
     helper = system.helper

@@ -21,6 +21,7 @@ from .base import (
     Change,
     ChangeTool,
     Effect,
+    NotConfirmed,
     NothingDone,
     Plan,
     PlannedStep,
@@ -406,6 +407,11 @@ def _recorded(change: Change, tool: ChangeTool, run: _Run, record: _Record) -> C
         record.save()
         try:
             result = change.make()
+        except NotConfirmed:
+            # It was made. The check of the plan says what is wrong with it.
+            run.state = "made"
+            record.save()
+            raise
         except (ToolInputError, ToolRefused, ToolFailed) as error:
             # A refusal comes from a last look before the change.
             run.did_nothing = isinstance(error, NothingDone | ToolRefused)
