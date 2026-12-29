@@ -161,6 +161,7 @@ def client(backend, disk):
 
 def ask(websocket, question):
     websocket.send_json({"type": "ask", "question": question, "chat": "a"})
+    assert websocket.receive_json() == {"type": "saved"}
 
 
 def receive(websocket, *types):
