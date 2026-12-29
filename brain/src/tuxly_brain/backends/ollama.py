@@ -56,6 +56,8 @@ MIN_ROOM = 6_000
 # Small models sometimes keep checking the same things. After some steps they are told to answer.
 MAX_STEPS = 15
 STEPS_BEFORE_REMINDER = 12
+# More tools at once than this is a model that went wrong.
+MAX_CALLS = 8
 MAX_UNREADABLE = 2
 MAX_EMPTY = 1
 # A follow-up question is answered much faster while the model is still loaded.
@@ -68,6 +70,16 @@ CLOUD_NAME = re.compile(r"[:-]cloud$", re.IGNORECASE)
 NO_MEMORY = re.compile(
     r"out.of.(\w+ )?memory|(more system|not enough|insufficient) memory|allocation failed"
     r"|failed to (allocate|reserve)|resource limitations|signal: killed",
+    re.IGNORECASE,
+)
+# Words that models use to mark where a message starts or ends. Ollama puts texts between these
+# without checking them, so a line in a log could otherwise pose as a message from Tuxly.
+# Ordinary tags such as <b> and words such as [FAILED] stay as they are.
+CONTROL_WORD = re.compile(
+    r"<(?=[|\uff5c]|[^<>\s]{0,80}[|\uff5c]>"  # <|im_start|>, <|turn>, <turn|>
+    r"|/?[a-z]+_[a-z_]*>"  # <tool_call>, <start_of_turn>
+    r"|/?(think|thinking|tools?|function|parameter|s|bos|eos|sop|unk|pad|mask)[=>])"
+    r"|\[(?=/?([A-Z]+_[A-Z_]+|INST|THINK|ARGS|IMG|AUDIO|gMASK)\])",
     re.IGNORECASE,
 )
 NO_ROOM = re.compile(r"context (length|size|window)|exceeds? .*context", re.IGNORECASE)
@@ -96,6 +108,9 @@ TOO_LITTLE_MEMORY = (
     "There isn't enough free memory for the offline model {model}. Close some programs and try "
     f"again, or choose a smaller model with {MODEL_VARIABLE}."
 )
+LOCAL_ENDING = (
+    f'{MODEL_VARIABLE} is set to {{model}}. Leave out the ending ":local", Tuxly adds it itself.'
+)
 TOO_LONG = (
     "This is too long for the offline model. Ask a shorter question, or about one thing at a time."
 )
@@ -108,6 +123,10 @@ UNREADABLE = (
 )
 
 ENOUGH = "You have checked enough. Answer the question now, based on what the tools showed."
+TOO_MANY_CALLS = (
+    f"Only the first {MAX_CALLS} tools were used. If you still need another one, call it now."
+)
+SHORTENED = "(Some results were shortened for the offline model, so it may have missed something.)"
 NOTHING_WRITTEN = "Now answer the question, based on what the tools showed."
 
 
@@ -150,6 +169,17 @@ def _length(messages: list[dict[str, Any]]) -> int:
         + len(json.dumps(message.get("tool_calls", ""), ensure_ascii=False))
         for message in messages[1:]
     )
+
+
+def _harmless(value: Any) -> Any:
+    """The same text or data, with a space in every word that could pass as a control word."""
+    if isinstance(value, str):
+        return CONTROL_WORD.sub(lambda match: f"{match[0]} ", value)
+    if isinstance(value, dict):
+        return {_harmless(name): _harmless(item) for name, item in value.items()}
+    if isinstance(value, list):
+        return [_harmless(item) for item in value]
+    return value
 
 
 def _cut(text: str, limit: int) -> str:
@@ -220,6 +250,8 @@ class OllamaBackend(Backend):
         """Check that the model can be used, and return how many tokens it can read at once."""
         if not MODEL_NAME.fullmatch(self.model):
             raise BackendError(f"{MODEL_VARIABLE} is not the name of a model: {self.model!r:.80}")
+        if self.model.lower().endswith(":local"):
+            raise BackendError(LOCAL_ENDING.format(model=self.model))
         if CLOUD_NAME.search(self.model):
             raise BackendError(CLOUD_MODEL.format(model=self.model))
         version = str((await fetch(address, "/api/version")).get("version"))
@@ -291,6 +323,9 @@ class OllamaBackend(Backend):
             calls = [_read_call(call) for call in reply.get("tool_calls", [])]
             if not calls:
                 if answer := reply["content"].strip():
+                    if any(m["role"] == "tool" and CUT in m["content"] for m in messages):
+                        yield TextChunk(f"\n\n{SHORTENED}")
+                        answer = f"{answer}\n\n{SHORTENED}"
                     yield Done(answer)
                     return
                 if empty == MAX_EMPTY:
@@ -299,6 +334,8 @@ class OllamaBackend(Backend):
                 empty += 1
                 messages.append({"role": "user", "content": NOTHING_WRITTEN})
                 continue
+            dropped = len(calls) - MAX_CALLS
+            calls = calls[:MAX_CALLS]
             messages.append({**reply, "tool_calls": [_as_sent(call) for call in calls]})
             for number, call in enumerate(calls):
                 event_id = f"{step}-{number}"
@@ -314,6 +351,8 @@ class OllamaBackend(Backend):
                     is_error=result.is_error,
                 )
                 messages.append(_tool_message(call, result))
+            if dropped > 0:
+                messages.append({"role": "user", "content": TOO_MANY_CALLS})
             if step + 1 >= STEPS_BEFORE_REMINDER:
                 messages.append({"role": "user", "content": ENOUGH})
         raise BackendError(TOO_MANY_STEPS)
@@ -328,7 +367,9 @@ class OllamaBackend(Backend):
         """Yield the text of one reply, and collect all of it in `reply`."""
         body = {
             "model": self._local_model,
-            "messages": messages,
+            # Only Tuxly's own instructions may have control words. All the rest can hold text from
+            # a log or a file: results, earlier messages, errors, and what the model repeats.
+            "messages": [messages[0], *_harmless(messages[1:])],
             "tools": _tools(),
             "stream": True,
             # Thinking first takes minutes without a graphics card.
