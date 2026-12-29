@@ -66,6 +66,9 @@ class Change:
     `make`. A plan refuses the first without the second. After `make`, `old_version` returns where
     the file is that can be put back, if there is one.
 
+    `only_reads` marks something that changes nothing, but needs a yes first, because the system
+    then asks for the password.
+
     `part_of` says which step of which plan this is, and `difference` what is not as the plan
     showed it.
     """
@@ -83,6 +86,7 @@ class Change:
     old_version: Callable[[], str | None] = lambda: None
     part_of: "PlanPart | None" = None
     difference: str = ""
+    only_reads: bool = False
 
 
 @dataclass(frozen=True)

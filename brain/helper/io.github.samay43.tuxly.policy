@@ -7,8 +7,8 @@
   <vendor_url>https://github.com/samay43/tuxly</vendor_url>
 
   <action id="io.github.samay43.tuxly.make-change">
-    <description>Make a change to the system with Tuxly</description>
-    <message>Tuxly needs your password to make the change you just approved</message>
+    <description>Do something with Tuxly that needs root</description>
+    <message>Tuxly needs your password for what you just approved</message>
     <defaults>
       <!-- Only for someone sitting at this computer, not over a remote connection. -->
       <allow_any>no</allow_any>

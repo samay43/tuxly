@@ -13,7 +13,7 @@ from typing import Any
 from .base import NothingDone, ToolFailed
 from .redact import redact
 
-VERSION = 2
+VERSION = 3
 PKEXEC = "/usr/bin/pkexec"
 HELPER = "/usr/local/libexec/tuxly-helper"
 INSTALL_HINT = "The steps are in brain/README.md, under 'Setting up changes that need root'."

@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 
 # Raise this when the requests change. Tuxly then asks for the helper to be installed again.
-VERSION = 2
+VERSION = 3
 MAX_REQUEST_BYTES = 256 * 1024
 MAX_FILE_BYTES = 64 * 1024
 MAX_OUTPUT_CHARS = 8000
@@ -55,10 +55,10 @@ def find_program(name):
     return shutil.which(name, path=ENVIRONMENT["PATH"])
 
 
-def run(argv, timeout=COMMAND_TIMEOUT):
-    """Run a command without a shell and return its output. Raises Failed if it fails."""
+def execute(argv, timeout=COMMAND_TIMEOUT):
+    """Run a command without a shell, however it ends. Raises Failed if it can't run."""
     try:
-        done = subprocess.run(
+        return subprocess.run(
             argv,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -76,6 +76,11 @@ def run(argv, timeout=COMMAND_TIMEOUT):
         raise Failed(f"{argv[0]} is not installed.") from None
     except subprocess.TimeoutExpired:
         raise Failed(f"{argv[0]} did not finish within {timeout} seconds.") from None
+
+
+def run(argv, timeout=COMMAND_TIMEOUT):
+    """Run a command and return its output. Raises Failed if it fails."""
+    done = execute(argv, timeout)
     output = done.stdout.strip()[-MAX_OUTPUT_CHARS:]
     if done.returncode != 0:
         raise Failed(f"{argv[0]} exited with code {done.returncode}.\n{output}")
@@ -427,6 +432,76 @@ def put_file(path, data, current):
     return backup
 
 
+# Disk health
+#
+# These options only read. There is none that starts a test or changes a setting, and a disk that
+# sleeps is left alone: smartctl then ends with code 3.
+
+# Whole SATA, SAS, USB and NVMe disks, not their partitions.
+DISK = re.compile(r"sd[a-z]{1,3}|nvme[0-9]{1,3}n[0-9]{1,3}")
+SMARTCTL = (
+    "smartctl",
+    "--json=c",
+    "--quietmode=noserial",
+    "--nocheck=standby,3",
+    "--info",
+    "--health",
+    "--attributes",
+    "--log=error",
+    "--log=selftest",
+)
+# What is passed on. A serial number or another ID of the disk is never among it, also if a version
+# of smartctl prints one where nobody expects it.
+HEALTH_FIELDS = {
+    "smartctl": {"messages": [{"string": str}]},
+    "smart_support": {"available": bool, "enabled": bool},
+    "smart_status": {"passed": bool},
+    "temperature": {"current": int},
+    "power_on_time": {"hours": int},
+    "ata_smart_attributes": {
+        "table": [{"id": int, "name": str, "when_failed": str, "raw": {"string": str}}]
+    },
+    "ata_smart_error_log": {"summary": {"count": int}},
+    "nvme_smart_health_information_log": {
+        "critical_warning": int,
+        "percentage_used": int,
+        "media_errors": int,
+    },
+    "scsi_grown_defect_list": int,
+}
+
+
+def pick(value, wanted):
+    """The parts of a report that `wanted` names, if they have the right type. Otherwise None."""
+    if isinstance(wanted, dict):
+        if not isinstance(value, dict):
+            return None
+        picked = {name: pick(value.get(name), part) for name, part in wanted.items()}
+        return {name: part for name, part in picked.items() if part is not None}
+    if isinstance(wanted, list):
+        return [pick(part, wanted[0]) for part in value[:256]] if isinstance(value, list) else None
+    if type(value) is not wanted:
+        return None
+    return value[:200] if wanted is str else value
+
+
+def current_disks():
+    return os.listdir("/sys/block")
+
+
+def read_disk_health(disk):
+    if not isinstance(disk, str) or not DISK.fullmatch(disk):
+        raise Refused("The name of the disk is not valid.")
+    if disk not in current_disks():
+        raise Refused(f"There is no disk {disk} now.")
+    done = execute([*SMARTCTL, f"/dev/{disk}"])
+    try:
+        report = json.loads(done.stdout)
+    except (ValueError, RecursionError):
+        raise Failed("smartctl gave no answer that can be read.") from None
+    return json.dumps({"exit_status": done.returncode, "report": pick(report, HEALTH_FIELDS)})
+
+
 # Other commands that need root. They take no arguments.
 
 
@@ -447,6 +522,7 @@ ACTIONS = {
     "add_repository": (add_repository, {"name"}),
     "change_service": (change_service, {"operation", "service"}),
     "write_file": (write_file, {"path", "content", "expected_sha256"}),
+    "read_disk_health": (read_disk_health, {"disk"}),
     "rebuild_boot_menu": (rebuild_boot_menu, set()),
     "reload_services": (reload_services, set()),
 }

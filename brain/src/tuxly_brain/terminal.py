@@ -24,6 +24,8 @@ def _model_says(label: str, text: str, indent: int) -> list[str]:
 
 def describe(change: Change) -> str:
     title = "Tuxly wants to make a change:"
+    if change.only_reads:
+        title = "Tuxly wants to read something that needs your password:"
     if part := change.part_of:
         title = f"Step {part.number} of {len(part.plan.steps)} of the plan is this change:"
     lines = ["", title, "", f"    {change.command}", ""]
@@ -129,7 +131,8 @@ def terminal_approval() -> Approve | None:
         if isinstance(change, Plan):
             shown, question = describe_plan(change), "Start this plan?"
         elif isinstance(change, Change):
-            shown, question = describe(change), "Make this change?"
+            shown = describe(change)
+            question = "Read it?" if change.only_reads else "Make this change?"
         else:
             # What can't be shown can't be approved.
             return False
