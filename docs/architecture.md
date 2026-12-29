@@ -222,7 +222,7 @@ Other programs running as the same user are not kept out, because they could rea
 
 The `read_project` tool shows a model what kind of project is in a folder. The model asks for the folder, but Tuxly decides whether it may be read.
 
-**Only when the person pointed there.** The path or the name of the folder must be in a message that the person wrote in this chat. What the model says, or what a log or file says, doesn't count. "Look at `~/Projects/shop`" allows exactly that folder: not `~/Projects`, and not another folder called `shop` somewhere else. "My shop project" allows any folder called `shop`. The home folder itself, hidden folders and anything outside the home folder are always refused.
+**Only when the person pointed there.** The path or the name of the folder must be in a message that the person wrote in this chat. What the model says, or what a log or file says, doesn't count. "Look at `~/Projects/shop`" allows exactly that folder: not `~/Projects`, and not another folder called `shop` somewhere else. Paths are compared exactly, also capital letters. "My shop project" allows any folder called `shop`. The home folder itself, hidden folders and anything outside the home folder are always refused.
 
 This check has limits. Tuxly compares words and doesn't understand them, so "don't look at `~/Projects/shop`" also names the folder, and so does a path in a log that the person pastes. A folder whose name is an ordinary word, such as `work`, is named by any message with that word. The tool `list_folder`, which shows only names and sizes, doesn't have this check.
 
@@ -230,9 +230,18 @@ This check has limits. Tuxly compares words and doesn't understand them, so "don
 
 **No way out of the folder.** Each file and folder is opened relative to the one it is in, which is already open, and never through a link. Exchanging one for a link in between doesn't help. Pipes, devices, and files that also have a name elsewhere are left out.
 
-**Secrets in manifests.** Only the useful fields of `package.json` and similar files are shown. Values in `ENV` lines and in `NAME=value`, sign-ins and most paths in web addresses, and long keys are hidden. This can't recognise every secret, for example a password in the middle of an ordinary command. All text from the files is marked at every line as data.
+**Secrets in manifests.** Tuxly shows what is useful, instead of looking for what is secret:
 
-**Virtual environments.** Tuxly looks where the link `bin/python` leads, and compares its version with the one the packages were installed for. This finds an interpreter that was removed or replaced by a new release. For that it looks whether the interpreter exists outside of the folder, but doesn't open it. Nothing is run, so a package that is missing or damaged is not noticed.
+- Of `package.json`, `pyproject.toml` and similar files, only the fields that say what the project is and needs.
+- Of a `Dockerfile`, the image, the folders and the user. Of `ENV`, `ARG` and `LABEL` lines, only the names, with the value of an `ENV` or `ARG` only if it is a version. Of commands, only which well-known programs they start, such as `apt-get, pip`. Scripts inside the Dockerfile are left out.
+- Of the scripts in `package.json`, the command. If it has a word such as `pass`, `key`, `token`, `auth`, `login` or `secret` in it, also only its programs. What follows `-a`, `-p`, `-P`, `-u` and `-H` is always hidden.
+- Everywhere, sign-ins in web addresses are hidden, and paths too unless the address is on GitHub, GitLab or Codeberg. So are values in `NAME=value` with capital letters, and long keys.
+
+What is left is a secret in an ordinary place, for example in a script like `./deploy hunter2`. That one is shown.
+
+**Text from the folder is data.** Every line with a name or a text from the folder is marked. Tuxly's own lines never have any in them.
+
+**Virtual environments.** Tuxly looks where the link `bin/python` leads, and compares its version with the one the packages were installed for. This finds an interpreter that was removed or replaced by a new release. For that it looks whether the interpreter exists outside of the folder, but doesn't open it, and only in the usual places. If it can't see that, it says so instead of calling the environment broken. Nothing is run, so a package that is missing or damaged is not noticed.
 
 **The list below the answer.** The tool returns which files it read, as `files_read` in its `ToolResult`. `Backend.ask` adds the list to the end of the answer itself, so it doesn't depend on the model. An answer that fails or is stopped has no list, but the check still shows which folder was read.
 
