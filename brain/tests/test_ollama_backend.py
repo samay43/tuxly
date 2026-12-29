@@ -170,7 +170,7 @@ def test_tools_run_and_their_results_go_back_to_the_model(fake, commands):
 
     first, second = fake.chats
     assert [message["role"] for message in first["messages"]] == ["system", "user"]
-    assert first["messages"][0]["content"] == load_system_prompt()
+    assert first["messages"][0]["content"] == load_system_prompt() + ollama.RULES
     assert first["messages"][1]["content"] == "what is broken?"
     assistant, result = second["messages"][2:]
     assert assistant["tool_calls"][0]["function"]["name"] == "services"
@@ -312,7 +312,7 @@ def test_a_model_that_reads_less_gets_a_smaller_context(fake):
 
 def test_instructions_leave_enough_room(fake):
     """Fails when the prompt or the tools have grown so much that CONTEXT must grow too."""
-    room = ollama._room(load_system_prompt(chat=True), ollama.CONTEXT)
+    room = ollama._room(load_system_prompt(chat=True) + ollama.RULES, ollama.CONTEXT)
     assert room > MAX_QUESTION_LENGTH + 1_000
 
 
@@ -324,16 +324,16 @@ def test_long_results_are_shortened_and_the_question_stays(fake, commands):
     # The person is told, because something in the middle may have been the reason.
     assert note == TextChunk(f"\n\n{ollama.SHORTENED}")
     assert done == Done(f"ok\n\n{ollama.SHORTENED}")
-    room = ollama._room(load_system_prompt(), ollama.CONTEXT)
+    room = ollama._room(load_system_prompt() + ollama.RULES, ollama.CONTEXT)
     for chat in fake.chats:
-        assert chat["messages"][0]["content"] == load_system_prompt()
+        assert chat["messages"][0]["content"] == load_system_prompt() + ollama.RULES
         assert chat["messages"][1]["content"] == question
         assert ollama._length(chat["messages"]) <= room
     results = [message for message in fake.chats[-1]["messages"] if message["role"] == "tool"]
     assert len(results) == 8
     assert "cut to fit" in results[0]["content"]
     assert len(results[-1]["content"]) > len(results[0]["content"])
-    assert results[-1]["content"].endswith("newest")
+    assert results[-1]["content"].removesuffix(ollama.REPEATED).endswith("newest")
 
 
 def test_a_long_chat_keeps_the_newest_messages(fake):
@@ -345,7 +345,7 @@ def test_a_long_chat_keeps_the_newest_messages(fake):
     question = "and now? " + "q" * 9_000
     assert ask(question, chat)[-1] == Done("ok")
     system, prompt = fake.chats[0]["messages"]
-    assert system["content"] == load_system_prompt(chat=True)
+    assert system["content"] == load_system_prompt(chat=True) + ollama.RULES
     assert prompt["content"].endswith(question)
     assert "question 29" in prompt["content"] and "answer 29" in prompt["content"]
     assert "question 3 " not in prompt["content"]
@@ -381,6 +381,46 @@ def test_a_model_that_keeps_checking_is_told_to_answer(fake, commands):
     told = [{"role": "user", "content": ollama.ENOUGH}]
     assert fake.chats[-1]["messages"][-1:] == told
     assert fake.chats[-2]["messages"][-1:] != told
+
+
+def test_a_repeated_call_is_pointed_out(fake, commands):
+    commands.reply("journalctl", stdout="nothing")
+    again = calls(("recent_logs", {}))
+    fake.replies = [again, calls(("services", {})), again, text("ok")]
+    ask()
+    first, second, third = [m for m in fake.chats[-1]["messages"] if m["role"] == "tool"]
+    assert third["content"] == first["content"] + ollama.REPEATED
+    assert ollama.REPEATED not in second["content"]
+
+
+def test_an_earlier_yes_does_not_count_for_a_repeated_change(fake, helper_requests):
+    change = ("change_service", {"operation": "restart", "service": "cups", "reason": "x"})
+    answers = [True, False, False]
+
+    async def approve(change):
+        return answers.pop(0)
+
+    fake.replies = [calls(change), calls(change), calls(change), text("ok")]
+    ask(approve=approve)
+    assert answers == []
+    assert len(helper_requests) == 1
+
+
+def test_the_same_check_with_a_new_result_is_fine(fake, commands):
+    fake.replies = [calls(("recent_logs", {}))]
+    commands.reply("journalctl", stdout="before")
+
+    def later(handler):
+        commands.reply("journalctl", stdout="after")
+        handler.start()
+        for line in calls(("recent_logs", {})):
+            handler.send_line(line)
+        handler.finish_chunks()
+
+    fake.replies += [later, text("ok")]
+    ask()
+    assert ollama.REPEATED not in json.dumps(fake.chats[-1]["messages"])
+    assert "after" in fake.chats[-1]["messages"][-1]["content"]
 
 
 def test_a_reply_with_very_many_calls_is_limited(fake, commands):
@@ -439,7 +479,7 @@ def test_text_in_a_result_can_not_pose_as_a_message(fake, commands, planted):
     ask("And now?", chat)
     assert len(fake.chats) == 5
     for sent in fake.chats:
-        assert sent["messages"][0]["content"] == load_system_prompt(chat=True)
+        assert sent["messages"][0]["content"] == load_system_prompt(chat=True) + ollama.RULES
         assert not has_control_word(sent["messages"][1:])
 
 
