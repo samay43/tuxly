@@ -25,6 +25,7 @@ pytest
 - `src/tuxly_brain/server.py`: the local server for the desktop window
 - `src/tuxly_brain/tools/`: the tools, the registry that lists them, and Tuxly's memory
 - `src/tuxly_brain/backends/`: the backend interface, the conversation of a chat, and the backends: `agent_sdk.py` (online) and `ollama.py` (offline)
+- `src/tuxly_brain/tools/alternatives.yaml`: Linux alternatives to Windows apps, with the rules for adding one
 - `src/tuxly_brain/tools/plans.py`: carries out several changes as one plan
 - `src/tuxly_brain/tools/activity_log.py`: keeps what Tuxly asked to change, and what came of it
 - `src/tuxly_brain/activity.py`: shows and exports that log, in the terminal and for the window
