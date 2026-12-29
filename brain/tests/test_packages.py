@@ -32,11 +32,18 @@ Transaction Summary:
 
 Operation aborted by the user.
 """
-APT_REMOVE = """\
+APT_PROGRESS = """\
 NOTE: This is only a simulation!
       apt-get needs root privileges for real execution.
+      Keep also in mind that locking is deactivated,
+      so don't depend on the relevance to the real current situation!
 Reading package lists...
-The following packages will be REMOVED:
+Building dependency tree...
+Reading state information...
+Solving dependencies...
+"""
+APT_REMOVE = f"""\
+{APT_PROGRESS}The following packages will be REMOVED:
   firefox ubuntu-desktop
 0 upgraded, 0 newly installed, 2 to remove and 4 not upgraded.
 Remv ubuntu-desktop [1.5]
@@ -78,6 +85,18 @@ def test_removing_shows_what_goes_with_it(act, commands, helper_requests):
     assert helper_requests == [{"action": "remove_packages", "packages": ["firefox"]}]
 
 
+def test_a_long_plan_is_shown_to_the_end(act, commands, helper_requests):
+    """What is removed comes last, so cutting the list would hide exactly that."""
+    many = "\n".join(f" lib{number} x86_64 1.0-1.fc45 fedora 1.0 MiB" for number in range(500))
+    plan = DNF_INSTALL.replace(
+        "Transaction", f"{many}\nRemoving:\n old-player x86_64\n\nTransaction"
+    )
+    commands.reply("dnf", stdout=plan, code=1)
+    _, [change] = act("system_packages", operation="install", packages=["vlc"])
+    assert "lib499" in change.details and "old-player" in change.details
+    assert "REMOVES 1 packages" in change.explanation
+
+
 def test_removing_something_important_is_a_high_risk(act, commands, manager, helper_requests):
     commands.reply("dnf", stdout=DNF_REMOVE.format("gnome-shell"), code=1)
     _, [change] = act("system_packages", operation="remove", packages=["firefox"])
@@ -89,8 +108,46 @@ def test_removing_something_important_is_a_high_risk(act, commands, manager, hel
     assert commands.calls[-1][0] == ["apt-get", "--simulate", "remove", "firefox"]
     assert change.command == "apt-get -y remove firefox"
     assert change.risk == "high"
-    assert "firefox ubuntu-desktop" in change.details
-    assert "Remv" not in change.details
+    assert change.details == (
+        "The following packages will be REMOVED:\n"
+        "  firefox ubuntu-desktop\n"
+        "0 upgraded, 0 newly installed, 2 to remove and 4 not upgraded."
+    )
+
+
+@pytest.mark.parametrize(
+    ("operation", "plan"),
+    [
+        (
+            "install",
+            "The following NEW packages will be installed:\n"
+            "  dpkg-dev fakeroot g++ gcc libfakeroot make\n"
+            "0 upgraded, 6 newly installed, 0 to remove and 4 not upgraded.",
+        ),
+        (
+            "remove",
+            "The following packages will be REMOVED:\n"
+            "  build-essential dpkg-dev fakeroot\n"
+            "  lockfile-progs xlockmore\n"
+            "0 upgraded, 0 newly installed, 5 to remove and 4 not upgraded.",
+        ),
+        (
+            "install",
+            "NOTE: something that apt may say one day.\n"
+            "Reading glasses are recommended.\n"
+            "The following NEW packages will be installed:\n"
+            "  locking relevance root\n"
+            "0 upgraded, 3 newly installed, 0 to remove and 4 not upgraded.",
+        ),
+    ],
+)
+def test_no_line_about_packages_is_left_out(act, commands, manager, operation, plan):
+    """Some package names contain the same words as apt's own remarks."""
+    manager("apt-get")
+    done = "Inst x (1.0)" if operation == "install" else "Remv x [1.0]"
+    commands.reply("apt-get", stdout=f"{APT_PROGRESS}{plan}\n{done}\n")
+    _, [change] = act("system_packages", False, operation=operation, packages=["fakeroot"])
+    assert change.details == plan
 
 
 @pytest.mark.parametrize("answer", [False, None])

@@ -29,6 +29,39 @@ export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** Whatever has no shape of its own, apart from the normal space, tab and new line. */
+const INVISIBLE = /(?![ \t\n])[\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+/** In columns. Wider than the gaps in a list of packages. */
+const WIDE_GAP = 80;
+
+/**
+ * Text that the user decides about, with everything shown that could hide or disguise a part of
+ * it: invisible characters, ones that turn the direction around, and gaps that push the rest away.
+ */
+export function revealHidden(text: string): string {
+  return text
+    .replace(INVISIBLE, (char) => {
+      return `[U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`;
+    })
+    .replace(/[ \t]{10,}/g, (gap) => {
+      const width = gap.length + 7 * (gap.split("\t").length - 1);
+      return width < WIDE_GAP ? gap : ` [gap of ${gap.length} characters] `;
+    });
+}
+
+/** "1 line" or "38 lines". */
+export function countLines(text: string): string {
+  const lines = text.replace(/\n$/, "").split("\n").length;
+  return lines === 1 ? "1 line" : `${wholeNumber.format(lines)} lines`;
+}
+
+/** "10 minutes" or "45 seconds". */
+export function formatWait(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  if (seconds < 60) return seconds === 1 ? "1 second" : `${wholeNumber.format(seconds)} seconds`;
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
+
 export interface Disk {
   mountPoints: string[];
   used: number;

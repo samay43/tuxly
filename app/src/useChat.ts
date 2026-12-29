@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef } from "react";
 import { type Answer, ask, type Connection } from "./brain";
-import { chatReducer } from "./chat";
+import { chatReducer, openApproval } from "./chat";
 
 /** crypto.randomUUID() would be shorter, but some webviews only have it on https pages. */
 function newChatId(): string {
@@ -35,6 +35,11 @@ export function useChat(connection: Connection | null) {
       if (!connection || answering || !last) return;
       dispatch({ type: "retry" });
       open(last.question);
+    },
+    decide(id: string, approved: boolean) {
+      if (openApproval(last)?.id !== id) return;
+      dispatch({ type: "decide", id, approved });
+      answer.current?.decide(id, approved);
     },
     stop() {
       answer.current?.stop();

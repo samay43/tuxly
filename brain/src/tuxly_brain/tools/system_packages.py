@@ -7,7 +7,7 @@ from typing import Any
 from .base import Change, ChangeTool, Label, ToolFailed, ToolInputError
 from .changing import REASON, check_reason, shorten
 from .root_helper import ask_helper
-from .runner import SEARCH_PATH, run_command, truncate
+from .runner import SEARCH_PATH, run_command
 
 # The helper checks the names again by itself.
 PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9+._-]{0,127}")
@@ -20,6 +20,18 @@ IMPORTANT = re.compile(
     r"libc6|NetworkManager|network-manager|gnome-shell|gdm3?|plasma-workspace|plasma-desktop|"
     r"sddm|lightdm|xorg-x11-server\S*|mutter|kwin\S*|mesa\S*|pipewire|wireplumber|"
     r"ubuntu-desktop\S*|dnf5?|apt|rpm|dpkg|flatpak)"
+)
+# What apt says about itself, and not about the packages. Only these exact lines are left out, so
+# that nothing else can ever be missing from what the user approves.
+APT_PROGRESS = (
+    "NOTE: This is only a simulation!",
+    "      apt-get needs root privileges for real execution.",
+    "      Keep also in mind that locking is deactivated,",
+    "      so don't depend on the relevance to the real current situation!",
+    "Reading package lists...",
+    "Building dependency tree...",
+    "Reading state information...",
+    "Solving dependencies...",
 )
 
 
@@ -71,8 +83,7 @@ def preview(manager: str, operation: str, packages: list[str]) -> tuple[str, lis
         changes = result.returncode == 0 and re.search(r"^(?:Inst|Remv) ", output, re.M)
         # The lines after these repeat the same thing for each package.
         plan = re.split(r"^(?:Inst|Remv|Conf) ", output, maxsplit=1, flags=re.M)[0]
-        plan = re.sub(r"^(?:NOTE:.*|  .*(?:root|locking|relevance).*|Reading .*|Building .*)\n",
-                      "", plan, flags=re.M).strip()  # fmt: skip
+        plan = "\n".join(line for line in plan.splitlines() if line not in APT_PROGRESS).strip()
         removed = [line.split()[1] for line in output.splitlines() if line.startswith("Remv ")]
     if not changes:
         raise ToolFailed(f"Nothing was changed. {shorten(output.strip())}")
@@ -113,7 +124,7 @@ def system_packages(operation: str, packages: list[str], reason: str) -> Change:
             shorten(ask_helper(f"{operation}_packages", packages=packages).message) or "Done."
         ),
         reason=reason,
-        details=truncate(plan),
+        details=plan,
     )
 
 

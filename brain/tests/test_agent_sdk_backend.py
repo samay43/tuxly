@@ -135,6 +135,84 @@ def test_sdk_really_sends_only_our_instructions(tmp_path, monkeypatch, fake_api)
         assert len(texts[-1]) < len(load_system_prompt()) + 50
 
 
+@pytest.fixture
+def fake_model():
+    """A stand-in for the model's API that creates a folder and then says it is done."""
+    seen = []
+
+    def answer(messages):
+        blocks = [block for message in messages for block in message["content"]]
+        results = [block for block in blocks if isinstance(block, dict) and "tool_use_id" in block]
+        if results:
+            seen.extend(results)
+            block = {"type": "text", "text": ""}
+            delta = {"type": "text_delta", "text": "Finished."}
+        else:
+            name = "mcp__tuxly__create_folder"
+            block = {"type": "tool_use", "id": "1", "name": name, "input": {}}
+            arguments = json.dumps({"path": "~/made", "reason": "You asked."})
+            delta = {"type": "input_json_delta", "partial_json": arguments}
+        usage = {"input_tokens": 1, "output_tokens": 1}
+        message = {"id": "m", "type": "message", "role": "assistant", "model": "m", "content": []}
+        reason = {"stop_reason": "end_turn" if results else "tool_use"}
+        yield {"type": "message_start", "message": {**message, "usage": usage}}
+        yield {"type": "content_block_start", "index": 0, "content_block": block}
+        yield {"type": "content_block_delta", "index": 0, "delta": delta}
+        yield {"type": "content_block_stop", "index": 0}
+        yield {"type": "message_delta", "delta": reason, "usage": usage}
+        yield {"type": "message_stop"}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send_response(200 if request.get("stream") else 404)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for event in answer(request["messages"]) if request.get("stream") else ():
+                self.wfile.write(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode())
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}", seen
+    server.shutdown()
+    server.server_close()
+
+
+def test_the_real_sdk_waits_for_a_slow_decision(monkeypatch, home, fake_model):
+    """Even if the user's own settings give up on tools, or answer the model before they finish."""
+    address, seen = fake_model
+    for name in ("ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in {
+        "ANTHROPIC_BASE_URL": address,
+        "ANTHROPIC_API_KEY": "fake",
+        "CLAUDE_CONFIG_DIR": str(home / ".config"),
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        "MCP_TOOL_TIMEOUT": "1000",
+        "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
+        "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "1000",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    async def think_first(change):
+        await asyncio.sleep(2.5)
+        assert not (home / "made").exists()
+        return True
+
+    async def collect():
+        return [event async for event in AgentSdkBackend().ask("make it", think_first)]
+
+    events = asyncio.run(asyncio.wait_for(collect(), 60))
+    [ended] = [event for event in events if isinstance(event, ToolEnded)]
+    assert not ended.is_error
+    assert ended.duration_ms >= 2500
+    assert "Created ~/made." in json.dumps(seen[0])
+    assert (home / "made").is_dir()
+
+
 def test_sdk_really_exposes_only_our_tools(tmp_path, monkeypatch):
     """Start the real SDK and read the tool list it announces before contacting a model.
 

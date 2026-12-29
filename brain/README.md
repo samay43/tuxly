@@ -30,6 +30,7 @@ pytest
 - `src/tuxly_brain/prompts/`: the system prompt, with one part for single questions and one for chats
 - `tests/`: the tests, which run no system commands and call no model
 - `evals/`: compares offline models on made-up problems. It needs a running Ollama, so CI doesn't run it.
+- `distro_tests/`: checks that run the real read-only commands [in a Fedora or Ubuntu container](../CONTRIBUTING.md#tests-on-fedora-and-ubuntu)
 
 ## Trying the server
 
@@ -53,6 +54,8 @@ The last command opens a chat. Type a message and press Enter:
 ```json
 {"type": "ask", "question": "how full are my disks?"}
 ```
+
+If the model wants to change something, you get an `approval` message. Nothing happens until you answer it with its ID, `{"type": "decision", "id": "...", "approved": false}`.
 
 Follow-up questions on the same connection see the earlier ones. Send `{"type": "stop"}` to cancel an answer, and press Ctrl+D to leave. The [message format](../docs/architecture.md#talking-to-the-brain) lists every message.
 

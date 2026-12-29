@@ -51,6 +51,106 @@ docs: explain backend interface
 3. Keep it to one change. Smaller pull requests are easier to review.
 4. CI must be green before merging.
 
+## Tests on Fedora and Ubuntu
+
+The ordinary tests use sample output, so they can't show that a command works the same everywhere. On every pull request, the `distro-tests` jobs therefore start a Fedora and an Ubuntu container and run two things in each:
+
+1. All the ordinary tests, with the distribution's own Python.
+2. The checks in `brain/distro_tests/`, which run Tuxly's real read-only commands: every form in `allowlist.yaml`, every read-only tool, and the previews of `dnf` and `apt-get`. They fail if a program or an option is missing. Commands that would change something don't run: their options are looked up in the command's help. At the end, the list of packages and the files in `/boot`, `/etc`, `/opt`, `/usr` and the package managers' folders in `/var/lib` must be the same as before. Services, `/home` and the rest of `/var` are not compared.
+
+| Container | What `latest` means | In December 2026 |
+|---|---|---|
+| `fedora:latest` | The newest stable release | Fedora 45, Python 3.15 |
+| `ubuntu:latest` | The newest long-term support (LTS) release | Ubuntu 26.04 LTS, Python 3.14 |
+
+`latest` moves to a new release by itself. A job can then fail without a change in this repository, which is how we learn that a command has changed. Older releases, Ubuntu's releases between two LTS ones, and Debian are not tested.
+
+To run the same thing on your computer, use a new container of [Podman](https://podman.io/) from the repository's folder. **Have at least 3 GB of free disk space for each**, and run them one after the other. `--rm` frees it again, apart from the images (up to 200 MB each), which `podman rmi fedora:latest ubuntu:latest` removes. The repository is mounted read-only:
+
+```bash
+podman run --rm --security-opt label=disable -v "$PWD:/src:ro" fedora:latest /src/scripts/distro-tests.sh
+podman run --rm --security-opt label=disable -v "$PWD:/src:ro" ubuntu:latest /src/scripts/distro-tests.sh
+```
+
+Never run the script in a Toolbx or Distrobox container. Those are kept, and share your home folder, so it refuses to start there. If you don't have the space, let the pull request run them. An ordinary `pytest` never does.
+
+When you add something to Tuxly:
+
+- **A new command:** add its package for both distributions to `scripts/distro-tests.sh`.
+- **A new read-only tool:** add what to ask it to `CASES` in `test_commands.py`. New entries in `allowlist.yaml` are covered by themselves.
+- **A new tool that changes something:** add an example to `CHANGE_TOOLS` in `test_changes.py`, together with the test that runs what it looks up before asking. If it uses a new command, add how to get that command's help to `CHANGE_HELP` in `expectations.py`.
+- **A command that can't work in a container**, for example because it needs systemd or hardware: add exactly how it fails, and why, to `EXPECTED` in `expectations.py`. It still runs, and any other error fails the job. Nothing is skipped.
+
+A test fails if you forget one of these.
+
+## Security scans
+
+Every pull request, every push to `main` and a weekly run check four things. They are in [`security.yml`](.github/workflows/security.yml), and any finding without an exception fails its check.
+
+| Check | What it looks at | What fails |
+|---|---|---|
+| CodeQL | All of the Python, TypeScript, Rust and workflow code, not only what a pull request changes | Every finding of the `security-extended` rules |
+| Dependencies (Python) | What `brain/pyproject.toml` installs today, with the `dev` extra | Every known vulnerability |
+| Dependencies (npm) | `app/package-lock.json` | Every known vulnerability in what ships in the window, and high or critical ones in development tools |
+| Secrets (gitleaks) | All commits, also secrets that were removed again later | Every secret it recognises |
+
+What they don't cover:
+
+- **Rust dependencies.** Nothing checks `app/src-tauri/Cargo.lock` for known vulnerabilities yet.
+- **Some files for secrets.** gitleaks skips binary files, and by default also files that are usually generated or not text, such as `package-lock.json`, `node_modules`, pictures, fonts and PDFs. Look at those yourself before committing them.
+- **What a model asks for.** CodeQL follows data from the network, but doesn't know that a tool's input comes from a model and can't be trusted either. Reviewing a new tool is still needed.
+
+A check can start failing without a change from you, when a new vulnerability is published. Then the fix belongs in its own pull request.
+
+### When a check fails
+
+The end of the job's log lists the findings. Look at each one before deciding:
+
+- **A secret:** if it is real, revoke it at the service first. It is public from the moment it is pushed, and deleting it in a later commit doesn't help. Then tell the maintainer, privately as described in [SECURITY.md](SECURITY.md) if it isn't yours. If it is only in your own branch, remove it from the commits as well.
+- **A vulnerable dependency:** update it. For a Python package that another one brings in, raise the lower limit in `brain/pyproject.toml`. For npm, try `npm audit fix` in `app/`, or `overrides` in `package.json`.
+- **A CodeQL finding:** follow the data it describes. If an attacker, a web page or a model could control it, fix it and add a test. If you found a vulnerability that is already on `main`, report it privately instead of explaining it in a pull request.
+
+### False positives and accepted findings
+
+If a finding is wrong, or can't do harm in Tuxly, add an exception with a reason that someone else can check. "False positive" alone is not a reason.
+
+- For dependencies and CodeQL: [`scripts/security/exceptions.toml`](scripts/security/exceptions.toml). An exception covers one advisory in one package, or one CodeQL finding on one line of code. If the same line is found twice, each needs its own entry.
+- For secrets: [`.gitleaks.toml`](.gitleaks.toml). Allow the exact text in the exact file, never a whole folder or rule. Comments such as `gitleaks:allow` are ignored on purpose, and a `.gitleaksignore` file makes the check fail, because neither needs a reason. Tests that need something like a secret can put it together while they run, and then need no exception.
+
+CodeQL's findings are also in the repository's **Security** tab. After merging an exception, the maintainer dismisses the alert there with the same reason. Dismissing it only there doesn't make the check pass.
+
+The log says when an exception isn't used. Remove it if that is also so in the job for its language, because every CodeQL job reads the same list.
+
+### Running the scans yourself
+
+From the root of the repository, with Python 3.11 or newer:
+
+```bash
+# Needs gitleaks: https://github.com/gitleaks/gitleaks/releases
+python3 scripts/security/check.py secrets
+
+# Needs npm
+python3 scripts/security/check.py npm
+
+# Needs pip-audit, for example from: pipx install pip-audit
+python3 scripts/security/check.py python brain/.venv/lib/python3*/site-packages
+```
+
+The last one also looks at `pip` itself, which the check in CI leaves out. If only `pip` is reported, update it in your environment.
+
+CodeQL is a large download, so it is easier to let the pull request run it. With the [CodeQL CLI](https://docs.github.com/en/code-security/codeql-cli) installed:
+
+```bash
+codeql database create /tmp/tuxly-codeql --language=python --build-mode=none
+mkdir -p /tmp/tuxly-results
+codeql database analyze /tmp/tuxly-codeql --download --format=sarif-latest \
+  --output=/tmp/tuxly-results/python.sarif \
+  codeql/python-queries:codeql-suites/python-security-extended.qls
+python3 scripts/security/check.py codeql /tmp/tuxly-results
+```
+
+`python3 scripts/security/test_check.py` shows that the scans still catch something. It makes up a secret and vulnerable packages in a temporary folder. Each job runs its part of it first.
+
 ## Ground rules for code
 
 - **Nothing changes without approval.** A tool that changes something must be a `ChangeTool`, so that the user sees the exact change and says yes first.

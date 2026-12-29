@@ -4,12 +4,13 @@ import json
 import os
 import pty
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
 
 from tuxly_brain import terminal
-from tuxly_brain.backends import tool_label
+from tuxly_brain.backends import Backend, Done, tool_label
 from tuxly_brain.tools import (
     TOOLS,
     Change,
@@ -163,6 +164,92 @@ def test_the_helper_accepts_what_tuxly_sends():
     for service in ("bluetooth", "getty@tty1", "cups.socket", "fstrim.timer", "dbus-org.x.y"):
         unit = change_service.change_service("restart", service, "x").command.split()[-1]
         assert helper.SERVICE.fullmatch(unit)
+
+
+class AllAtOnce(Backend):
+    """Asks for several tools at the same moment, as models do."""
+
+    def __init__(self, *calls):
+        self.calls = calls
+        self.results = []
+
+    async def _events(self, request):
+        self.results = await asyncio.gather(*(request.run_tool(*call) for call in self.calls))
+        yield Done("")
+
+    def run(self, approve):
+        async def ask():
+            return [event async for event in self.ask("question", approve)]
+
+        return asyncio.run(asyncio.wait_for(ask(), 10))
+
+
+def edit(old, new):
+    arguments = {"path": "~/.bashrc", "old_text": old, "new_text": new, "reason": "You asked."}
+    return "edit_config_file", arguments
+
+
+def test_the_next_change_is_prepared_after_the_one_before(home):
+    """Or it would show, and check for, a file that is no longer there."""
+    (home / ".bashrc").write_text("one\ntwo\n")
+    shown = []
+    backend = AllAtOnce(edit("one", "ONE"), edit("two", "TWO"))
+
+    async def approve(change):
+        shown.append(change.details)
+        await asyncio.sleep(0.05)
+        return True
+
+    backend.run(approve)
+    assert [result.is_error for result in backend.results] == [False, False]
+    assert (home / ".bashrc").read_text() == "ONE\nTWO\n"
+    assert "+ONE" in shown[0]
+    assert "\n ONE\n" in shown[1] and "+TWO" in shown[1]
+
+
+def test_a_change_is_over_before_the_next_question(asked, monkeypatch):
+    running = []
+
+    def slow_helper(action, **fields):
+        running.append(fields["service"])
+        time.sleep(0.1)
+        running.remove(fields["service"])
+        return root_helper.Reply()
+
+    monkeypatch.setattr(change_service, "ask_helper", slow_helper)
+
+    async def approve(change):
+        assert running == []
+        return True
+
+    backend = AllAtOnce(*(("change_service", {**REQUEST, "service": name}) for name in "abc"))
+    backend.run(approve)
+    assert [result.is_error for result in backend.results] == [False] * 3
+
+
+def test_checks_do_not_wait_for_a_change(asked, home):
+    """The user can take minutes to decide."""
+    backend = AllAtOnce(("change_service", REQUEST), ("list_folder", {"path": "~"}))
+    checked = asyncio.Event()
+
+    async def approve(change):
+        await asyncio.wait_for(checked.wait(), 5)
+        return True
+
+    async def ask():
+        async def events(request):
+            change = asyncio.create_task(request.run_tool(*backend.calls[0]))
+            await asyncio.sleep(0.05)
+            assert not (await request.run_tool(*backend.calls[1])).is_error
+            checked.set()
+            assert not (await change).is_error
+            yield Done("")
+
+        backend._events = events
+        return [event async for event in backend.ask("question", approve)]
+
+    asyncio.run(asyncio.wait_for(ask(), 10))
+    assert len(asked) == 1
 
 
 # The helper, as seen from Tuxly

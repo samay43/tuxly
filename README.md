@@ -27,7 +27,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - ✅ **Explain disk space** with read-only tools for disk usage, the largest folders and files, partitions, and what could be cleaned up
 - ✅ **Look into sound, Bluetooth, hardware and packages** with a [reviewed list](brain/src/tuxly_brain/tools/allowlist.yaml) of read-only commands
 - ✅ **Remember this computer** and past problems, in a file that stays on your machine
-- ✅ **Make changes after you approve them** in the terminal, each with the exact command, what it does and its risk:
+- ✅ **Make changes after you approve them** in the window or the terminal, each with the exact command, what it does and its risk:
   - install and remove software: dnf, apt, Flathub, pip, npm and cargo, plus VS Code and Chrome from their vendors
   - start, stop and restart services
   - edit some config files, with a backup
@@ -38,7 +38,6 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - 🚧 **Maintain the system** with updates, disk cleanup and health checks
 - ✅ **Work offline** with a model on your computer, through [Ollama](docs/offline.md)
 - 🚧 **Switch by itself** between the offline and the online model
-- 🚧 **Approve changes in the window** with an Approve / Deny card showing the command and its risk
 - 🚧 **Beginner and expert modes** for plain explanations or exact commands
 - ✅ **System overview** of your distribution, hardware and disks, next to the chat
 - 🚧 **Chat history** saved on your machine
@@ -108,7 +107,7 @@ tuxly chat
 
 **Without internet:** add `--offline` to `tuxly ask`, `tuxly chat` or `tuxly serve`, or set `TUXLY_OFFLINE=1`. Then a model on your computer answers, and Tuxly never switches to the online one by itself. It is slower and makes more mistakes, and it has to be downloaded while you still have internet. [Offline use](docs/offline.md) explains the setup and what your computer needs.
 
-**What it can change:** software, services, some config files, and folders, repositories and downloads in your home folder. It shows you exactly what would happen first and does nothing unless you type `y`. For anything else it shows you the command to run yourself. Changes that need an administrator, such as dnf, apt and services, need [one more setup step](brain/README.md#setting-up-changes-that-need-root). The window can't ask for approval yet, so nothing can be changed from there.
+**What it can change:** software, services, some config files, and folders, repositories and downloads in your home folder. It shows you exactly what would happen first and does nothing unless you press **Approve** in the window or type `y` in the terminal. For anything else it shows you the command to run yourself. Changes that need an administrator, such as dnf, apt and services, need [one more setup step](brain/README.md#setting-up-changes-that-need-root).
 
 **What it refuses:** running install scripts or downloaded files, system-wide pip and npm, software repositories that are not on its short list, `http://` addresses, websites that are not on its list, and changing files outside your home folder apart from a few system settings.
 
