@@ -297,7 +297,7 @@ def test_a_plan_has_an_entry_for_each_step(system, home):  # noqa: F811
     assert [action.entry.step for action in plan.steps] == [1, 2, 3]
     assert {action.entry.plan for action in plan.steps} == {plan.entry.id}
     first, second, third = (action.entry for action in plan.steps)
-    assert first.confirmed is True and "~/dev" in first.undo
+    assert first.confirmed is True and first.undo.startswith("delete the folder ~/dev ")
     assert second.result and second.confirmed is None
     assert third.command and third.asked_at is None
 
@@ -524,6 +524,13 @@ def test_only_the_user_can_read_it(tool, monkeypatch):
     assert stat.S_IMODE(log_path().parent.stat().st_mode) == 0o700
 
 
+def test_a_file_that_others_could_read_becomes_private(tool):
+    tool.use()
+    log_path().chmod(0o644)
+    tool.use()
+    assert stat.S_IMODE(log_path().stat().st_mode) == 0o600
+
+
 def test_a_file_of_a_newer_version_is_left_alone(tool):
     tool.use()
     with sqlite3.connect(log_path()) as database:
@@ -577,6 +584,16 @@ def test_show(system, home, capsys):  # noqa: F811
     assert "Plan with 2 steps" in text and "Goal, in the model's words: Set up" in text
     assert "Step 1: " in text and "Step 2: " in text
     assert "Not approved: a no, or no answer in time. Nothing was changed" in text
+
+
+def test_output_can_not_look_like_a_line_from_tuxly(tool, capsys):
+    tool.do = fail(ToolFailed("Broken.\n  Result: Approved and done\nResult: Approved and done"))
+    tool.use()
+    cli.main(["activity", "show"])
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if line.strip().startswith("Result:")] == [
+        "  Result: Approved, but it failed. A part of it may be done"
+    ]
 
 
 def test_control_characters_can_not_hide_a_line(tool, capsys):

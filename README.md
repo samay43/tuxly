@@ -121,6 +121,8 @@ tuxly chat
 
 Passwords, keys and the contents of files are not meant to be stored. Notes are limited to one line, and text that looks like a secret is hidden first. The file stays on your computer, but when Tuxly uses its memory to answer a question, those parts are sent to the online model like any other result. See everything with `tuxly memory show`, and delete it with `tuxly memory clear`. Backups of your own files are in `~/.local/share/tuxly/backups`, and stay until you delete them. A chat is only kept until it ends.
 
+**What Tuxly logs:** every change it asks you about is noted in `~/.local/share/tuxly/activity.db`: the time, the exact command, your decision and what came of it. That includes changes you said no to, changes that failed, and every step of a plan. If Tuxly or the computer stops in the middle of a change, the log says that the end is not known. It is a file of its own that only your user account can read, so it stays when you clear the memory. Text that looks like a secret is hidden before it is saved, and the lines of edited files are left out. Tuxly doesn't send the log to a model. The last 2,000 changes and plans are kept, and older ones are deleted. See it with `tuxly activity show`, and write it to a text file with `tuxly activity export ~/tuxly-activity.txt`. To delete it, close Tuxly and remove the file.
+
 **API key:** the developer setup doesn't need one. If `ANTHROPIC_API_KEY` is set, it is used instead of the login and the API account is charged. Tuxly warns you when that is the case.
 
 **Desktop window:** [the app's README](app/README.md) explains how to set it up and start it.

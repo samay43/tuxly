@@ -37,7 +37,8 @@ export function markOf(action: LoggedAction): Mark {
 }
 
 export function titleOf(action: LoggedAction): string {
-  if (action.kind === "plan") return `Plan: ${action.goal}`;
+  // In quotes, because the goal is in the model's words.
+  if (action.kind === "plan") return `Plan “${action.goal}”`;
   // The steps of a plan have a description. A single change only has its command.
   const text = action.action || action.command;
   return action.step === null ? text : `${action.step}. ${text}`;

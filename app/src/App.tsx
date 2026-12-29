@@ -1,7 +1,5 @@
 import { useCallback, useState } from "react";
 import { ActivityPanel } from "./components/ActivityPanel";
-import { revisionOf } from "./changes";
-import { ChangesPanel } from "./components/ChangesPanel";
 import { Chat } from "./components/Chat";
 import { Header } from "./components/Header";
 import { Launch } from "./components/Launch";
@@ -34,7 +32,6 @@ export function App() {
         <aside className="side side-right" aria-label="System and activity">
           <SystemPanel connection={connection} />
           <ActivityPanel turns={chat.turns} />
-          <ChangesPanel connection={connection} revision={revisionOf(chat.turns)} />
         </aside>
       </div>
     </div>

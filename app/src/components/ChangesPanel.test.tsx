@@ -66,7 +66,7 @@ test("a change shows what was asked, decided and reported", () => {
 test("a plan has its steps inside", () => {
   const step = change({ id: "s1", step: 1, action: "install vlc", state: "not_run" });
   const html = render(change({ id: "p", kind: "plan", goal: "Watch films", steps: [step] }));
-  expect(html).toContain("Plan: Watch films");
+  expect(html).toContain("Plan “Watch films”");
   expect(html).toContain("1. install vlc");
   expect(html).toContain("Not done");
 });

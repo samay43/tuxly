@@ -49,7 +49,7 @@ function Entry({ action }: { action: LoggedAction }) {
             {action.decided_at && <Fact label="Decided" text={formatTime(action.decided_at)} />}
             {action.ended_at && <Fact label="Ended" text={formatTime(action.ended_at)} />}
             {action.found && <Fact label="What the check found" text={action.found} />}
-            {action.undo && <Fact label="To undo it" text={action.undo} />}
+            {action.undo && <Fact label="Undo" text={action.undo} />}
             {action.old_version && <Fact label="Old version" text={action.old_version} />}
           </dl>
           {action.result && (

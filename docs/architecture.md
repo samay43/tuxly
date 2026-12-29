@@ -53,7 +53,9 @@ flowchart TD
 
 **Conversation.** What was said and checked in one chat, so that follow-ups such as "install it" work. Tuxly keeps it itself, in memory only, so it works the same with every backend. Each question is sent with the earlier messages, answers and tool results, up to about 80,000 characters. When a chat gets longer, the tool results of older messages are shortened first, then the oldest messages are left out. The newest ones always stay. A backend whose model can read less sets a lower limit with `history_limit`. Secrets are hidden as in any tool result, and earlier results are marked as data, not as instructions.
 
-**Storage.** Chat history and activity will be kept in a local SQLite database too.
+**Activity log.** Another SQLite file, `~/.local/share/tuxly/activity.db`, with every change that Tuxly asked about. [The activity log](#the-activity-log) explains it.
+
+**Storage.** Chat history will be kept in a local SQLite database too.
 
 ## Talking to the brain
 
@@ -67,6 +69,8 @@ flowchart TD
 |---|---|
 | `GET /health` | Says that the server is up, with its version |
 | `GET /system` | Reads system details directly, without a model, and returns them as data |
+| `GET /activity` | Returns the last 30 changes and plans from the [activity log](#the-activity-log) |
+| `POST /activity/export` | Writes the whole log to a text file |
 | `WebSocket /chat` | Answers questions, with events as they happen |
 
 ### System details
@@ -95,6 +99,27 @@ flowchart TD
 
 A detail that can't be read is `null`. `used_percent` is the number `df` shows. It leaves out the space reserved for root, so it can be higher than used divided by total. On Btrfs, `/` and `/home` often share one `device` and show the same numbers, so don't add them together.
 
+### Recent activity
+
+`GET /activity` returns `{"actions": [...]}`, newest first. Each action has these fields:
+
+| Field | Meaning |
+|---|---|
+| `id` | Stays the same |
+| `kind` | `change` or `plan` |
+| `state` | See the table in [The activity log](#the-activity-log) |
+| `summary` | The state in a sentence, for people |
+| `goal`, `reason` | Written by the model |
+| `action`, `command`, `explanation`, `risk`, `needs_root` | What was asked. `action` is only there for a step. |
+| `result` | What the tool reported. `nothing_done` is true if a failed change certainly changed nothing. |
+| `stopped` | The answer was stopped while the change was being made |
+| `confirmed`, `found`, `undo` | For a step: what the check came to, or `null` without one, what it found, and how to undo the step |
+| `old_version` | Where the backup of an edited file is |
+| `asked_at`, `decided_at`, `ended_at` | Times in UTC, or `null` |
+| `step`, `steps` | The number of a step, and the steps of a plan |
+
+`POST /activity/export` takes `{"path": "~/tuxly-activity.txt", "replace": false}` and answers with the full `path`. The file has to be in the home folder. If there is a file already, the answer has status 409 and `"exists": true`, and nothing is written. Only a second request with `"replace": true` replaces it. Every other problem is a text in `error`.
+
 ### Chat messages
 
 Every message is a JSON object with a `type`. The window sends three kinds:
@@ -112,9 +137,9 @@ The brain sends:
 | `text` | `text` | The next piece of text |
 | `tool_start` | `id`, `name`, `label`, `makes_changes` | A tool was requested. `label` is meant for people, such as "checking disk usage". `makes_changes` is true for a tool that can change something, and so has to ask. |
 | `tool_end` | `id`, `name`, `label`, `duration_ms`, `is_error`, `makes_changes` | The tool with the same `id` has finished. `label` now says what was done, such as "checked disk usage". If `is_error` is true, it still says what the tool was trying to do. |
-| `approval` | `id`, `timeout_s`, `kind`, and what is asked | The user has to approve or deny something. The answer waits. |
+| `approval` | `id`, `timeout_s`, `kind`, and what is asked | The user has to approve or deny something. The answer waits. With `not_logged`, this can't be noted in the activity log, and the text says why. |
 | `approval_end` | `id`, `outcome` | The request is over, and can't be answered any more. `outcome` is `approved`, `denied`, `expired` or `stopped`. |
-| `approval_result` | `id`, `outcome`, `text` | How the approved change went: `done`, `failed`, or `unknown` if it was cut off. `text` is what the tool said about it. |
+| `approval_result` | `id`, `outcome`, `text` | How the approved change went: `done`, `failed`, or `unknown` if it was cut off. `text` is what the tool said about it. With `not_logged`, the activity log doesn't have this end, and the text says why. |
 | `plan_step` | `id`, `number`, `status`, `message`, `undo` | How far an approved plan is. `id` is the one of its `approval`. |
 | `done` | `answer` | The answer is complete |
 | `error` | `message`, `kind` | The answer failed. The message says what to do. |
@@ -325,6 +350,39 @@ A `PlanStep` comes when a step of a plan starts and when it ends:
 | `declined` | The user said no, or didn't answer in time |
 
 Both are separate from the events of an answer, because a step has to be shown before the question about it. The terminal prints the steps, and the server [sends them to the window](#asking-for-approval).
+
+## The activity log
+
+Every change passes through `make_if_approved` in `tools/calling.py`, the only place that makes one. So that is also where it is logged, and a new tool can't forget it. A change is saved three times, always in the same entry:
+
+1. before the user is asked, with exactly what they see
+2. after a yes, before the change starts
+3. after it has ended, with what the tool reported
+
+If Tuxly or the computer stops in between, the entry says how far it got. Nothing has to be repaired at the next start: each entry names the process that wrote it, and when that one is gone, a change that was started counts as unknown.
+
+| `state` | Meaning |
+|---|---|
+| `asking` | The user has not decided yet |
+| `declined` | A no, or no answer in time. Nothing was changed. |
+| `stopped` | The answer was stopped, or Tuxly was closed, before the change started |
+| `running` | Started, with no end so far |
+| `done`, `failed` | What the tool reported |
+| `unknown` | Started, and nobody saw how it ended |
+| `partial` | A plan that was started, but ended before its last step was done |
+| `waiting`, `not_run` | A step that the plan has not come to, or never came to |
+
+A plan has an entry, and so does each of its steps from the beginning. For a step, the log also has what Tuxly's check found and how to undo it. If the answer is stopped while a change is being made, the change goes on, and its real end is saved. A request that Tuxly refuses before asking, for example because of a wrong package name, is not in the log, because nobody was asked and nothing was going to happen.
+
+**When it can't be saved**, for example on a full disk:
+
+- If not even the question can be saved, the user learns that before they decide. They can still say yes, because this may be the change that makes room.
+- If the question is in the log but the start can't be added, the change is not made. The log would go on saying that nothing had happened.
+- If the end can't be saved, the result stays what it is. The user and the model are told that it is missing in the log, and the model also that this is no reason to make the change again. The log says "started", and never "done".
+
+**What is left out.** Text that looks like a secret is hidden before anything is saved, and once more in an export. The lines of an edited file are never saved, only how many there were. Long output is shortened to its end. The log keeps the last 2,000 changes and plans, and a plan goes together with its steps.
+
+**The file** has permissions for the user only, and so does the journal that SQLite puts next to it. It has a version number. A file from a newer Tuxly is left alone, and the user is told. The model has no tool to read or change the log.
 
 ## Design rules
 

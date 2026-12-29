@@ -104,7 +104,8 @@ def _lines(action: Action, title: str, indent: str) -> Iterable[str]:
             yield f"{indent}  {label}: {lines[0]}"
         elif lines:
             yield f"{indent}  {label}:"
-            yield from (f"{indent}    {line}" for line in lines)
+            # With a mark, so that output of a command can't look like a line from Tuxly.
+            yield from (f"{indent}    | {line}" for line in lines)
 
 
 def as_text(actions: Sequence[Action]) -> str:

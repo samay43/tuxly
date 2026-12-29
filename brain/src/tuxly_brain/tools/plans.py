@@ -451,7 +451,9 @@ def _log_check(run: _Run, recorded: Recorded) -> None:
     """Add what only the plan knows. How the change itself went is already there."""
     if recorded.entry.status == "waiting" and run.state == "failed":
         recorded.end("failed", run.problem)
-    values: dict[str, object] = {"undo": _how_to_undo(run) if _did_something(run) else ""}
+    undo = _how_to_undo(run) if _did_something(run) else ""
+    # The log has its own heading for it.
+    values: dict[str, object] = {"undo": undo.removeprefix("To undo it: ")}
     if run.state == "failed":
         values["nothing_done"] = run.did_nothing
     elif run.state == "done":
