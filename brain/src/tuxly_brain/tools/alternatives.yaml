@@ -1,0 +1,796 @@
+# Common Windows apps, and what to use instead on Linux. Tuxly suggests nothing that isn't here.
+#
+# Each app has:
+#   app            its name on Windows
+#   aliases        other names that people use for it
+#   browser        how to use the app itself in a browser, if that works
+#   note           what else to know, above all when nothing replaces it well
+#   alternatives   the best one first. Can only be left out if `browser` or `note` helps instead.
+#
+# Each alternative has:
+#   name           its name on Linux
+#   same_app       true if it is the same app as on Windows, not a different one
+#   difference     one honest line on how it differs from the Windows app
+#   flathub        its ID on Flathub
+#   verified       with `flathub`: whether Flathub says that its own developer publishes it there
+#   dnf            its package in Fedora's own repositories
+#   apt            its package in Ubuntu's own repositories
+#
+# Look up every ID, because a similar name can be other software:
+#   Flathub   https://flathub.org/api/v2/appstream/<id> and .../verification/<id>/status
+#   Fedora    https://packages.fedoraproject.org, for the newest stable release
+#   Ubuntu    https://packages.ubuntu.com, for the newest LTS release. Debian and older releases
+#             don't have all of them.
+#
+# Leave out an ID when the app isn't in that source. RPM Fusion and other extra repositories don't
+# count. Neither do Ubuntu packages that only fetch the app from the Snap Store, such as firefox,
+# thunderbird and chromium-browser.
+
+Web browsers:
+  - app: Google Chrome
+    aliases: [Chrome]
+    alternatives:
+      - name: Google Chrome
+        same_app: true
+        difference: The same browser. Google's own repository is a safer source than Flathub.
+        flathub: com.google.Chrome
+        verified: false
+      - name: Chromium
+        difference: The open-source base of Chrome, without Google's sync and automatic updater.
+        flathub: org.chromium.Chromium
+        verified: false
+        dnf: chromium
+  - app: Microsoft Edge
+    aliases: [Edge]
+    alternatives:
+      - name: Microsoft Edge
+        same_app: true
+        difference: The same browser, with sync, but without the parts that belong to Windows.
+        flathub: com.microsoft.Edge
+        verified: false
+      - name: Firefox
+        difference: Not based on Chrome, so it has its own add-ons. It can import your bookmarks.
+        flathub: org.mozilla.firefox
+        verified: true
+        dnf: firefox
+  - app: Mozilla Firefox
+    aliases: [Firefox]
+    alternatives:
+      - name: Firefox
+        same_app: true
+        difference: The same browser. Fedora and Ubuntu usually come with it.
+        flathub: org.mozilla.firefox
+        verified: true
+        dnf: firefox
+
+Office and documents:
+  - app: Microsoft Office
+    aliases: [Microsoft 365, Office 365, Microsoft Word, Word, Microsoft Excel, Excel, Microsoft PowerPoint, PowerPoint]
+    browser: Word, Excel and PowerPoint run at microsoft365.com with a Microsoft account, with fewer features.
+    alternatives:
+      - name: LibreOffice
+        difference: Opens and saves Office files, but complex layouts can shift and many macros don't run.
+        flathub: org.libreoffice.LibreOffice
+        verified: true
+        dnf: libreoffice
+        apt: libreoffice
+      - name: ONLYOFFICE
+        difference: Looks more like Microsoft Office and keeps its layouts well, but does less than LibreOffice.
+        flathub: org.onlyoffice.desktopeditors
+        verified: true
+  - app: Microsoft Outlook
+    aliases: [Outlook, Windows Mail]
+    browser: Outlook runs at outlook.com, and work accounts at outlook.office.com.
+    alternatives:
+      - name: Thunderbird
+        difference: Mail, calendar and contacts in one app. Exchange work accounts can need extra setup.
+        flathub: org.mozilla.thunderbird
+        verified: true
+        dnf: thunderbird
+      - name: Evolution
+        difference: Laid out more like Outlook. The Flathub version includes support for Exchange.
+        flathub: org.gnome.Evolution
+        verified: true
+        dnf: evolution
+        apt: evolution
+  - app: Microsoft OneNote
+    aliases: [OneNote]
+    browser: OneNote runs at onenote.com with a Microsoft account, including your existing notebooks.
+    alternatives:
+      - name: Joplin
+        difference: Notes with text, pictures and sync, but no free placing of things on the page.
+        flathub: net.cozic.joplin_desktop
+        verified: false
+      - name: Xournal++
+        difference: Made for handwriting with a pen and for writing on PDFs. It has no sync.
+        flathub: com.github.xournalpp.xournalpp
+        verified: true
+        dnf: xournalpp
+        apt: xournalpp
+  - app: Microsoft Access
+    aliases: [MS Access]
+    note: There is no good replacement. Forms, reports and macros of Access databases don't carry over.
+    alternatives:
+      - name: LibreOffice Base
+        difference: Makes new databases with forms and reports, but isn't a way to go on with Access files.
+        flathub: org.libreoffice.LibreOffice
+        verified: true
+        dnf: libreoffice-base
+        apt: libreoffice-base
+  - app: Adobe Acrobat Reader
+    aliases: [Adobe Reader, Acrobat Reader, Adobe Acrobat, Acrobat]
+    note: Nothing here edits the text of a PDF as well as the paid Acrobat Pro.
+    alternatives:
+      - name: Okular
+        difference: Reads, comments, fills in forms and signs, but some special Adobe forms don't open.
+        flathub: org.kde.okular
+        verified: true
+        dnf: okular
+        apt: okular
+      - name: Papers
+        difference: Simpler than Acrobat. Reads PDFs, adds notes and fills in common forms.
+        flathub: org.gnome.Papers
+        verified: true
+        dnf: papers
+        apt: papers
+      - name: PDF Arranger
+        difference: Only merges, splits, turns and reorders pages, which Acrobat Reader can't do for free.
+        flathub: com.github.jeromerobert.pdfarranger
+        verified: true
+        dnf: pdfarranger
+        apt: pdfarranger
+
+Text and development:
+  - app: Notepad
+    aliases: [Windows Notepad]
+    alternatives:
+      - name: GNOME Text Editor
+        difference: As simple as Notepad, and it also keeps unsaved text when you close it.
+        flathub: org.gnome.TextEditor
+        verified: true
+        dnf: gnome-text-editor
+        apt: gnome-text-editor
+      - name: KWrite
+        difference: As easy to use, with a few more tools. It fits best into a KDE desktop.
+        flathub: org.kde.kwrite
+        verified: true
+        dnf: kwrite
+        apt: kwrite
+  - app: Notepad++
+    alternatives:
+      - name: Kate
+        difference: Does as much as Notepad++ and more, but looks different and can't use its plugins.
+        flathub: org.kde.kate
+        verified: true
+        dnf: kate
+        apt: kate
+      - name: Notepad Next
+        difference: A remake that looks like Notepad++, but isn't complete and can't use its plugins.
+        flathub: com.github.dail8859.NotepadNext
+        verified: true
+  - app: Visual Studio Code
+    aliases: [VS Code, VSCode]
+    browser: A smaller version runs at vscode.dev.
+    alternatives:
+      - name: Visual Studio Code
+        same_app: true
+        difference: The same editor. Microsoft's own repository is a better source than Flathub.
+        flathub: com.visualstudio.code
+        verified: false
+      - name: VSCodium
+        difference: The same editor without Microsoft's data collection, but some extensions are missing.
+        flathub: com.vscodium.codium
+        verified: true
+  - app: Visual Studio
+    aliases: [Microsoft Visual Studio]
+    note: There is no good replacement for making Windows desktop apps, such as with WinForms or WPF.
+    alternatives:
+      - name: Visual Studio Code
+        difference: An editor with extensions for C#, C++ and more, not a complete Visual Studio.
+        flathub: com.visualstudio.code
+        verified: false
+  - app: PuTTY
+    note: Linux has SSH built in, so `ssh user@server` in a terminal often is all you need.
+    alternatives:
+      - name: PuTTY
+        same_app: true
+        difference: The same program, but sessions saved on Windows have to be set up again.
+        flathub: uk.org.greenend.chiark.sgtatham.putty
+        verified: false
+        dnf: putty
+        apt: putty
+  - app: WinSCP
+    note: The file managers of GNOME and KDE also open servers, with an address such as sftp://server.
+    alternatives:
+      - name: FileZilla
+        difference: Copies files over SFTP and FTP in two panes too, but can't be scripted like WinSCP.
+        flathub: org.filezillaproject.Filezilla
+        verified: false
+        dnf: filezilla
+        apt: filezilla
+  - app: Docker Desktop
+    aliases: [Docker]
+    alternatives:
+      - name: Podman Desktop
+        difference: A similar window, but it uses Podman. Most Docker images and commands work the same.
+        flathub: io.podman_desktop.PodmanDesktop
+        verified: true
+  - app: SQL Server Management Studio
+    aliases: [SSMS]
+    alternatives:
+      - name: DBeaver Community
+        difference: Works with SQL Server and many other databases, but has fewer tools to run a server.
+        flathub: io.dbeaver.DBeaverCommunity
+        verified: false
+
+Pictures and design:
+  - app: Adobe Photoshop
+    aliases: [Photoshop]
+    alternatives:
+      - name: GIMP
+        difference: Does most photo editing, but works differently and opens PSD files only in part.
+        flathub: org.gimp.GIMP
+        verified: true
+        dnf: gimp
+        apt: gimp
+      - name: Krita
+        difference: Better than GIMP for drawing and painting, and weaker for editing photos.
+        flathub: org.kde.krita
+        verified: true
+        dnf: krita
+        apt: krita
+  - app: Adobe Illustrator
+    aliases: [Illustrator]
+    alternatives:
+      - name: Inkscape
+        difference: Strong at vector drawings, but opens AI files only in part and is weak at print colours.
+        flathub: org.inkscape.Inkscape
+        verified: true
+        dnf: inkscape
+        apt: inkscape
+  - app: Adobe InDesign
+    aliases: [InDesign]
+    alternatives:
+      - name: Scribus
+        difference: Makes print-ready layouts, but is less comfortable. It opens IDML files, not INDD.
+        flathub: net.scribus.Scribus
+        verified: false
+        dnf: scribus
+        apt: scribus
+  - app: Adobe Lightroom
+    aliases: [Lightroom]
+    alternatives:
+      - name: darktable
+        difference: Organises and develops RAW photos too, but takes longer to learn. Most edits don't carry over.
+        flathub: org.darktable.Darktable
+        verified: false
+        dnf: darktable
+        apt: darktable
+      - name: RawTherapee
+        difference: Develops single RAW photos in great detail, but doesn't organise a collection.
+        flathub: com.rawtherapee.RawTherapee
+        verified: false
+        dnf: rawtherapee
+        apt: rawtherapee
+  - app: Microsoft Paint
+    aliases: [Paint, MS Paint]
+    alternatives:
+      - name: KolourPaint
+        difference: Very close to the classic Paint, without its newer layers and AI tools.
+        flathub: org.kde.kolourpaint
+        verified: true
+        dnf: kolourpaint
+        apt: kolourpaint
+      - name: Drawing
+        difference: As simple as Paint, and it fits best into a GNOME desktop.
+        flathub: com.github.maoschanz.drawing
+        verified: true
+        dnf: drawing
+        apt: drawing
+  - app: Paint.NET
+    alternatives:
+      - name: Pinta
+        difference: Modelled on Paint.NET, with layers and effects, but has fewer tools and add-ins.
+        flathub: com.github.PintaProject.Pinta
+        verified: true
+  - app: Microsoft Photos
+    aliases: [Windows Photos, Photos]
+    alternatives:
+      - name: Shotwell
+        difference: Collects and tags photos and does simple corrections, but has no sync with OneDrive.
+        flathub: org.gnome.Shotwell
+        verified: true
+        dnf: shotwell
+        apt: shotwell
+      - name: digiKam
+        difference: Much more powerful for large collections, and therefore harder to learn.
+        flathub: org.kde.digikam
+        verified: true
+        dnf: digikam
+        apt: digikam
+  - app: IrfanView
+    alternatives:
+      - name: Gwenview
+        difference: A quick viewer with simple editing, but without IrfanView's many batch tools.
+        flathub: org.kde.gwenview
+        verified: true
+        dnf: gwenview
+        apt: gwenview
+      - name: gThumb
+        difference: Views, sorts and converts many pictures at once. Newer versions are called Thumbnails.
+        flathub: org.gnome.gThumb
+        verified: false
+        dnf: gthumb
+        apt: gthumb
+  - app: Snipping Tool
+    aliases: [ShareX, Greenshot, Snip & Sketch]
+    note: GNOME and KDE have a screenshot tool built in. Press the Print Screen key.
+    alternatives:
+      - name: Flameshot
+        difference: Adds arrows, text and blurring right away, but has fewer automatic steps than ShareX.
+        flathub: org.flameshot.Flameshot
+        verified: true
+        dnf: flameshot
+        apt: flameshot
+  - app: AutoCAD
+    browser: A smaller version runs at web.autocad.com. Without a subscription it only shows drawings.
+    note: There is no good replacement for work that depends on exchanging DWG files.
+    alternatives:
+      - name: LibreCAD
+        difference: Only for 2D drawings. It works with DXF files, and reads DWG files only in part.
+        flathub: org.librecad.librecad
+        verified: true
+        dnf: librecad
+        apt: librecad
+      - name: FreeCAD
+        difference: Made for 3D parts, more like Inventor or Fusion than like AutoCAD.
+        flathub: org.freecad.FreeCAD
+        verified: true
+  - app: Blender
+    alternatives:
+      - name: Blender
+        same_app: true
+        difference: The same program, and it opens the same files.
+        flathub: org.blender.Blender
+        verified: false
+        dnf: blender
+        apt: blender
+
+Music and video:
+  - app: VLC
+    aliases: [VLC media player]
+    alternatives:
+      - name: VLC
+        same_app: true
+        difference: The same player. The Flathub version plays more formats than Fedora's own package.
+        flathub: org.videolan.VLC
+        verified: false
+        dnf: vlc
+        apt: vlc
+  - app: Windows Media Player
+    aliases: [Media Player]
+    alternatives:
+      - name: VLC
+        difference: Plays almost every format, but isn't made for looking after a music collection.
+        flathub: org.videolan.VLC
+        verified: false
+        dnf: vlc
+        apt: vlc
+      - name: Celluloid
+        difference: A very simple video player, without a library or ripping of CDs.
+        flathub: io.github.celluloid_player.Celluloid
+        verified: true
+        dnf: celluloid
+        apt: celluloid
+  - app: Spotify
+    browser: Spotify also runs at open.spotify.com.
+    alternatives:
+      - name: Spotify
+        same_app: true
+        difference: The same app. Spotify itself doesn't officially support its Linux version.
+        flathub: com.spotify.Client
+        verified: false
+  - app: iTunes
+    aliases: [Apple Music]
+    browser: Apple Music runs at music.apple.com.
+    note: Nothing on Linux replaces iTunes for backing up or syncing an iPhone.
+    alternatives:
+      - name: Rhythmbox
+        difference: A music library with podcasts and radio, without Apple's shop or streaming.
+        flathub: org.gnome.Rhythmbox3
+        verified: false
+        dnf: rhythmbox
+        apt: rhythmbox
+      - name: Strawberry
+        difference: Better for large collections and tags, without Apple's shop or streaming.
+        flathub: org.strawberrymusicplayer.strawberry
+        verified: true
+        dnf: strawberry
+        apt: strawberry
+  - app: Adobe Premiere Pro
+    aliases: [Premiere Pro, Premiere, Premiere Elements]
+    alternatives:
+      - name: Kdenlive
+        difference: Edits on many tracks with effects, but Premiere projects don't open in it.
+        flathub: org.kde.kdenlive
+        verified: true
+        dnf: kdenlive
+        apt: kdenlive
+      - name: Shotcut
+        difference: Easier to learn, with fewer professional tools. Premiere projects don't open in it.
+        flathub: org.shotcut.Shotcut
+        verified: true
+        dnf: shotcut
+        apt: shotcut
+  - app: Adobe After Effects
+    aliases: [After Effects]
+    note: There is no good replacement. Projects and templates for After Effects don't open in anything else.
+    alternatives:
+      - name: Blender
+        difference: Can do animation and visual effects, but is a 3D program that works very differently.
+        flathub: org.blender.Blender
+        verified: false
+        dnf: blender
+        apt: blender
+  - app: OBS Studio
+    aliases: [OBS]
+    alternatives:
+      - name: OBS Studio
+        same_app: true
+        difference: The same program, but some plugins only exist for Windows.
+        flathub: com.obsproject.Studio
+        verified: true
+        dnf: obs-studio
+        apt: obs-studio
+  - app: Audacity
+    alternatives:
+      - name: Audacity
+        same_app: true
+        difference: The same program. The distributions can have an older version than Flathub.
+        flathub: org.audacityteam.Audacity
+        verified: false
+        dnf: audacity
+        apt: audacity
+  - app: HandBrake
+    alternatives:
+      - name: HandBrake
+        same_app: true
+        difference: The same converter, in a window that looks a little different.
+        flathub: fr.handbrake.ghb
+        verified: true
+        apt: handbrake
+  - app: FL Studio
+    aliases: [Fruity Loops, FruityLoops]
+    note: Windows instruments and effects (VST) often don't work on Linux.
+    alternatives:
+      - name: LMMS
+        difference: Builds songs from patterns like FL Studio, but does less. Its last stable version is from 2020.
+        flathub: io.lmms.LMMS
+        verified: false
+        dnf: lmms
+        apt: lmms
+      - name: Ardour
+        difference: Actively developed and strong at recording and mixing, less so at building beats.
+        flathub: org.ardour.Ardour
+        verified: false
+        dnf: ardour9
+        apt: ardour
+
+Chat and calls:
+  - app: Discord
+    browser: Discord also runs at discord.com.
+    alternatives:
+      - name: Discord
+        same_app: true
+        difference: The same app. The Flathub version can't see which game you are playing by itself.
+        flathub: com.discordapp.Discord
+        verified: true
+  - app: Zoom
+    aliases: [Zoom Workplace]
+    browser: Meetings can also be joined in the browser, with fewer features.
+    alternatives:
+      - name: Zoom
+        same_app: true
+        difference: The same app. Sharing the screen can work differently, depending on the desktop.
+        flathub: us.zoom.Zoom
+        verified: false
+  - app: Microsoft Teams
+    aliases: [Teams]
+    browser: Teams runs at teams.microsoft.com. Microsoft has no app for Linux any more.
+    alternatives:
+      - name: Portal for Teams
+        difference: The web version in its own window, with notifications. It isn't made by Microsoft.
+        flathub: com.github.IsmaelMartinez.teams_for_linux
+        verified: true
+  - app: Slack
+    browser: Slack also runs at app.slack.com.
+    alternatives:
+      - name: Slack
+        same_app: true
+        difference: The same app, with nearly all of its features.
+        flathub: com.slack.Slack
+        verified: false
+  - app: WhatsApp
+    aliases: [WhatsApp Desktop]
+    browser: WhatsApp runs at web.whatsapp.com, linked to your phone.
+    alternatives:
+      - name: ZapZap
+        difference: WhatsApp's web version in its own window. It isn't made by WhatsApp.
+        flathub: com.rtosta.zapzap
+        verified: true
+  - app: Telegram
+    aliases: [Telegram Desktop]
+    browser: Telegram also runs at web.telegram.org.
+    alternatives:
+      - name: Telegram
+        same_app: true
+        difference: The same app, with the same features.
+        flathub: org.telegram.desktop
+        verified: true
+  - app: Signal
+    aliases: [Signal Desktop]
+    alternatives:
+      - name: Signal
+        same_app: true
+        difference: The same app, but on Flathub it isn't published by Signal. It needs your phone to set up.
+        flathub: org.signal.Signal
+        verified: false
+
+Files and cloud:
+  - app: 7-Zip
+    aliases: [7zip]
+    note: The file managers of GNOME and KDE open and make ZIP and 7z files without another app.
+    alternatives:
+      - name: PeaZip
+        difference: A window much like 7-Zip's, which also opens RAR files.
+        flathub: io.github.peazip.PeaZip
+        verified: true
+      - name: 7-Zip
+        same_app: true
+        difference: The same program, but only for the terminal, as the command 7z.
+        dnf: 7zip
+        apt: 7zip
+  - app: WinRAR
+    aliases: [RAR]
+    alternatives:
+      - name: PeaZip
+        difference: Opens RAR files, but can't make them. It makes ZIP and 7z files instead.
+        flathub: io.github.peazip.PeaZip
+        verified: true
+  - app: OneDrive
+    aliases: [Microsoft OneDrive]
+    browser: OneDrive runs at onedrive.com. Microsoft has no app for Linux.
+    alternatives:
+      - name: OneDrive Client for Linux
+        difference: Syncs a folder like on Windows, but is set up in the terminal and not made by Microsoft.
+        dnf: onedrive
+        apt: onedrive
+  - app: Google Drive
+    aliases: [Google Drive for Desktop]
+    browser: Google Drive runs at drive.google.com. Google has no app for Linux.
+    alternatives:
+      - name: rclone
+        difference: Copies and syncs from the terminal only. It doesn't watch a folder by itself.
+        dnf: rclone
+        apt: rclone
+  - app: Dropbox
+    browser: Dropbox also runs at dropbox.com.
+    alternatives:
+      - name: Dropbox
+        same_app: true
+        difference: Syncs your folder in the same way, with fewer settings and extras than on Windows.
+        flathub: com.dropbox.Client
+        verified: false
+  - app: uTorrent
+    aliases: [µTorrent, BitTorrent]
+    alternatives:
+      - name: qBittorrent
+        difference: Looks and works much the same, without advertising.
+        flathub: org.qbittorrent.qBittorrent
+        verified: true
+        dnf: qbittorrent
+        apt: qbittorrent
+      - name: Transmission
+        difference: Much simpler, with fewer settings and no search.
+        flathub: com.transmissionbt.Transmission
+        verified: false
+        dnf: transmission-gtk
+        apt: transmission-gtk
+  - app: Everything
+    aliases: [Everything Search, voidtools Everything]
+    alternatives:
+      - name: FSearch
+        difference: Finds files as you type too, but the Flathub version can't see all system files.
+        flathub: io.github.cboxdoerfer.FSearch
+        verified: true
+        apt: fsearch
+  - app: WinDirStat
+    aliases: [TreeSize, WizTree]
+    alternatives:
+      - name: Disk Usage Analyzer
+        difference: Shows folder sizes as rings or boxes, without a view by file type.
+        flathub: org.gnome.baobab
+        verified: true
+        dnf: baobab
+        apt: baobab
+      - name: Filelight
+        difference: Shows folder sizes as rings, and fits best into a KDE desktop.
+        flathub: org.kde.filelight
+        verified: true
+        dnf: filelight
+        apt: filelight
+
+System and security:
+  - app: Task Manager
+    aliases: [Windows Task Manager]
+    alternatives:
+      - name: Mission Center
+        difference: Looks a lot like the Task Manager. Programs that start by themselves are set elsewhere.
+        flathub: io.missioncenter.MissionCenter
+        verified: true
+      - name: GNOME System Monitor
+        difference: Simpler, with processes, memory and network, but little about the graphics card.
+        dnf: gnome-system-monitor
+        apt: gnome-system-monitor
+  - app: CPU-Z
+    aliases: [HWiNFO, Speccy]
+    alternatives:
+      - name: CPU-X
+        difference: Looks like CPU-Z and shows much the same, but far fewer sensors than HWiNFO.
+        flathub: io.github.thetumultuousunicornofdarkness.cpu-x
+        verified: true
+        dnf: cpu-x
+        apt: cpu-x
+  - app: CCleaner
+    note: Linux has no registry to clean, and rarely needs such a tool.
+    alternatives:
+      - name: BleachBit
+        difference: Deletes caches and traces of apps, without a registry cleaner. Check what you select.
+        flathub: org.bleachbit.BleachBit
+        verified: false
+        dnf: bleachbit
+        apt: bleachbit
+  - app: Rufus
+    aliases: [balenaEtcher, Etcher]
+    note: Neither of these makes a working installer for Windows from its ISO file.
+    alternatives:
+      - name: Fedora Media Writer
+        difference: Writes Linux images to a USB stick, with fewer settings. Only tested with Fedora's own.
+        flathub: org.fedoraproject.MediaWriter
+        verified: true
+        dnf: mediawriter
+      - name: GNOME Disks
+        difference: Restores an image to a USB stick, but also formats drives, so check which one you pick.
+        dnf: gnome-disk-utility
+        apt: gnome-disk-utility
+  - app: File History
+    aliases: [Windows Backup]
+    alternatives:
+      - name: Déjà Dup Backups
+        difference: Backs up your folders on a schedule, also encrypted, to a drive or the cloud.
+        flathub: org.gnome.DejaDup
+        verified: true
+        dnf: deja-dup
+        apt: deja-dup
+      - name: Pika Backup
+        difference: Keeps many versions in little space, but only on drives and servers, not in the cloud.
+        flathub: org.gnome.World.PikaBackup
+        verified: true
+  - app: System Restore
+    alternatives:
+      - name: Timeshift
+        difference: Saves and restores the system, but not your own files. It has to be set up first.
+        dnf: timeshift
+        apt: timeshift
+  - app: KeePass
+    aliases: [KeePass 2]
+    alternatives:
+      - name: KeePassXC
+        difference: Opens the same KDBX files, but can't use KeePass plugins.
+        flathub: org.keepassxc.KeePassXC
+        verified: true
+        dnf: keepassxc
+        apt: keepassxc
+  - app: Bitwarden
+    browser: Bitwarden also runs at vault.bitwarden.com, and as an add-on for browsers.
+    alternatives:
+      - name: Bitwarden
+        same_app: true
+        difference: The same app. Unlocking it with a fingerprint can need extra setup.
+        flathub: com.bitwarden.desktop
+        verified: true
+  - app: Remote Desktop Connection
+    aliases: [Remote Desktop, RDP, mstsc]
+    alternatives:
+      - name: Remmina
+        difference: Connects to Windows computers in the same way, and also over VNC and SSH.
+        flathub: org.remmina.Remmina
+        verified: true
+        dnf: remmina
+        apt: remmina
+  - app: TeamViewer
+    note: TeamViewer has a Linux version, but only on its own website, which Tuxly doesn't install from.
+    alternatives:
+      - name: RustDesk
+        difference: Works much the same and is open source, but both sides need RustDesk.
+        flathub: com.rustdesk.RustDesk
+        verified: true
+  - app: AnyDesk
+    alternatives:
+      - name: AnyDesk
+        same_app: true
+        difference: The same app. Controlling a Linux computer can be limited, depending on its desktop.
+        flathub: com.anydesk.Anydesk
+        verified: false
+      - name: RustDesk
+        difference: Works much the same and is open source, but both sides need RustDesk.
+        flathub: com.rustdesk.RustDesk
+        verified: true
+  - app: VirtualBox
+    aliases: [Oracle VirtualBox]
+    alternatives:
+      - name: GNOME Boxes
+        difference: Much simpler, with fewer settings. VirtualBox machines don't simply move over.
+        flathub: org.gnome.Boxes
+        verified: true
+        dnf: gnome-boxes
+        apt: gnome-boxes
+      - name: VirtualBox
+        same_app: true
+        difference: The same program, but it adds a kernel module that Secure Boot can block.
+        apt: virtualbox
+  - app: VMware Workstation
+    aliases: [VMware, Hyper-V]
+    alternatives:
+      - name: Virtual Machine Manager
+        difference: Has as many settings, but is harder to learn and weaker at 3D graphics.
+        dnf: virt-manager
+        apt: virt-manager
+      - name: GNOME Boxes
+        difference: Much easier than VMware, but with far fewer settings.
+        flathub: org.gnome.Boxes
+        verified: true
+        dnf: gnome-boxes
+        apt: gnome-boxes
+  - app: Phone Link
+    aliases: [Your Phone]
+    alternatives:
+      - name: KDE Connect
+        difference: Shares notifications, files and the clipboard with a phone, but can't take calls.
+        dnf: kde-connect
+        apt: kdeconnect
+
+Games:
+  - app: Steam
+    note: Many Windows games run on Linux through Steam's Proton, but some with anti-cheat don't.
+    alternatives:
+      - name: Steam
+        same_app: true
+        difference: The same app, but not every Windows game works. protondb.com says which do.
+        flathub: com.valvesoftware.Steam
+        verified: false
+  - app: Epic Games Launcher
+    aliases: [Epic Games, Epic Games Store]
+    note: Epic is only testing its own launcher and Fortnite on Linux. They don't run everywhere yet.
+    alternatives:
+      - name: Heroic Games Launcher
+        difference: Installs and starts your Epic games, but isn't made by Epic. Not every game works.
+        flathub: com.heroicgameslauncher.hgl
+        verified: true
+      - name: Lutris
+        difference: Brings games of many shops together, but needs more setup than Heroic.
+        flathub: net.lutris.Lutris
+        verified: true
+        dnf: lutris
+        apt: lutris
+  - app: GOG Galaxy
+    aliases: [GOG]
+    alternatives:
+      - name: Heroic Games Launcher
+        difference: Installs and starts your GOG games, but isn't made by GOG. Not every game works.
+        flathub: com.heroicgameslauncher.hgl
+        verified: true
+  - app: Xbox app
+    aliases: [Xbox, Xbox Game Pass, Game Pass]
+    browser: Xbox Cloud Gaming runs at xbox.com/play, with a subscription.
+    note: There is no good replacement. Microsoft has no app for Linux that installs Game Pass games.

@@ -47,6 +47,8 @@ flowchart TD
 
 **Tools.** Functions that inspect the system, and some that change it after approval. Most do one job. `run_readonly` runs any command from `allowlist.yaml`, a reviewed list that says exactly which arguments each command may have.
 
+**App alternatives.** `alternatives.yaml` is a reviewed list of common Windows apps and what to use instead on Linux, with the exact IDs on Flathub, in Fedora and in Ubuntu. The rules for an entry are at its top. A list, because a model can remember a name that is wrong or belongs to other software. Nothing uses it yet.
+
 **Model backends.** Ollama runs a local model with no internet. The Claude backends provide a stronger model when the machine is online. The user chooses with `--offline` or `TUXLY_OFFLINE=1` when Tuxly starts, and `create_backend` in `cli.py` is the only place that decides. Tuxly never changes to another model by itself. [Offline use](offline.md) says how the offline model was chosen.
 
 **Memory.** Tuxly's own SQLite file, `~/.local/share/tuxly/memory.db`, readable only by the user. It holds a profile of the computer, notes about past problems, and preferences. The model reads and adds to it through tools, but can't delete anything. The profile only has facts that rarely change, and is checked again after a distribution upgrade or 30 days. Current state is never remembered.
