@@ -73,7 +73,7 @@ XDG_DATA_HOME=$(mktemp -d) tuxly ask "which Wi-Fi chip do I have?"
 `tuxly ask --offline` needs Ollama and a model, see [Offline use](../docs/offline.md). To compare models with Tuxly's real prompt and tools, on a made-up computer where nothing is read or changed:
 
 ```bash
-python evals/offline_model.py granite4.1:3b --runs 3
+python evals/offline_model.py qwen3.5:4b --runs 3
 ```
 
 The **Offline model** workflow does the same on GitHub's runners, and also checks that Tuxly answers without any network. Start it by hand from the Actions tab.
