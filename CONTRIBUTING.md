@@ -91,7 +91,9 @@ A test fails if you forget one of these.
 - every line of a ` ```bash ` block
 - in tables, every cell that is only `code`, in the columns **Fedora**, **Ubuntu and Debian** and **Linux command**
 
-So put each command on one line, and use ` ```text ` for everything that is not a command. A command that is only mentioned in a sentence isn't run, and a test notices that. If one can't run in a container, add it to `NOT_RUN` with the reason. If it only works a little differently there, or would download a lot, add it to `RUN_INSTEAD`. The log lists both. The Debian side is only run on Ubuntu.
+So put each command on one line, and use ` ```text ` for everything that is not a command. Blocks and tables must start at the left edge, and a new column name has to be added to the script. Anything else stops it, so that no command is skipped silently. A command that is only mentioned in a sentence isn't run. A test looks for those, but only finds programs that the guide also uses in a block or table. If one can't run in a container, add it to `NOT_RUN` with the reason. If it only works a little differently there, or would download a lot, add it to `RUN_INSTEAD`. The log lists both. The Debian side is only run on Ubuntu.
+
+**Review a change to a chapter like a change to a script.** Its commands really run, and in the container `sudo` gives them root without a password.
 
 ## Security scans
 

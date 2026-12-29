@@ -29,12 +29,12 @@ cd a
 output
 ```
 
-| What | On Windows | Fedora | Ubuntu and Debian |
+| What you want | On Windows | Fedora | Ubuntu and Debian |
 |---|---|---|---|
 | Install | `winget install x` | `sudo dnf install x` | `sudo apt install x` |
 | Set up | | `dnf` does it | `apt list \\| cat` |
 
-| What | Linux command |
+| What you want | Linux command |
 |---|---|
 | Where | `pwd` |
 """
@@ -52,6 +52,25 @@ def test_finds_the_commands():
 
     assert on("fedora") == ["mkdir a", "cd a", "sudo dnf install x", "pwd"]
     assert on("ubuntu") == ["mkdir a", "cd a", "sudo apt install x", "apt list | cat", "pwd"]
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        "- a list\n\n  ```bash\n  false\n  ```\n",
+        "> ```bash\n> false\n> ```\n",
+        "~~~bash\nfalse\n~~~\n",
+        "```sh\nfalse\n```\n",
+        "```\nfalse\n```\n",
+        "```bash\nfalse\n",
+        "Text\n\n    false\n",
+        "| What you want | Ubuntu |\n|---|---|\n| Fail | `false` |\n",
+        "  | What you want | Fedora |\n  |---|---|\n  | Fail | `false` |\n",
+    ],
+)
+def test_never_skips_a_command_silently(markdown):
+    with pytest.raises(ValueError):
+        guide.commands(markdown)
 
 
 @pytest.mark.parametrize(
@@ -88,14 +107,6 @@ def test_has_commands_for_both(name):
 
 
 @each_chapter
-def test_every_block_says_what_it_is(name):
-    # Only ```bash is run. Anything else would look like a command that was checked.
-    fences = re.findall(r"^```(.*)$", CHAPTERS[name], re.MULTILINE)
-    assert set(fences[::2]) <= {"bash", "text"}
-    assert set(fences[1::2]) == {""}
-
-
-@each_chapter
 def test_no_command_is_only_in_the_text(name):
     """A command in a sentence is not run, so it must also be in a block or a table."""
     programs = {command.split()[0] for command in EVERY_COMMAND}
@@ -114,6 +125,15 @@ def test_no_command_is_only_in_the_text(name):
 def test_links_to_official_documentation(name):
     _, _, sources = CHAPTERS[name].partition("\n## Official documentation\n")
     assert re.search(r"\]\(https://\S+\)", sources)
+
+
+@each_chapter
+def test_a_folder_is_only_removed_after_a_warning(name):
+    """If the reader already has a folder with that name, they would delete their own files."""
+    before, removes, _ = CHAPTERS[name].partition("\nrm -r -I ")
+    if removes:
+        assert "If `mkdir` says that the folder exists, stop" in before
+        assert "\nrm -r -I tuxly-practice\n" in CHAPTERS[name]
 
 
 def test_exceptions_are_still_needed():

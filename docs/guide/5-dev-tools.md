@@ -55,6 +55,8 @@ The command is `python3`. The system itself uses this Python, so leave it alone:
 |---|---|---|
 | Install what environments need | `sudo dnf install python3 python3-pip` | `sudo apt install python3-venv python3-pip` |
 
+If `mkdir` says that the folder exists, choose another name.
+
 ```bash
 mkdir my-python-app
 cd my-python-app
@@ -66,7 +68,7 @@ deactivate
 cd ~
 ```
 
-On Windows, the third line would run `.venv\Scripts\activate`. Until `deactivate`, `python` and `pip` are the ones in `.venv`. Don't commit that folder, and don't move it. You can always make it again.
+Instead of the `source` line, Windows has `.venv\Scripts\activate`. Until `deactivate`, `python` and `pip` are the ones in `.venv`. Don't commit that folder, and don't move it. You can always make it again.
 
 If `pip` says "externally managed environment", you are outside of an environment. Make one. Don't use `--break-system-packages`, because it can break programs that belong to the system.
 

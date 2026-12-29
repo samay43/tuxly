@@ -39,7 +39,8 @@ ubuntu_packages=(
   gpg gpg-agent grub2-common
   tar
 )
-ubuntu_guide_packages=(sudo less libglib2.0-bin openssh-client)
+# sudo-rs is what an installed Ubuntu uses for sudo.
+ubuntu_guide_packages=(sudo sudo-rs less libglib2.0-bin openssh-client)
 
 as_user() {
   # Without this shell's variables, so that a CI runner's settings don't matter.
@@ -114,6 +115,7 @@ guide() {
   # No one is here to type a password.
   echo "$user ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/zz-tuxly-tests
   chmod 440 /etc/sudoers.d/zz-tuxly-tests
+  sudo --version
   as_user TUXLY_DISTRO_TESTS=1 USER="$user" python3 "$work/scripts/guide_commands.py"
 }
 

@@ -49,11 +49,13 @@ man ls
 
 ## Names with spaces, and many files at once
 
-Make a practice folder with a few files. `touch` makes empty ones.
+Make a practice folder with a few files. If `mkdir` says that the folder exists, stop and choose another name in all the commands below. Otherwise you would change and delete your own files.
+
+`touch` makes empty files.
 
 ```bash
-mkdir practice
-cd practice
+mkdir tuxly-practice
+cd tuxly-practice
 touch "shopping list.txt" todo.txt photo.jpg
 ```
 
@@ -75,6 +77,8 @@ echo *.txt
 
 `|` sends the output of one command to the next, as in PowerShell. PowerShell passes objects. Linux passes plain text, so tools that search and count text are used a lot.
 
+> **Careful:** `>` writes the output to a file, and empties the file first if it exists. `>>` keeps what is in it, and adds to the end.
+
 | What you want | Linux command |
 |---|---|
 | Count the entries in a folder | `ls /etc \| wc -l` |
@@ -83,8 +87,6 @@ echo *.txt
 | Add to the end of a file | `echo "the end" >> list.txt` |
 | Read a long file, `q` to leave | `less list.txt` |
 | Search in files, also in folders below | `grep -r "the end" .` |
-
-> **Careful:** `>` empties the file first if it exists. `>>` keeps what is in it.
 
 ## Editing a file
 
@@ -115,7 +117,7 @@ Tidy up:
 
 ```bash
 cd ~
-rm -r -I practice
+rm -r -I tuxly-practice
 ```
 
 ## Official documentation

@@ -30,7 +30,7 @@ whoami
 sudo whoami
 ```
 
-`sudo` asks for **your own** password. Nothing appears while you type it, not even dots. That is normal. For a few minutes it won't ask again. This makes it forget at once:
+`sudo` asks for **your own** password. On Fedora and Debian, nothing appears while you type it. That is normal. Newer versions of Ubuntu show a star for each character. For a few minutes it won't ask again. This makes it forget at once:
 
 ```bash
 sudo -k
@@ -44,9 +44,13 @@ Use `sudo` to install software and to change system settings. Don't use it for y
 
 Windows keeps a list of users and rights for each file. Linux has a simpler system: each file has an owner and a group, and three sets of rights.
 
-Make a small script to look at. The first line of a script says which program runs it.
+Make a folder with a small script to look at. If `mkdir` says that the folder exists, stop and choose another name in all the commands below. Otherwise you would change and delete your own files.
+
+The first line of a script says which program runs it.
 
 ```bash
+mkdir tuxly-practice
+cd tuxly-practice
 echo '#!/bin/bash' > hello.sh
 echo 'echo "Hello from a script"' >> hello.sh
 ls -l hello.sh
@@ -101,7 +105,15 @@ sudo touch from-root.txt
 ls -l from-root.txt
 sudo chown "$USER" from-root.txt
 ls -l from-root.txt
-rm from-root.txt hello.sh
+```
+
+The last command still shows `root` as the group. That doesn't matter here: you are the owner again, so you can change and delete the file.
+
+Tidy up:
+
+```bash
+cd ~
+rm -r -I tuxly-practice
 ```
 
 ## With Tuxly
@@ -111,6 +123,6 @@ Tuxly itself runs as an ordinary user. When a change needs an administrator, it 
 ## Official documentation
 
 - [File permissions](https://www.gnu.org/software/coreutils/manual/html_node/File-permissions.html) and [what each right means](https://www.gnu.org/software/coreutils/manual/html_node/Mode-Structure.html), in the GNU Coreutils manual
-- [The sudo manual](https://www.sudo.ws/docs/man/sudo.man/)
+- [The sudo manual](https://www.sudo.ws/docs/man/sudo.man/). Ubuntu uses [sudo-rs](https://github.com/trifectatechfoundation/sudo-rs) since version 25.10, a new program with the same name and nearly the same options.
 - [User management](https://ubuntu.com/server/docs/how-to/security/user-management/), from Ubuntu
 - [sudo on Debian](https://wiki.debian.org/sudo)
