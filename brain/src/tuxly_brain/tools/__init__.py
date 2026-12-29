@@ -28,6 +28,7 @@ from . import (
     system_packages,
     vendor_repositories,
 )
+from .activity_log import record_change
 from .allowlist import ALLOWLIST
 from .base import (
     Approve,
@@ -170,5 +171,5 @@ async def use_tool(
         return ToolResult(NO_ONE_TO_ASK, is_error=True)
     if isinstance(change, Plan):
         return await plans.run(change, STEP_TOOLS, approve, report)
-    result = await make_if_approved(change, approve, report)
+    result = await make_if_approved(change, record_change(name), approve, report)
     return ToolResult(SAID_NO, is_error=True) if result is None else result

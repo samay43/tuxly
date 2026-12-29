@@ -144,6 +144,7 @@ def system_packages(operation: str, packages: list[str], reason: str) -> Change:
         ),
         reason=reason,
         details=plan,
+        log_details=True,
         # Packages can't be backed up.
         needs_backup=bool(removed) and risk == "high",
     )
