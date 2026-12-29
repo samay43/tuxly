@@ -103,6 +103,8 @@ EXPECTED = (
         r"Connection refused",
         NO_SESSION,
     ),
+    Expected(r"pw-dump", 255, r"can't connect: Host is down", NO_SESSION),
+    Expected(r"gdctl show", 1, r"(?:Failed to retrieve current state: .*)?", NO_SESSION),
     Expected(
         r"bluetoothctl",
         None,
@@ -254,6 +256,16 @@ CHANGE_HELP = {
     ("dnf",): [["dnf", "--help"]],
     ("apt-get",): [["apt-get", "--help"]],
     ("systemctl",): [["systemctl", "--help"]],
+    ("nmcli", "radio"): [["nmcli", "radio", "help"]],
+    ("nmcli", "--wait"): [
+        ["nmcli", "--help"],
+        ["nmcli", "connection", "help"],
+        ["nmcli", "device", "help"],
+    ],
+    ("rfkill",): [["rfkill", "--help"]],
+    ("bluetoothctl",): [["bluetoothctl", "--help"]],
+    ("wpctl",): [["wpctl", "--help"]],
+    ("gdctl", "set"): [["gdctl", "--help"], ["gdctl", "set", "--help"]],
     ("update-grub",): [["update-grub", "--help"]],
     ("grub2-mkconfig",): [["grub2-mkconfig", "--help"]],
 }
@@ -262,6 +274,9 @@ NOT_IN_HELP = {
     ("npm", "--prefix"): "test_npm_uses_the_folder_it_is_given",
     ("apt-get", "-y"): "test_apt_has_an_option_to_say_yes",
     ("npm", "--"): "not at all. By convention, no options come after it",
+    ("rfkill", "wlan"): "test_rfkill_knows_the_kinds_of_radios",
+    ("rfkill", "bluetooth"): "test_rfkill_knows_the_kinds_of_radios",
+    ("bluetoothctl", "on"): "not at all. Its help only says that power sets the power",
     ("cargo", "--"): "not at all. By convention, no options come after it",
 }
 
