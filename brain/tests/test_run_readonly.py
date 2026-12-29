@@ -34,6 +34,7 @@ def run(line):
         ("dnf list --installed", "dnf -C list --installed"),
         ("dpkg -s libc6:amd64", "dpkg -s libc6:amd64"),
         ("flatpak info org.gimp.GIMP", "flatpak info org.gimp.GIMP"),
+        ("flatpak list --app", "flatpak list --app"),
         ("systemctl status getty@tty1.service", "systemctl --no-pager status getty@tty1.service"),
         (
             "systemctl list-units --type=service --state=failed",
@@ -124,6 +125,8 @@ def test_allowed_commands_build_the_right_arguments(commands, line, argv):
         "apt -o Dir::Etc=/tmp list --installed",
         "apt-cache -c=/tmp/evil policy vlc",
         "flatpak run org.gimp.GIMP",
+        # `info` doesn't know the options of `list`.
+        "flatpak info --app org.gimp.GIMP",
         "flatpak uninstall org.gimp.GIMP",
         "python3 -c print(1)",
         "python3 script.py",
