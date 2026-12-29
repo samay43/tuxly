@@ -56,7 +56,7 @@ Both Linux beginners and experienced users. Same engine, two modes:
 | Desktop window | Tauri + React |
 | Agent brain | Python, run as a local service that Tauri starts (sidecar) |
 | Window ↔ brain | FastAPI + WebSockets on `localhost` (streams text, approval requests, answers) |
-| Offline model | Ollama (binary + model shipped with the app) |
+| Offline model | Ollama with `qwen3.5:4b` (binary + model shipped with the app), see [why this model](offline.md#how-the-model-was-chosen) |
 | Online model (dev/demo) | Claude Agent SDK, using the developer's own Claude Pro login |
 | Online model (users) | Claude API, user's own key (bring-your-own-key) |
 | Storage | SQLite (chat history, activity, memory) |
@@ -84,7 +84,3 @@ Tuxly should be a real assistant for Linux, not only a diagnostic tool. It shoul
 - **Memory:** stored only on this computer: the machine profile, notes on past tasks, and preferences. The user can view and delete all of it. When an online model is in use, the parts needed for an answer are sent to it.
 - **Awareness:** Level 2 by default: Tuxly reads a folder only when the user points it there. Level 3 (shell history, running apps, recent errors) is opt-in, off by default, and comes with the Settings page.
 - **Installing things:** distribution repositories, Flathub, language package managers (npm, pip, cargo), and a vetted list of official installers and vendor package repositories (starting with Microsoft and Google). Never arbitrary scripts or URLs.
-
-## Open decisions
-
-- Which offline model to ship with Ollama

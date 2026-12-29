@@ -124,7 +124,10 @@ def _app(category: str, number: int, entry: Any) -> WindowsApp:
 
 def parse_alternatives(text: str) -> tuple[WindowsApp, ...]:
     """Read the list. Raises ValueError with the name of the first entry that is wrong."""
-    data = yaml.load(text, _Loader)
+    try:
+        data = yaml.load(text, _Loader)
+    except yaml.YAMLError as error:
+        raise ValueError(f"the list is not valid YAML: {error}") from None
     if not isinstance(data, dict) or not data:
         raise ValueError("the list must have categories with apps in them")
     apps = tuple(
