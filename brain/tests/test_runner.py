@@ -19,6 +19,7 @@ OTHERS = {
     "set_preference",
     "list_folder",
     "read_config_file",
+    "read_project",
     "search_flathub",
 }
 COMMAND_TOOLS = sorted(
