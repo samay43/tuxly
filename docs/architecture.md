@@ -68,6 +68,8 @@ flowchart TD
 | `GET /health` | Says that the server is up, with its version |
 | `GET /system` | Reads system details directly, without a model, and returns them as data |
 | `WebSocket /chat` | Answers questions, with events as they happen |
+| `GET /settings` | Returns the settings |
+| `PATCH /settings` | Changes a setting |
 | `GET /chats` | Lists the saved chats, the one with the newest question first |
 | `GET /chats/{id}` | Returns a saved chat |
 | `DELETE /chats/{id}` | Deletes a saved chat |
@@ -104,7 +106,7 @@ Every message is a JSON object with a `type`. The window sends three kinds:
 
 | Type | Fields | Meaning |
 |---|---|---|
-| `ask` | `question`, `chat` (optional) | Ask a question. Questions with the same `chat` belong to one conversation. |
+| `ask` | `question`, `chat` and `mode` (both optional) | Ask a question. Questions with the same `chat` belong to one conversation. |
 | `stop` | | Cancel the current answer. Ignored if there is none. |
 | `decision` | `id`, `approved` | Answer the `approval` with this `id`. Only `true` is a yes. |
 
@@ -234,6 +236,14 @@ The brain saves each question with a `chat`, and then every message about it as 
 - **Several windows.** Each has its own brain, and they share the file. Before each question, the brain adds what was said in the same chat elsewhere. A chat that was deleted doesn't come back: an answer that is still running isn't saved any more, and the next question in it is refused.
 - **Problems never stop an answer.** Everything is written by a thread of its own. After the first problem, such as a full disk, nothing more of that answer is saved, so that it is cut off and not missing something in the middle.
 - **Versions.** The file has a version number, and `MIGRATIONS` in `chat_store.py` has the steps from each version to the next. All of them are made, or none. A file from a newer version of Tuxly is not touched, and Tuxly works without saving.
+
+### Settings
+
+`GET /settings` returns `{"mode": "beginner", "problem": null}`. `mode` is `beginner` or `expert`, and `problem` says why this is only the default, if the saved one can't be read. `PATCH` takes `{"mode": "expert"}`. If it can't be saved, the status is 503 and `error` says why.
+
+The window sends the `mode` it shows with each question, so that a choice counts at once, even if it couldn't be saved. Without a `mode` in the question, the brain uses the saved one, as `tuxly ask` and `tuxly chat` do.
+
+The mode chooses the last part of the instructions, `beginner.md` or `expert.md` in `prompts/`. Everything else, such as the tools, the safety rules and the approvals, is the same, and none of that code knows the mode. It is saved as the preference `mode` in the memory, where the model also saves it when someone says in a question what they prefer. So there is only one mode, and `tuxly memory clear` sets it back to beginner.
 
 ### Protection
 

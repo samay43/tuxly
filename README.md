@@ -38,7 +38,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - 🚧 **Maintain the system** with updates, disk cleanup and health checks
 - ✅ **Work offline** with a model on your computer, through [Ollama](docs/offline.md)
 - 🚧 **Switch by itself** between the offline and the online model
-- 🚧 **Beginner and expert modes** for plain explanations or exact commands
+- ✅ **Beginner and expert modes** for plain explanations or exact commands. Beginner is the default, and both have the same tools and safety rules
 - ✅ **System overview** of your distribution, hardware and disks, next to the chat
 - ✅ **Chat history** saved on your machine, to read again, continue or delete in the window
 
@@ -117,7 +117,7 @@ tuxly chat
 
 - a profile of the computer: distribution, model, processor, memory, graphics, network chips and drive layout
 - short notes about problems it looked into, files it edited and plans it carried out, with where the backup is or how to undo them
-- preferences you state in a question, such as beginner or expert mode
+- beginner or expert mode, and other preferences you state in a question
 
 Passwords, keys and the contents of files are not meant to be stored. Notes are limited to one line, and text that looks like a secret is hidden first. The file stays on your computer, but when Tuxly uses its memory to answer a question, those parts are sent to the online model like any other result. See everything with `tuxly memory show`, and delete it with `tuxly memory clear`. Backups of your own files are in `~/.local/share/tuxly/backups`, and stay until you delete them.
 
