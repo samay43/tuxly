@@ -20,7 +20,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketDisconnect
 
-from . import __version__
+from . import __version__, activity
 from .backends import Backend, Done, Event, Failed, event_to_dict
 from .backends.conversation import Conversation
 from .system_info import system_info
@@ -268,6 +268,8 @@ class Approvals:
         if described is None:
             logger.error("The window can't show this %s", type(asked).__name__)
             return False
+        if asked.not_logged:
+            described["not_logged"] = asked.not_logged
         async with self.lock:
             request_id = secrets.token_urlsafe(16)
             reply: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
@@ -302,7 +304,10 @@ class Approvals:
                 await self._tell(_progress(plan_id, event))
         elif request_id := self._id_of(event.change):
             self.approved = [entry for entry in self.approved if entry[0] is not event.change]
-            await self._tell(_result(request_id, event.result))
+            result = _result(request_id, event.result)
+            await self._tell(
+                {**result, "not_logged": event.not_logged} if event.not_logged else result
+            )
 
     def decide(self, decision: Decision) -> bool:
         """Pass on the user's answer. Returns False if no such request is open."""
@@ -467,8 +472,8 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     app.add_middleware(
         CORSMiddleware,
         allow_origins=ALLOWED_ORIGINS,
-        allow_methods=["GET"],
-        allow_headers=["Authorization"],
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type"],
     )
 
     @app.get("/health")
@@ -479,6 +484,8 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     @app.get("/system")
     def system() -> dict[str, Any]:
         return system_info()
+
+    activity.add_routes(app)
 
     @app.websocket("/chat")
     async def chat(websocket: WebSocket) -> None:
