@@ -11,9 +11,11 @@ from . import (
     disk_usage,
     disks_and_partitions,
     download,
+    fix_hardware,
     flathub,
     folders,
     git_clone,
+    hardware_status,
     largest_files,
     largest_folders,
     machine_profile,
@@ -73,6 +75,7 @@ TOOLS: dict[str, Tool | ChangeTool] = {
     tool.name: tool
     for tool in (
         network_status.TOOL,
+        hardware_status.TOOL,
         recent_logs.TOOL,
         services.TOOL,
         system_overview.TOOL,
@@ -90,6 +93,7 @@ TOOLS: dict[str, Tool | ChangeTool] = {
         config_files.READ,
         flathub.SEARCH,
         change_service.TOOL,
+        fix_hardware.TOOL,
         system_packages.TOOL,
         flathub.TOOL,
         developer_packages.TOOL,

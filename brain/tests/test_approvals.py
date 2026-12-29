@@ -151,6 +151,7 @@ def test_only_change_tools_can_change_something():
         "developer_packages",
         "download_file",
         "edit_config_file",
+        "fix_hardware",
         "flatpak_app",
         "run_plan",
         "system_packages",
