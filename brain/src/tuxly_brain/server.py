@@ -526,7 +526,7 @@ class Chat:
 
 def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_TIMEOUT) -> FastAPI:
     conversations = Conversations()
-    history = ChatHistory()
+    history = ChatHistory(backend.remembered)
     # The interactive docs are off because they would need a way around the token.
     app = FastAPI(title="Tuxly", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(LocalOnlyGuard, token=token)

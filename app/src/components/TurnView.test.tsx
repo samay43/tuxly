@@ -27,6 +27,7 @@ function render(status: ApprovalStatus) {
       },
     ],
     status: "failed",
+    saved: true,
     error: { message: "Tuxly lost the connection.", kind: "other" },
   };
   return renderToStaticMarkup(<TurnView turn={turn} onDecide={() => {}} onRetry={() => {}} />);

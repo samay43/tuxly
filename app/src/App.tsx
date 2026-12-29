@@ -7,27 +7,62 @@ import { Sidebar } from "./components/Sidebar";
 import { SystemPanel } from "./components/SystemPanel";
 import { useBrain } from "./useBrain";
 import { useChat } from "./useChat";
+import { messageOf, useHistory } from "./useHistory";
 
 export function App() {
   const [launched, setLaunched] = useState(false);
   const { state, connection, restart } = useBrain();
   const chat = useChat(connection);
-  // Changes with each new chat, which clears the draft and moves the focus to the question box.
+  const last = chat.turns.at(-1);
+  const history = useHistory(connection, `${last?.id} ${last?.saved} ${last?.status}`);
+  // What went wrong when a chat was opened or deleted.
+  const [problem, setProblem] = useState<string | null>(null);
+  // Changes with each other chat, which clears the draft and moves the focus to the question box.
   const [chatKey, setChatKey] = useState(0);
   const finishLaunch = useCallback(() => setLaunched(true), []);
 
   if (!launched) return <Launch brain={state} onRetry={restart} onDone={finishLaunch} />;
 
   function newChat() {
+    setProblem(null);
     chat.clear();
     setChatKey((key) => key + 1);
+  }
+
+  async function openChat(id: string) {
+    setProblem(null);
+    try {
+      if (await chat.open(id)) setChatKey((key) => key + 1);
+    } catch (error) {
+      setProblem(`The chat couldn’t be opened. ${messageOf(error)}`);
+    }
+  }
+
+  async function deleteChat(id: string) {
+    setProblem(null);
+    try {
+      const problem = await history.remove(id);
+      if (id === chat.id) newChat();
+      setProblem(problem);
+    } catch (error) {
+      setProblem(`The chat couldn’t be deleted. ${messageOf(error)}`);
+    }
   }
 
   return (
     <div className="app">
       <Header status={state.status} />
       <div className="panels">
-        <Sidebar onNewChat={newChat} />
+        <Sidebar
+          chats={history.chats}
+          problem={problem ?? history.problem}
+          current={chat.id}
+          answering={chat.answering}
+          connected={connection !== null}
+          onNewChat={newChat}
+          onOpen={(id) => void openChat(id)}
+          onDelete={deleteChat}
+        />
         <Chat key={chatKey} chat={chat} brain={state} onRestart={restart} />
         <aside className="side side-right" aria-label="System and activity">
           <SystemPanel connection={connection} />

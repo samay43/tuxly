@@ -74,6 +74,7 @@ class Recording:
     def __init__(self, history: "ChatHistory", chat: str, question: str, state: ChatState) -> None:
         self._worker = history.worker
         self._store = history.store
+        self._remembered = history.remembered
         self._chat = chat
         self._question = question
         self._state = state
@@ -109,7 +110,7 @@ class Recording:
                 return
             self._turn = self._state.last_turn = turn
             # Here and not after waiting, which a stop would cut off.
-            self._state.conversation.turns += map(recall, others)
+            self._state.conversation.turns += [recall(turn, self._remembered) for turn in others]
 
         await _finished(self._worker.submit(start))
 
@@ -162,8 +163,9 @@ class Recording:
 
 
 class ChatHistory:
-    def __init__(self) -> None:
+    def __init__(self, remembered: Callable[[str], str]) -> None:
         self.store = ChatStore()
+        self.remembered = remembered
         # One thread, so that everything happens in order. It finishes its work before Tuxly ends.
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="chat-history")
         self.worker.submit(self._clean_up)
@@ -194,10 +196,11 @@ DECISIONS = {
 RESULTS = {"done": "Approved and made.", "failed": "Approved, but it failed.", "unknown": NOT_KNOWN}
 
 
-def recall(saved: SavedTurn) -> Turn:
+def recall(saved: SavedTurn, remembered: Callable[[str], str]) -> Turn:
     """What the model is told about a turn of a reopened chat.
 
-    It has less than during the chat, because the results of the tools are not saved.
+    It has less than during the chat, because the results of the tools are not saved. `remembered`
+    is that of the backend.
     """
     turn = Turn(saved.question)
     ended = any(event["type"] in ENDS for event in saved.events)
@@ -228,7 +231,7 @@ def recall(saved: SavedTurn) -> Turn:
                     asked = {"command": event["command"]}
                 turn.record(f"asked about a {event['kind']}", asked, ToolResult(text))
             case {"type": "done"}:
-                turn.answer = event["answer"]
+                turn.answer = remembered(event["answer"])
     return turn
 
 

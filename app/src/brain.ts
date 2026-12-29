@@ -93,6 +93,10 @@ export interface PlanProgress {
 }
 
 export type BrainEvent =
+  /** The question is saved, and the answer will be too. */
+  | { type: "saved" }
+  /** Something of this answer couldn't be saved. The answer itself goes on. */
+  | { type: "not_saved"; message: string }
   | { type: "text"; text: string }
   | { type: "tool_start"; id: string; name: string; label: string; makes_changes: boolean }
   | {
@@ -128,18 +132,28 @@ export function startBrain(restart: boolean): Promise<Connection> {
   return invoke<Connection>("start_brain", { restart });
 }
 
-async function get<T>(connection: Connection, path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(`http://${connection.host}:${connection.port}${path}`, {
-    headers: { Authorization: `Bearer ${connection.token}` },
-    signal,
+async function request<T>(
+  { host, port, token }: Connection,
+  path: string,
+  timeoutMs: number,
+  method: "GET" | "DELETE" = "GET",
+): Promise<T> {
+  const response = await fetch(`http://${host}:${port}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!response.ok) throw new Error(`${path} answered with status ${response.status}`);
+  if (!response.ok) {
+    // For some problems the brain has a text for the user.
+    const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(error ?? `${path} answered with status ${response.status}`);
+  }
   return (await response.json()) as T;
 }
 
 export async function isHealthy(connection: Connection): Promise<boolean> {
   try {
-    const health = await get<{ status: string }>(connection, "/health", AbortSignal.timeout(5000));
+    const health = await request<{ status: string }>(connection, "/health", 5000);
     return health.status === "ok";
   } catch {
     return false;
@@ -147,7 +161,36 @@ export async function isHealthy(connection: Connection): Promise<boolean> {
 }
 
 export function fetchSystem(connection: Connection): Promise<SystemInfo> {
-  return get(connection, "/system", AbortSignal.timeout(20_000));
+  return request(connection, "/system", 20_000);
+}
+
+export interface ChatSummary {
+  id: string;
+  title: string;
+  /** When the last question was asked, in ISO 8601. */
+  updated_at: string;
+}
+
+/** Without an event that ends it, the answer was cut off or is still being given elsewhere. */
+export interface SavedTurn {
+  id: number;
+  question: string;
+  events: BrainEvent[];
+}
+
+/** The newest first. */
+export async function fetchChats(connection: Connection): Promise<ChatSummary[]> {
+  return (await request<{ chats: ChatSummary[] }>(connection, "/chats", 10_000)).chats;
+}
+
+export async function fetchChat(connection: Connection, id: string): Promise<SavedTurn[]> {
+  return (await request<{ turns: SavedTurn[] }>(connection, `/chats/${id}`, 10_000)).turns;
+}
+
+/** Returns what the user should know, if the chat is gone but something else went wrong. */
+export async function deleteChat(connection: Connection, id: string): Promise<string | null> {
+  const path = `/chats/${id}`;
+  return (await request<{ problem: string | null }>(connection, path, 20_000, "DELETE")).problem;
 }
 
 export interface Answer {

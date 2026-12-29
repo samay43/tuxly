@@ -1,5 +1,5 @@
-import { useEffect, useReducer, useRef } from "react";
-import { type Answer, ask, type Connection } from "./brain";
+import { useEffect, useReducer, useRef, useState } from "react";
+import { type Answer, ask, type Connection, fetchChat } from "./brain";
 import { chatReducer, openApproval } from "./chat";
 
 /** crypto.randomUUID() would be shorter, but some webviews only have it on https pages. */
@@ -10,31 +10,35 @@ function newChatId(): string {
 export function useChat(connection: Connection | null) {
   const [turns, dispatch] = useReducer(chatReducer, []);
   const answer = useRef<Answer | null>(null);
-  // Follow-up questions work because the brain remembers the chat with this ID.
-  const chat = useRef(newChatId());
+  // Follow-up questions work because the brain remembers and saves the chat with this ID.
+  const [id, setId] = useState(newChatId);
+  // Whatever the user does while a chat is being fetched is newer than the wish to open it.
+  const latest = useRef(0);
 
   useEffect(() => () => answer.current?.abandon(), []);
 
   const last = turns.at(-1);
   const answering = last?.status === "answering";
 
-  function open(question: string) {
+  function start(question: string) {
     if (!connection) return;
-    answer.current = ask(connection, chat.current, question, (event) => dispatch({ type: "event", event }));
+    latest.current += 1;
+    answer.current = ask(connection, id, question, (event) => dispatch({ type: "event", event }));
   }
 
   return {
+    id,
     turns,
     answering,
     send(question: string) {
       if (!connection || answering) return;
       dispatch({ type: "ask", question });
-      open(question);
+      start(question);
     },
     retry() {
       if (!connection || answering || !last) return;
       dispatch({ type: "retry" });
-      open(last.question);
+      start(last.question);
     },
     decide(id: string, approved: boolean) {
       if (openApproval(last)?.id !== id) return;
@@ -44,9 +48,22 @@ export function useChat(connection: Connection | null) {
     stop() {
       answer.current?.stop();
     },
-    clear() {
+    /** Shows a saved chat. Returns false if the user has done something else in the meantime. */
+    async open(saved: string): Promise<boolean> {
+      if (!connection) return false;
+      latest.current += 1;
+      const wish = latest.current;
+      const turns = await fetchChat(connection, saved);
+      if (wish !== latest.current) return false;
       answer.current?.abandon();
-      chat.current = newChatId();
+      setId(saved);
+      dispatch({ type: "load", turns });
+      return true;
+    },
+    clear() {
+      latest.current += 1;
+      answer.current?.abandon();
+      setId(newChatId());
       dispatch({ type: "clear" });
     },
   };

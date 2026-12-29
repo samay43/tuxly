@@ -118,6 +118,15 @@ def test_the_model_knows_what_was_said_before_a_restart(client):
     assert [turn["person"] for turn in history(backend.prompts[1])] == ["one", "fail", "two"]
 
 
+def test_a_note_from_tuxly_is_not_remembered_as_the_models_words(client):
+    answer(client, "one")
+    backend = Scripted()
+    backend.remembered = lambda text: text.replace("Answer", "Words")
+    with window(backend) as restarted:
+        answer(restarted, "two")
+    assert history(backend.prompts[0])[0]["you"] == "Words to one"
+
+
 def test_a_chat_that_is_open_in_two_windows(client, backend):
     answer(client, "one")
     other = Scripted()
