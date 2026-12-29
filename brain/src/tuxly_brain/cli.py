@@ -13,8 +13,12 @@ from .backends.conversation import Conversation
 from .terminal import show_progress, terminal_approval
 
 CHARGE_WARNING = (
-    "warning: ANTHROPIC_API_KEY is set, so it will be used instead of your Claude login and the "
-    "API account will be charged. Run `unset ANTHROPIC_API_KEY` to use your login."
+    "Using Claude with your own API key, from ANTHROPIC_API_KEY or from Tuxly's .env file.\n"
+    "- Sent to Anthropic: your questions, the earlier messages of the chat, and what the checks "
+    "find, which can include log lines, IP addresses and file names.\n"
+    "- Every answer is charged to your API account.\n"
+    "To use your Claude login instead, remove the key from both places. To send nothing, use "
+    "--offline."
 )
 
 OFFLINE_VARIABLE = "TUXLY_OFFLINE"
@@ -49,10 +53,15 @@ def create_backend(offline: bool) -> Backend:
         backend = OllamaBackend()
         print(OFFLINE_NOTE.format(model=backend.model), file=sys.stderr)
         return backend
+    from .backends.claude_key import find_key
+
+    if key := find_key():
+        from .backends.claude_api import ClaudeApiBackend
+
+        print(CHARGE_WARNING, file=sys.stderr)
+        return ClaudeApiBackend(key)
     from .backends.agent_sdk import AgentSdkBackend
 
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        print(CHARGE_WARNING, file=sys.stderr)
     return AgentSdkBackend()
 
 

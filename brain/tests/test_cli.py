@@ -9,6 +9,7 @@ from tuxly_brain.backends import (
     ToolEnded,
     ToolStarted,
     agent_sdk,
+    claude_api,
     ollama,
 )
 
@@ -70,12 +71,39 @@ def test_backend_error_sets_the_exit_code(capsys):
     assert "error: no connection" in capsys.readouterr().err
 
 
-def test_warns_about_an_api_key_without_printing_it(capsys, monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-secret")
-    cli.main(["ask", "hello"])
-    warning = capsys.readouterr().err
-    assert "ANTHROPIC_API_KEY is set" in warning
-    assert "sk-secret" not in warning
+class KeyBackend(FakeBackend):
+    def __init__(self, key):
+        KeyBackend.key = key
+
+
+@pytest.mark.parametrize("place", ["environment", "file"])
+def test_an_api_key_is_used_and_the_cost_is_said_before_anything_is_sent(
+    capsys, monkeypatch, no_real_key, place
+):
+    seen = []
+
+    class Watching(KeyBackend):
+        async def _events(self, request):
+            seen.append(capsys.readouterr().err)
+            yield Done("ok")
+
+    monkeypatch.setattr(claude_api, "ClaudeApiBackend", Watching)
+    if place == "environment":
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "made-up")
+    else:
+        no_real_key.write_text("ANTHROPIC_API_KEY=made-up\n")
+    assert cli.main(["ask", "hello"]) == 0
+    assert KeyBackend.key == "made-up"
+    assert seen == [f"{cli.CHARGE_WARNING}\n"]
+    assert "charged to your API account" in seen[0]
+    assert "made-up" not in seen[0]
+
+
+def test_without_a_key_the_login_is_used_and_nothing_is_said(capsys, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "  ")
+    monkeypatch.setattr(claude_api, "ClaudeApiBackend", None)
+    assert cli.main(["ask", "hello"]) == 0
+    assert "API" not in capsys.readouterr().err
 
 
 # Online or offline
@@ -123,6 +151,8 @@ def test_offline_is_chosen_the_same_way_everywhere(chosen, argv, monkeypatch, ca
         raise AssertionError("the online model was used")
 
     monkeypatch.setattr(agent_sdk, "AgentSdkBackend", never)
+    monkeypatch.setattr(claude_api, "ClaudeApiBackend", never)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "made-up")
     assert cli.main([argv[0], "--offline", *argv[1:]]) == 0
     for value in ("1", "true", " YES "):
         monkeypatch.setenv("TUXLY_OFFLINE", value)

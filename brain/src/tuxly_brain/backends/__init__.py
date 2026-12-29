@@ -11,6 +11,7 @@ from .base import (
     TextChunk,
     ToolEnded,
     ToolStarted,
+    Usage,
     event_to_dict,
     tool_label,
 )
@@ -26,6 +27,7 @@ __all__ = [
     "TextChunk",
     "ToolEnded",
     "ToolStarted",
+    "Usage",
     "event_to_dict",
     "tool_label",
 ]

@@ -9,11 +9,16 @@ from typing import Any, ClassVar, Literal
 
 from ..prompts import load_system_prompt
 from ..tools import TOOLS, Approve, ChangeTool, Label, Report, ToolResult, use_tool
-from .conversation import MAX_HISTORY, Conversation, Turn
+from .conversation import MAX_HISTORY, Conversation, Turn, Usage
 
 # Why there is no answer: the model can't be reached, the user has to log in, something is wrong
 # inside Tuxly, or anything else.
 ErrorKind = Literal["offline", "login", "internal", "other"]
+
+OFFLINE_HINT = (
+    "Could not reach the online model, which needs an internet connection. "
+    "If the offline model is set up on this computer, start Tuxly with --offline to use it."
+)
 
 
 class BackendError(Exception):
@@ -107,11 +112,13 @@ class Request:
 
     `prompt` is the question, with the conversation before it if there is one. `run_tool` is the
     only way to run a tool: it asks for approval and remembers the result for follow-ups.
+    A backend that costs money per request calls `record_usage` after each one.
     """
 
     prompt: str
     system_prompt: str
     run_tool: RunTool
+    record_usage: Callable[[Usage], None] = lambda usage: None
 
 
 def _remembering(turn: Turn, approve: Approve | None, report: Report | None) -> RunTool:
@@ -174,6 +181,7 @@ class Backend(ABC):
             prompt=prompt,
             system_prompt=load_system_prompt(chat=conversation is not None),
             run_tool=_remembering(turn, approve, report),
+            record_usage=turn.usage.append,
         )
         try:
             async with aclosing(self._events(request)) as events:

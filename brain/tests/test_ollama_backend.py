@@ -946,7 +946,8 @@ def watch(event, values):
 sys.addaudithook(watch)
 code = main(["ask", "--offline", "a private question"])
 print("CONNECTED", sorted(set(map(str, seen))))
-print("LOADED", [name for name in sys.modules if name.split(".")[0] in ("claude_agent_sdk", "mcp")])
+online = ("anthropic", "claude_agent_sdk", "mcp")
+print("LOADED", [name for name in sys.modules if name.split(".")[0] in online])
 sys.exit(code)
 """
     environment = {**os.environ, "ANTHROPIC_API_KEY": "fake", "TUXLY_OFFLINE_MODEL": MODEL}
