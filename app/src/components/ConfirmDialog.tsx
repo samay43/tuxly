@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 
 interface ConfirmDialogProps {
   title: string;
@@ -13,7 +13,9 @@ export function ConfirmDialog({ title, children, confirm, onConfirm, onClose }: 
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
 
-  useEffect(() => {
+  // Not a normal effect: it has to be closed while it is still in the page, so that the browser
+  // gives the focus back to the button that opened it.
+  useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
     return () => element.close();

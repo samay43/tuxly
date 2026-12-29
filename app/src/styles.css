@@ -1150,7 +1150,7 @@ pre,
   color: var(--bad);
 }
 
-.approval-outcome-unknown svg {
+:is(.approval-outcome-unknown, .approval-outcome-lost) svg {
   color: var(--notice-icon);
 }
 
