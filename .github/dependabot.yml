@@ -7,7 +7,9 @@ updates:
     commit-message:
       prefix: chore
   - package-ecosystem: pip
-    directory: /scripts/security
+    directories:
+      - /scripts/security
+      - /scripts/alternatives
     schedule:
       interval: weekly
     commit-message:
