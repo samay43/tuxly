@@ -13,6 +13,7 @@ from tuxly_brain.tools import (
     vendor_repositories,
     web,
 )
+from tuxly_brain.tools.alternatives import load_alternatives
 
 # The apps of issue #17, as people write them. The sources are those for Fedora.
 EVERYDAY = {
@@ -53,6 +54,7 @@ gimp-data - Data files for GIMP
 gimp-gutenprint - print plugin for the GIMP
 """
 APT_MADISON = """\
+       apt | 3.1.16 | http://archive.ubuntu.com/ubuntu resolute/main amd64 Packages
       gimp | 3.2.0-2 | http://archive.ubuntu.com/ubuntu resolute/universe amd64 Packages
       gimp | 3.2.0-2 | http://archive.ubuntu.com/ubuntu resolute/universe Sources
 """
@@ -163,6 +165,22 @@ def test_similar_names_are_not_taken_for_one_of_the_ten(name):
     assert software.find_app(name) is None
 
 
+def test_the_table_agrees_with_the_list_of_alternatives():
+    """Two reviewed lists must never name different packages for the same app."""
+    listed = {
+        alternative.name: alternative
+        for app in load_alternatives()
+        for alternative in app.alternatives
+        if alternative.same_app or alternative.name in ("GIMP", "LibreOffice")
+    }
+    for app in software.APPS:
+        other = listed[app.title]
+        own = "" if app.repository else app.package
+        # If the distributions had it themselves, that should be the source here too.
+        assert (other.dnf, other.apt) == (own, own), app.title
+        assert app.app_id in ("", other.flathub), app.title
+
+
 def test_version_size_and_source_are_shown(commands):
     repositories(commands, DNF_DETAILS)
     text = find("gimp").text
@@ -260,6 +278,24 @@ def test_apt_is_searched_too(commands, manager):
         "http://archive.ubuntu.com/ubuntu resolute/universe amd64. Download: 6.0 MiB. "
         "Size once installed: 23.7 MiB, without what else it needs. Already installed."
     ) in text
+
+
+def test_not_found_is_told_apart_from_no_lists(commands, manager):
+    manager("apt-get")
+    commands.reply("dpkg-query", stdout="ii \tbash\t5.3\n")
+    commands.reply("apt-cache", "search")
+    commands.reply("apt-cache", "madison", stdout=APT_MADISON)
+    commands.reply("apt-cache", "--no-all-versions", stderr="E: No packages found", code=100)
+    assert software.packages(["discord"]) == {}
+    assert "None found." in find("something").text.partition("\n\n")[0]
+    commands.reply("apt-cache", "--no-all-versions", stderr="E: could not be parsed", code=100)
+    with pytest.raises(ToolFailed, match="could not be parsed"):
+        software.packages(["discord"])
+    # On a new container, apt knows nothing, and reports no error.
+    commands.reply("apt-cache", "madison")
+    for query in ("vlc", "something"):
+        text = find(query).text
+        assert "no lists of packages yet" in text and "None found." not in text
 
 
 def test_dnf_downloads_its_lists_only_if_it_has_to(commands):

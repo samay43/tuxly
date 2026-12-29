@@ -132,12 +132,16 @@ def _output(result: CommandResult) -> str:
     return result.stdout
 
 
+APT_ITSELF = "apt"
 DNF_COLUMNS = ("name", "arch", "evr", "repoid", "downloadsize", "installsize", "summary")
 
 
 def _dnf_packages(names: list[str]) -> dict[str, Package]:
     # A real tab, because not every version of dnf turns "\\t" into one.
     columns = "\t".join(f"%{{{column}}}" for column in DNF_COLUMNS) + "\\n"
+    if not names:
+        # Without a name, dnf would list everything.
+        return {}
     query = ["repoquery", "--available", "--latest-limit=1", f"--queryformat={columns}"]
     found: dict[str, Package] = {}
     for line in _output(_dnf(*query, *names)).splitlines():
@@ -153,14 +157,23 @@ def _dnf_packages(names: list[str]) -> dict[str, Package]:
 
 def _apt_packages(names: list[str]) -> dict[str, Package]:
     sources: dict[tuple[str, str], str] = {}
-    for line in _output(run_command(["apt-cache", "madison", *names], TIMEOUT)).splitlines():
+    # Every distribution has apt itself. If it is missing, so are the lists, and that is not the
+    # same as "there is no such package".
+    known = _output(run_command(["apt-cache", "madison", APT_ITSELF, *names], TIMEOUT))
+    for line in known.splitlines():
         fields = [field.strip() for field in line.split("|")]
         if len(fields) == 3 and not fields[2].endswith("Sources"):
             sources.setdefault((fields[0], fields[1]), fields[2].removesuffix(" Packages"))
+    if not any(name == APT_ITSELF for name, _ in sources):
+        raise ToolFailed("apt has no lists of packages yet. `sudo apt update` downloads them.")
+    if not names:
+        return {}
     found: dict[str, Package] = {}
-    # It ends with an error if only one of the names is unknown, and still shows the others.
-    records = run_command(["apt-cache", "--no-all-versions", "show", *names], TIMEOUT).stdout
-    for record in records.split("\n\n"):
+    result = run_command(["apt-cache", "--no-all-versions", "show", *names], TIMEOUT)
+    # It ends with an error if a name is unknown, and still shows the others.
+    if not result.stdout and "No packages found" not in result.stderr:
+        raise ToolFailed(f"The repositories could not be searched. {result.note}")
+    for record in result.stdout.split("\n\n"):
         fields = dict(re.findall(r"^([A-Z][\w-]*): (.*)$", record, re.M))
         name, version = fields.get("Package", ""), fields.get("Version", "")
         size, installed = fields.get("Size", ""), fields.get("Installed-Size", "")
@@ -175,8 +188,6 @@ def _apt_packages(names: list[str]) -> dict[str, Package]:
 def packages(names: list[str]) -> dict[str, Package]:
     """What the repositories of this computer have under exactly these names."""
     names = [name for name in names if PACKAGE.fullmatch(name)]
-    if not names:
-        return {}
     return (
         _dnf_packages(names) if system_packages.package_manager() == "dnf" else _apt_packages(names)
     )

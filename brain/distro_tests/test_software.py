@@ -67,7 +67,7 @@ def test_the_vendor_has_these(app, distribution):
     assert _again(_vendor_has, app, distribution)
 
 
-def test_the_distribution_does_not_have_the_others(recorder):
+def test_the_distribution_does_not_have_the_others(ran):
     """Otherwise its own package should be preferred, and `why` would be wrong."""
     others = [app.package for app in software.APPS if app.repository]
     assert "vlc" in software.packages(["vlc"])

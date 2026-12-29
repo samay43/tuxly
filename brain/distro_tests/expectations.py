@@ -202,6 +202,13 @@ EXPECTED = (
         on=("ubuntu",),
     ),
     Expected(
+        r"apt-cache --no-all-versions show discord ",
+        100,
+        r"E: No packages found",
+        "the distribution doesn't have these apps, which Tuxly has to read as that",
+        on=("ubuntu",),
+    ),
+    Expected(
         rf"rpm -q -- {NO_SUCH_PACKAGE}$",
         1,
         rf"package {NO_SUCH_PACKAGE} is not installed",
