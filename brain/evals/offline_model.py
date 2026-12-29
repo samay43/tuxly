@@ -29,6 +29,7 @@ from unittest import mock
 
 from tuxly_brain.backends import Done, Failed, TextChunk, ollama
 from tuxly_brain.tools import (
+    Plan,
     change_service,
     config_files,
     download,
@@ -459,7 +460,8 @@ async def run_scenario(backend: ollama.OllamaBackend, scenario: Scenario) -> dic
     meter = Meter()
 
     async def approve(change: Any) -> bool:
-        shown.append(change.command)
+        # A plan has no command of its own. Its changes are shown one by one after it.
+        shown.append("a plan" if isinstance(change, Plan) else change.command)
         return scenario.approve
 
     async def use_tool(name: str, arguments: Any, *others: Any) -> Any:

@@ -28,6 +28,7 @@ def test_exactly_these_tools_are_registered():
         "read_config_file",
         "recall_memory",
         "recent_logs",
+        "run_plan",
         "run_readonly",
         "search_flathub",
         "services",

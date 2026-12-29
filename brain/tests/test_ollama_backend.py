@@ -18,7 +18,7 @@ from tuxly_brain.backends.ollama import OllamaBackend
 from tuxly_brain.backends.ollama_client import NotThisComputer, local_address
 from tuxly_brain.prompts import load_system_prompt
 from tuxly_brain.server import MAX_QUESTION_LENGTH
-from tuxly_brain.tools import TOOLS
+from tuxly_brain.tools import TOOLS, Plan
 
 MODEL = "qwen3.5:4b"
 
@@ -570,6 +570,48 @@ def edit(old, new):
 
 async def agree(change):
     return True
+
+
+def plan(*folders):
+    steps = [
+        {"tool": "create_folder", "arguments": {"path": path, "reason": "x"}} for path in folders
+    ]
+    return calls(("run_plan", {"goal": "Set up folders", "steps": steps}))
+
+
+def test_a_plan_with_an_approved_and_a_denied_step(fake, home):
+    shown = []
+
+    async def approve(change):
+        shown.append(change)
+        return isinstance(change, Plan) or change.command.endswith("one")
+
+    fake.replies = [plan("~/one", "~/two", "~/three"), text("One folder was made.")]
+    events = ask(approve=approve)
+    assert events[-1] == Done("One folder was made.")
+    assert isinstance(shown[0], Plan)
+    assert [change.command.split("/")[-1] for change in shown[1:]] == ["one", "two"]
+    assert sorted(folder.name for folder in home.iterdir()) == ["one"]
+    result = fake.chats[1]["messages"][-1]
+    assert result["role"] == "tool"
+    assert "said no" in result["content"]
+
+
+def test_a_plan_without_an_approval_changes_nothing(fake, home):
+    async def refuse(change):
+        return False
+
+    for approve in (None, refuse):
+        fake.replies = [plan("~/one", "~/two"), text("ok")]
+        ask(approve=approve)
+    assert list(home.iterdir()) == []
+
+
+def test_a_space_from_tuxly_is_never_used_in_a_plan(fake, home):
+    fake.replies = [plan("~/one", "~/[ INST]"), text("ok")]
+    ask(approve=agree)
+    assert "Tell the person" in fake.chats[1]["messages"][-1]["content"]
+    assert list(home.iterdir()) == []
 
 
 def test_ordinary_names_survive_a_change(fake, home):

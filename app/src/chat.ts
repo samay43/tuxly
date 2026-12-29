@@ -1,13 +1,25 @@
 /** The state of the chat on screen, built only from the brain's events. */
 
-import type { ApprovalRequest, BrainEvent, ErrorKind } from "./brain";
+import type { ApprovalRequest, BrainEvent, ErrorKind, PlanRequest } from "./brain";
+import {
+  allDone,
+  applyProgress,
+  cutOffSteps,
+  newSteps,
+  setStep,
+  type StepRun,
+  stoppedAt,
+} from "./plan";
 
 export interface ToolRun {
   id: string;
   name: string;
   label: string;
-  /** `skipped`: it would have changed something, and the user didn't approve that. */
-  status: "running" | "done" | "failed" | "skipped" | "stopped";
+  /**
+   * `skipped`: it would have changed something, and the user didn't approve that.
+   * `partial`: a plan that was started, but stopped before its end.
+   */
+  status: "running" | "done" | "failed" | "skipped" | "partial" | "stopped";
   durationMs?: number;
 }
 
@@ -15,8 +27,9 @@ export interface ToolRun {
  * - `waiting`: the user has to decide
  * - `approving`, `denying`: decided here, but the brain hasn't confirmed it
  * - `denied`, `expired`, `stopped`: nothing was changed
- * - `making`: approved, and being made
- * - `done`, `failed`: how that went
+ * - `making`: approved, and being made. For a plan: its steps are asked about and made
+ * - `done`, `failed`: how that went, as the tool reported it. For a plan: every step was checked
+ * - `partial`: a plan that stopped before its end
  * - `unknown`: it was cut off, so it may or may not have been made
  */
 export type ApprovalStatus =
@@ -29,6 +42,7 @@ export type ApprovalStatus =
   | "making"
   | "done"
   | "failed"
+  | "partial"
   | "unknown";
 
 /** One request to the user. It stays in the chat as a record. */
@@ -39,7 +53,12 @@ export interface Approval {
   status: ApprovalStatus;
   /** What the tool said about the finished change. */
   result?: string;
+  /** How far a plan is. */
+  steps?: StepRun[];
 }
+
+/** The tool that carries out plans. All other tools that change something make one change. */
+const PLAN_TOOL = "run_plan";
 
 /**
  * The command in a label such as "running lspci -nnk" or, once it has finished, "ran lspci -nnk".
@@ -97,6 +116,24 @@ function updateApproval(
   };
 }
 
+/** The request for the plan that this one is a step of. */
+export function planOf(turn: Turn, { request }: Approval): Approval | undefined {
+  if (request.kind !== "change" || !request.step) return undefined;
+  const { plan } = request.step;
+  return turn.approvals.find(({ id }) => id === plan);
+}
+
+/** Note on the plan's card what the card of a step has just heard. */
+function updateStep(turn: Turn, approvalId: string, status: StepRun["status"]): Turn {
+  const approval = turn.approvals.find(({ id }) => id === approvalId);
+  const plan = approval && planOf(turn, approval);
+  if (approval?.request.kind !== "change" || !approval.request.step || !plan) return turn;
+  const { number } = approval.request.step;
+  return updateApproval(turn, plan.id, ({ steps }) => ({
+    steps: steps && setStep(steps, number, { status }),
+  }));
+}
+
 /** What is left of a request when the answer ends before the brain has said how it went. */
 function cutOff(status: ApprovalStatus): ApprovalStatus {
   switch (status) {
@@ -113,16 +150,63 @@ function cutOff(status: ApprovalStatus): ApprovalStatus {
   }
 }
 
+/** A plan makes nothing itself, so what is left of it depends on the cards of its steps. */
+function cutOffPlan(plan: Approval, request: PlanRequest, approvals: Approval[]): Approval {
+  if (plan.status === "approving") return { ...plan, status: "stopped" };
+  if (plan.status !== "making" || !plan.steps) return { ...plan, status: cutOff(plan.status) };
+  const steps = cutOffSteps(request, plan.steps, (number) => {
+    const step = approvals.find(
+      ({ request }) =>
+        request.kind === "change" &&
+        request.step?.plan === plan.id &&
+        request.step.number === number,
+    );
+    switch (step?.status) {
+      case "done":
+        return "yes";
+      case "failed":
+      case "unknown":
+        return step.status;
+      default:
+        return "no";
+    }
+  });
+  return { ...plan, steps, status: "partial" };
+}
+
 /** Tools that never reported an end were cut off along with the answer. */
 function end(turn: Turn, status: "done" | "failed" | "stopped"): Turn {
   const tools = turn.tools.map((tool) =>
     tool.status === "running" ? { ...tool, status: "stopped" as const } : tool,
   );
-  const approvals = turn.approvals.map((approval) => ({
-    ...approval,
-    status: cutOff(approval.status),
-  }));
+  const changes = turn.approvals.map((approval) =>
+    approval.request.kind === "plan"
+      ? approval
+      : { ...approval, status: cutOff(approval.status) },
+  );
+  const approvals = changes.map((approval) =>
+    approval.request.kind === "plan" ? cutOffPlan(approval, approval.request, changes) : approval,
+  );
   return { ...turn, status, tools, approvals };
+}
+
+/** How a tool ended that would have changed something, but reported a problem. */
+function failedChange(turn: Turn, name: string): "failed" | "skipped" | "partial" {
+  if (name === PLAN_TOOL) {
+    const plan = turn.approvals.findLast(({ request }) => request.kind === "plan");
+    // Without a request, the plan itself was wrong, and nobody was asked.
+    if (!plan) return "failed";
+    return plan.steps?.some(({ status }) => status !== "waiting") ? "partial" : "skipped";
+  }
+  // The brain doesn't say which tool a request belongs to. So a tool only counts as refused if
+  // nothing that was approved could have failed instead.
+  const had = (...statuses: ApprovalStatus[]) =>
+    turn.approvals.some(
+      ({ request, status }) =>
+        request.kind === "change" && !request.step && statuses.includes(status),
+    );
+  const refused = had("denied", "expired", "stopped") && !had("failed", "unknown");
+  return refused ? "skipped" : "failed";
 }
 
 function applyEvent(turn: Turn, event: BrainEvent): Turn {
@@ -139,12 +223,7 @@ function applyEvent(turn: Turn, event: BrainEvent): Turn {
       };
     }
     case "tool_end": {
-      // The brain doesn't say which tool a request belongs to. So a tool only counts as refused
-      // if nothing that was approved could have failed instead.
-      const had = (...statuses: ApprovalStatus[]) =>
-        turn.approvals.some(({ status }) => statuses.includes(status));
-      const refused = had("denied", "expired", "stopped") && !had("failed", "unknown");
-      const failure = event.makes_changes && refused ? "skipped" : "failed";
+      const failure = event.makes_changes ? failedChange(turn, event.name) : "failed";
       return {
         ...turn,
         tools: turn.tools.map((tool) =>
@@ -161,18 +240,34 @@ function applyEvent(turn: Turn, event: BrainEvent): Turn {
     }
     case "approval": {
       const { id, timeout_s: timeoutS } = event;
-      return {
+      const approval: Approval = { id, request: event, timeoutS, status: "waiting" };
+      if (event.kind === "plan") approval.steps = newSteps(event);
+      const asked = {
         ...turn,
         ...(turn.approvals.length === 0 && { before: turn.text, text: "" }),
-        approvals: [...turn.approvals, { id, request: event, timeoutS, status: "waiting" }],
+        approvals: [...turn.approvals, approval],
       };
+      return updateStep(asked, id, "asking");
     }
-    case "approval_end":
-      return updateApproval(turn, event.id, () => ({
-        status: event.outcome === "approved" ? "making" : event.outcome,
+    case "approval_end": {
+      const { outcome } = event;
+      const ended = updateApproval(turn, event.id, () => ({
+        status: outcome === "approved" ? "making" : outcome,
       }));
-    case "approval_result":
-      return updateApproval(turn, event.id, () => ({ status: event.outcome, result: event.text }));
+      if (outcome === "stopped") return ended;
+      return updateStep(ended, event.id, outcome === "approved" ? "making" : "denied");
+    }
+    case "approval_result": {
+      const { outcome, text: result } = event;
+      const ended = updateApproval(turn, event.id, () => ({ status: outcome, result }));
+      return updateStep(ended, event.id, outcome === "unknown" ? "unknown" : "checking");
+    }
+    case "plan_step":
+      return updateApproval(turn, event.id, (plan) => {
+        const steps = applyProgress(plan.steps ?? [], event);
+        if (allDone(steps)) return { steps, status: "done" };
+        return stoppedAt(steps) === null ? { steps } : { steps, status: "partial" };
+      });
     case "done":
       // The final answer leaves out remarks made between checks.
       return {

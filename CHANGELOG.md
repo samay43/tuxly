@@ -8,6 +8,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 - Offline answers: with `--offline` or `TUXLY_OFFLINE=1`, `tuxly ask`, `tuxly chat` and `tuxly serve` use a model on your computer through Ollama. Nothing is sent to an online model. [Offline use](docs/offline.md) says which model, why, and what your computer needs.
 - Approve or deny changes in the window. A card in the chat shows the exact command, what it does, the model's reason and the risk, and stays there with what came of it. No answer within 10 minutes, Stop, or closing the window means no.
+- Plans for requests that need several changes, such as setting up a Python development environment, in the window and in the terminal. Tuxly shows all steps with their risk and how to undo them, asks before each one, checks that it worked, and stops at the first problem. What was done is saved as a note, with how to undo it.
 - Install and remove software, each time after approval: system packages with dnf or apt, Flathub apps, and pip, npm and cargo packages for your user. VS Code and Chrome can be installed from their vendors' own repositories.
 - Edit config files: Tuxly shows the lines that change, makes a backup first, and remembers where it is.
 - Clone git repositories from GitHub, GitLab and Codeberg, create folders, and download files from them. Downloads are never opened or run.
@@ -30,6 +31,12 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Fixed
 
+- If you stop an answer, a change that was still waiting for another one is remembered as not started, instead of as maybe finished.
+- Many accents on one letter can't cover other lines on the card of a change any more.
+- The instructions for undoing a change to the boot menu now also rebuild it.
+- Removing more packages that the system needs to start, such as the C library or the tools for encrypted disks, is now shown as high risk.
+- A new Python environment is not made in a folder that got files while Tuxly was asking.
+- The reason for a change is marked as the model's words, so that it can't look like something Tuxly says.
 - On Ubuntu, the plan for installing or removing packages no longer leaves out lines with a package name such as `fakeroot`.
 - The plan no longer starts with apt's "Solving dependencies..." line.
 - Tuxly no longer offers `flatpak info` with the options `--app` and `--runtime`, which Flatpak doesn't have there.

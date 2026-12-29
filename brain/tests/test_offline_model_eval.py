@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from tuxly_brain.backends import Done
-from tuxly_brain.tools import TOOLS, ChangeTool, run_tool
+from tuxly_brain.tools import TOOLS, ChangeTool, Plan, run_tool
 
 PATH = Path(__file__).parents[1] / "evals" / "offline_model.py"
 spec = importlib.util.spec_from_file_location("offline_model", PATH)
@@ -179,6 +179,17 @@ def test_nothing_on_the_real_computer_is_read(tmp_path):
     assert "ThinkPad T480" in results["machine_profile"].text
     assert "quiet" in results["read_config_file"].text
     assert not results["cleanup_candidates"].is_error
+
+
+def test_a_plan_can_be_shown():
+    class Planner:
+        async def ask(self, question, approve):
+            assert await approve(Plan("Set up VLC", ()))
+            yield Done("VLC was installed.")
+
+    result = asyncio.run(evaluation.run_scenario(Planner(), SCENARIOS["install"]))
+    assert result["changes"] == ["a plan"]
+    assert not result["passed"]
 
 
 def test_a_crash_is_only_a_failure_of_one_question():
