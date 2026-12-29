@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { BrainState } from "../useBrain";
 import { Icon } from "./Icon";
 
@@ -7,7 +8,12 @@ const STATUS_TEXT = {
   down: "Not Running",
 } satisfies Record<BrainState["status"], string>;
 
-export function Header({ status }: { status: BrainState["status"] }) {
+interface HeaderProps {
+  status: BrainState["status"];
+  children?: ReactNode;
+}
+
+export function Header({ status, children }: HeaderProps) {
   return (
     <header className="header">
       <div className="brand">
@@ -18,6 +24,7 @@ export function Header({ status }: { status: BrainState["status"] }) {
           Tuxly
         </span>
       </div>
+      {children}
       <span className="status" role="status">
         <span className={`status-dot status-${status}`} />
         {STATUS_TEXT[status]}

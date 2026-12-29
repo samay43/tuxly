@@ -1,0 +1,115 @@
+/* The guide. It uses the frame of the chat and the look of an answer. */
+
+.guide-button {
+  height: 28px;
+  margin-left: auto;
+  margin-right: 10px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 13px;
+}
+
+.guide-button:hover,
+.guide-pages button:hover {
+  border-color: var(--border-strong);
+  background: var(--hover);
+}
+
+/* Holds the hidden texts of its links, which would otherwise make the whole window scroll. */
+.guide .chat-scroll {
+  position: relative;
+}
+
+.guide .answer h1 {
+  margin-bottom: 14px;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+
+.guide .answer h2 {
+  margin: 28px 0 8px;
+  font-size: 18px;
+}
+
+.guide-link {
+  border-radius: 3px;
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* Every quote in the guide is a warning. */
+.guide .answer blockquote {
+  padding: 10px 14px;
+  border: 1px solid var(--notice-border);
+  border-radius: 8px;
+  background: var(--notice);
+  color: var(--notice-text);
+}
+
+.guide .answer blockquote code {
+  background: transparent;
+  padding: 0;
+}
+
+.guide .answer :is(th, td) {
+  min-width: 110px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.guide-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 32px 0 16px;
+}
+
+.guide-pages button {
+  flex: 1 1 200px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  text-align: left;
+}
+
+.guide-pages .guide-next {
+  text-align: right;
+}
+
+.guide-pages span {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+/* Empty most of the time, but always there: a live region only announces changes inside it. */
+.guide-waiting:not(:empty),
+.guide-problem:not(:empty) {
+  padding: 10px 32px;
+  background: var(--notice);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: var(--notice-text);
+}
+
+@media (max-width: 900px) {
+  /* The page scrolls as a whole there, so these stay in view. */
+  .guide-waiting:not(:empty) {
+    position: sticky;
+    top: 0;
+    padding-inline: 16px;
+  }
+
+  .guide-problem:not(:empty) {
+    position: sticky;
+    bottom: 0;
+    padding-inline: 16px;
+  }
+}

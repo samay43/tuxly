@@ -53,11 +53,18 @@ After a change in `src-tauri/`, also run `cargo fmt --check` and `cargo clippy` 
 - `src/chat.ts`, `src/useChat.ts`: turn the brain's events into the chat on screen
 - `src/plan.ts`: follows the steps of a plan
 - `src/follow.ts`, `src/useFollow.ts`: keep the end of the chat in view
+- `src/guide.ts`, `src/guide.css`: the guide from [`docs/guide/`](../docs/guide/README.md)
 - `src/components/`: what you see
 - `src/styles.css`: all colours and sizes, for light and dark
-- `src-tauri/`: the Rust side, which opens the window and starts the brain
+- `src-tauri/`: the Rust side, which opens the window, starts the brain and opens links of the guide in the browser
 
-Everything on screen comes from the brain. If it doesn't provide a value, the window leaves it out instead of showing a placeholder.
+Everything on screen comes from the brain. If it doesn't provide a value, the window leaves it out instead of showing a placeholder. The guide is the exception. Its text is built into the app, so it can be read offline and without the brain.
+
+## Links
+
+A link must never load a page in Tuxly's own window, so there is no `href` anywhere. In an answer, a link shows its address and does nothing, because the text comes from a model. In the guide, links to other chapters open them, and links to websites go to the browser through `open_link` in `src-tauri/src/links.rs`. It only opens addresses that are in the guide.
+
+A new chapter in `docs/guide/` shows up by itself. Also add it to `GUIDE` in `links.rs`, or a test fails.
 
 ## Approving changes
 

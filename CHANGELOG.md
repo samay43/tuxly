@@ -6,7 +6,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Added
 
-- "Coming from Windows", a guide with five short chapters for programmers who are new to Linux: files, the terminal, installing software, permissions and dev tools. Its commands are run on Fedora and Ubuntu for every change, and its [sources](docs/guide/SOURCES.md) are listed with their licences.
+- "Coming from Windows", a guide with five short chapters for programmers who are new to Linux: files, the terminal, installing software, permissions and dev tools. Its commands are run on Fedora and Ubuntu for every change, and its [sources](docs/guide/SOURCES.md) are listed with their licences. **Guide** in the window shows it, also without internet.
 - Offline answers: with `--offline` or `TUXLY_OFFLINE=1`, `tuxly ask`, `tuxly chat` and `tuxly serve` use a model on your computer through Ollama. Nothing is sent to an online model. [Offline use](docs/offline.md) says which model, why, and what your computer needs.
 - Approve or deny changes in the window. A card in the chat shows the exact command, what it does, the model's reason and the risk, and stays there with what came of it. No answer within 10 minutes, Stop, or closing the window means no.
 - Plans for requests that need several changes, such as setting up a Python development environment, in the window and in the terminal. Tuxly shows all steps with their risk and how to undo them, asks before each one, checks that it worked, and stops at the first problem. What was done is saved as a note, with how to undo it.

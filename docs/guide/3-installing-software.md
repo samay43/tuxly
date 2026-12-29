@@ -47,12 +47,17 @@ Restart soon after an update of the kernel, the core of the system. Until then, 
 
 [Flathub](https://flathub.org) is an app store for all distributions. Its apps are called Flatpaks. They often are newer than the ones in the repositories. Most are partly shut off from the rest of the system, which is called a sandbox. On an app's page, look for the mark that says it is verified: then it comes from the app's own developers.
 
-Set it up once. The second row is the same everywhere:
+You need Flatpak itself first:
 
 | What you want | Fedora | Ubuntu and Debian |
 |---|---|---|
 | Install Flatpak | Fedora Workstation has it | `sudo apt install flatpak` |
-| Add Flathub | `flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo` | `flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo` |
+
+Then add Flathub, once. This is the same everywhere:
+
+```bash
+flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+```
 
 On Ubuntu and Debian, restart the computer afterwards, so that the apps appear in the menu. Then install an app with the ID from its page on Flathub, here the video player VLC:
 
