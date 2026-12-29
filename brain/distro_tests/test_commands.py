@@ -51,6 +51,7 @@ NO_COMMANDS = {
     "list_folder": "only uses Python",
     "read_config_file": "only uses Python",
     "search_flathub": "only asks flathub.org",
+    "find_alternative": "only reads its own list",
 }
 # The list allows no options for these, so there is nothing that could be missing.
 NO_OPTIONS = ("lscpu", "lsmem", "uptime", "which")
