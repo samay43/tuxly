@@ -1,0 +1,2 @@
+# To read the list. In a file of its own, so that Dependabot keeps it up to date.
+pyyaml==6.0.5
