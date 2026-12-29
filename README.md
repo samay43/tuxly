@@ -13,7 +13,7 @@
 <!-- demo GIF goes here -->
 
 > [!NOTE]
-> Tuxly is in early development. So far it can look at your system and answer questions, in a window or from the terminal, using an online model. Everything marked 🚧 below is planned.
+> Tuxly is in early development. So far it can look at your system and answer questions, in a window or from the terminal, using an online model or a model on your own computer. Everything marked 🚧 below is planned.
 
 ## Why Tuxly
 
@@ -36,14 +36,15 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - 🚧 **Diagnose and fix problems** with Wi-Fi, sound, display, Bluetooth, drivers and boot
 - ✅ **Carry out a plan** for bigger requests, such as setting up a development environment: you see all steps first, and Tuxly asks before each one, checks it, and stops if something goes wrong
 - 🚧 **Maintain the system** with updates, disk cleanup and health checks
-- 🚧 **Work offline** with a local model, and switch to an online one when available
+- ✅ **Work offline** with a model on your computer, through [Ollama](docs/offline.md)
+- 🚧 **Switch by itself** between the offline and the online model
 - 🚧 **Beginner and expert modes** for plain explanations or exact commands
 - ✅ **System overview** of your distribution, hardware and disks, next to the chat
 - 🚧 **Chat history** saved on your machine
 
 ## How it works
 
-This is the planned design. Today, only the online model is connected.
+This is the planned design. Today, you choose between the online and the offline model when you start Tuxly.
 
 You type a request in the desktop window, which passes it to a Python service on your machine, the brain. The brain asks a model what to do, runs tools to inspect the system, and streams the answer back. Tools are defined once, so they behave the same whichever model is in use.
 
@@ -76,7 +77,7 @@ Planned for the first version:
 
 ## Getting started
 
-**There is no version for users yet.** A user setup with your own API key and an offline mode are planned.
+**There is no version for users yet.** A user setup with your own API key, and packages that include the offline model, are planned.
 
 ### Developer setup
 
@@ -104,11 +105,13 @@ Tuxly checks your system, explains what it found and suggests a fix. Questions a
 tuxly chat
 ```
 
+**Without internet:** add `--offline` to `tuxly ask`, `tuxly chat` or `tuxly serve`, or set `TUXLY_OFFLINE=1`. Then a model on your computer answers, and Tuxly never switches to the online one by itself. It is slower and makes more mistakes, and it has to be downloaded while you still have internet. [Offline use](docs/offline.md) explains the setup and what your computer needs.
+
 **What it can change:** software, services, some config files, and folders, repositories and downloads in your home folder. It shows you exactly what would happen first and does nothing unless you press **Approve** in the window or type `y` in the terminal. For anything else it shows you the command to run yourself. Changes that need an administrator, such as dnf, apt and services, need [one more setup step](brain/README.md#setting-up-changes-that-need-root).
 
 **What it refuses:** running install scripts or downloaded files, system-wide pip and npm, software repositories that are not on its short list, `http://` addresses, websites that are not on its list, and changing files outside your home folder apart from a few system settings.
 
-**What leaves your machine:** your question and the results of the checks, which can include log lines, IP addresses, hardware names, installed packages, Bluetooth devices, network connection names, the names of your folders and large files, and any folder or config file you ask about, are sent to Claude to produce the answer. Within one chat, the earlier messages and results are sent again with each question. Searching for apps sends the search words to flathub.org. Tuxly hides text that looks like a password, token or key first, but it can't recognise every secret.
+**What leaves your machine:** with `--offline`, your questions and the results of the checks stay on your computer. With the online model, your question and the results of the checks, which can include log lines, IP addresses, hardware names, installed packages, Bluetooth devices, network connection names, the names of your folders and large files, and any folder or config file you ask about, are sent to Claude to produce the answer. Within one chat, the earlier messages and results are sent again with each question. Searching for apps sends the search words to flathub.org. Tuxly hides text that looks like a password, token or key first, but it can't recognise every secret.
 
 **What Tuxly remembers:** one file, `~/.local/share/tuxly/memory.db`, that only your user account can read. It holds:
 
