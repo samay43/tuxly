@@ -22,7 +22,8 @@ EVERYDAY = set(
     "connection desktop download drive editor effects elements epic everything file files for "
     "free game games google history launcher link mail management manager media microsoft ms "
     "music online oracle pass phone photo photos player pro reader remote restore search server "
-    "store studio system task tool tools video viewer web windows workplace workstation your".split()
+    "store studio system task tool tools video viewer web windows workplace "
+    "workstation your".split()
 )
 INSTALL = (
     "If they haven't chosen one yet, explain the differences and let them choose. Install it with "
