@@ -23,7 +23,7 @@ fedora_packages=(
   # Sound, Bluetooth, network and apps
   wireplumber pulseaudio-utils bluez iproute NetworkManager systemd-resolved flatpak dbus-daemon
   # pw-dump, and gdctl with the part of GNOME that it talks to
-  pipewire pipewire-utils mutter
+  pipewire pipewire-utils mutter python3-gobject-base
   # Developer tools
   python3 python3-pip nodejs nodejs-npm git-core docker-cli podman gcc make
   java-latest-openjdk-headless rust cargo /usr/bin/ruby php-cli golang
