@@ -29,14 +29,6 @@ _RULES = (
         ),
         rf"\1{HIDDEN}",
     ),
-    # What curl and similar programs are given to sign in with.
-    (
-        re.compile(r"((?<!\S)(?:-H|--header)[ =]?)(?:\"[^\"\n]*\"?|'[^'\n]*'?|\S+)"),
-        rf"\1{HIDDEN}",
-    ),
-    (re.compile(r"((?<!\S)(?:-u|--user)[ =]?)[^\s:]{0,200}:\S+"), rf"\1{HIDDEN}"),
-    (re.compile(r"(\b(?:mysql|mariadb)[^\n;&|]{0,200}?\s-p)[^\s\"';&|]+"), rf"\1{HIDDEN}"),
-    (re.compile(r"(\bsshpass\s{1,5}-p\s{0,5})\S+"), rf"\1{HIDDEN}"),
     (re.compile(r"\b[0-9a-f]{32,}\b", re.I), HIDDEN),
 )
 
@@ -86,6 +78,28 @@ def _pick(value: Any, wanted: Any, depth: int = 0) -> Any:
     return text if len(text) <= MAX_TEXT else f"{text[:MAX_TEXT]}[...]"
 
 
+_SIGNS_IN = re.compile(r"pass|pwd|pw\b|secret|token|key|auth|cred|login", re.I)
+_SHORT_OPTION = re.compile(
+    r"((?<!\S)-[apuHP])(?:\s+(?![-&|;<>])|(?=\S))(?:\"[^\"]*\"?|'[^']*'?|\S+)"
+)
+
+
+def _npm(text: str) -> Any:
+    """package.json, with the commands of its scripts made safe."""
+    data = json.loads(text)
+    scripts = data.get("scripts") if isinstance(data, dict) else None
+    if isinstance(scripts, dict):
+        data["scripts"] = {name: _script(str(command)) for name, command in scripts.items()}
+    return data
+
+
+def _script(command: str) -> str:
+    """A command without what it signs in with. In doubt, only the names of its programs."""
+    if _SIGNS_IN.search(command):
+        return f"{_programs(command)} {HIDDEN}"
+    return _SHORT_OPTION.sub(rf"\1 {HIDDEN}", command)
+
+
 def _data(parse: Callable[[str], Any], wanted: dict[str, Any]) -> Callable[[str], str]:
     def show(text: str) -> str:
         try:
@@ -117,17 +131,79 @@ def _version(text: str) -> str:
     return "What it says is not a version number."
 
 
+# Everything else in a command could be a secret, and no list of patterns finds them all.
+PROGRAMS = frozenset(
+    "adduser addgroup apk apt apt-get bash bun bundle bunx cargo cd chmod chown cmake composer "
+    "conda corepack cp curl deno dnf docker dotnet echo export flask gcc gem git go gradle "
+    "groupadd gunicorn install java ln make mamba microdnf mkdir mv mvn next nginx ng node npm "
+    "npx php pip pip3 pipenv pnpm poetry pytest python python3 rails rm ruby rustup sed set sh "
+    "tar touch tsc unzip useradd uv uvicorn vite wget yarn yum".split()
+)
+_SHOWN_IN_DOCKERFILES = ("FROM", "WORKDIR", "USER", "EXPOSE", "VOLUME", "COPY", "ADD")
+_COMMANDS_IN_DOCKERFILES = ("RUN", "CMD", "ENTRYPOINT", "HEALTHCHECK", "SHELL")
+_HEREDOC = re.compile(r"<<-?[\"']?(\w+)")
+
+
+def _programs(command: str) -> str:
+    """Only which well-known programs a command starts, such as "apt-get && pip"."""
+    try:
+        words = shlex.shlex(command, posix=True, punctuation_chars=True)
+        words.whitespace_split = True
+        words.commenters = ""
+        parts = list(words)
+    except ValueError:
+        return "[...]"
+    found = []
+    is_start = True
+    for word in parts:
+        if word and set(word) <= set("();<>|&"):
+            # After "<" and ">" comes a file and not a program.
+            is_start = not set(word) & set("<>")
+        elif is_start and not re.match(r"\w+=", word):
+            name = word.rpartition("/")[2]
+            found.append(name if name in PROGRAMS else "[...]")
+            is_start = False
+    return ", ".join(dict.fromkeys(found)) or "[...]"
+
+
 def _dockerfile(text: str) -> str:
-    """Without comments, and of ENV, ARG and LABEL only the names."""
+    """Which image, folders and programs it uses. Nothing else of a command, and no values."""
     text = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
     shown = []
+    waiting: list[str] = []
     for line in re.sub(r"\\[ \t]*\n", " ", text).splitlines():
-        words = line.split(None, 2)
-        if words and words[0].upper() in ("ENV", "ARG", "LABEL"):
-            line = _names_only(line)
-        if line.strip():
-            shown.append(line.strip())
+        if waiting:
+            # The text of a file or script inside the Dockerfile.
+            if line.strip() == waiting[0]:
+                del waiting[0]
+            continue
+        waiting = _HEREDOC.findall(line)
+        if instruction := _instruction(line):
+            shown.append(instruction)
     return clean("\n".join(shown))
+
+
+def _instruction(line: str) -> str:
+    """What is shown of one instruction, or nothing if it isn't one that Tuxly knows."""
+    name, _, rest = line.strip().partition(" ")
+    name, rest = name.upper(), rest.strip()
+    if name == "ONBUILD":
+        inner = _instruction(rest)
+        return f"{name} {inner}" if inner else ""
+    if name in ("ENV", "ARG", "LABEL"):
+        return _names_only(f"{name} {rest}")
+    if name in _COMMANDS_IN_DOCKERFILES:
+        rest = re.sub(r"^(?:--[a-z-]+=\S+\s+)+", "", rest)
+        if name == "HEALTHCHECK":
+            rest = re.sub(r"^CMD\s+", "", rest)
+        if rest.startswith("["):
+            # ["program", "argument"]
+            try:
+                rest = shlex.join([str(json.loads(rest)[0])])
+            except (ValueError, LookupError, RecursionError):
+                rest = ""
+        return f"{name} {_programs(rest)}"
+    return f"{name} {rest}" if name in _SHOWN_IN_DOCKERFILES else ""
 
 
 def _names_only(line: str) -> str:
@@ -195,7 +271,7 @@ MANIFESTS = {
         _data(tomllib.loads, {"requires": True, "packages": True, "dev-packages": True}),
     ),
     ".python-version": Manifest("", _version),
-    "package.json": Manifest("Node.js", _data(json.loads, dict.fromkeys(_NPM_FIELDS, True))),
+    "package.json": Manifest("Node.js", _data(_npm, dict.fromkeys(_NPM_FIELDS, True))),
     ".nvmrc": Manifest("", _version),
     ".node-version": Manifest("", _version),
     "Cargo.toml": Manifest(

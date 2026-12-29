@@ -35,10 +35,13 @@ def open_folder(start: str | int, parts: Sequence[str] = ()) -> Iterator[int]:
 
 
 def kind(folder: int, name: str) -> int | None:
-    """The file type of an entry itself, not of what it links to. None if it isn't there."""
+    """The file type of an entry itself, not of what it links to. None if it isn't there.
+
+    Raises OSError if that can't be seen, which is not the same.
+    """
     try:
         return stat.S_IFMT(os.stat(name, dir_fd=folder, follow_symlinks=False).st_mode)
-    except OSError:
+    except FileNotFoundError:
         return None
 
 

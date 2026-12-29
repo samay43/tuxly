@@ -27,14 +27,22 @@ def messages_of_the_person(messages: Sequence[str]) -> Iterator[None]:
         _messages.reset(token)
 
 
-def _spellings(parts: Sequence[str]) -> list[str]:
+def _patterns(parts: Sequence[str]) -> list[re.Pattern[str]]:
     """How people write a folder that is at these parts below the home folder."""
     inside = "/".join(parts)
     homes = {str(Path.home()), str(Path.home().resolve())}
-    full = [f"{start}/{inside}" for start in ("~", "$HOME", *homes)]
-    # "Projects/tuxly" or just "tuxly".
-    ends = ["/".join(parts[start:]) for start in range(len(parts))]
-    return full + [end for end in ends if len(end) >= MIN_NAME]
+    paths = [f"{start}/{inside}" for start in ("~", "$HOME", *homes)]
+    # A part of the path, such as "Projects/tuxly".
+    paths += ["/".join(parts[start:]) for start in range(len(parts) - 1)]
+    names = [parts[-1]] if len(parts[-1]) >= MIN_NAME else []
+    # ~/projects and ~/Projects are two folders. But at the start of a sentence, people write
+    # "Tuxly" for tuxly.
+    spellings = [*((path, 0) for path in paths), *((name, re.IGNORECASE) for name in names)]
+    return [
+        # Not in the middle of a word, a longer path or a web address.
+        re.compile(rf"(?<![\w/~.@:$-]){re.escape(text)}/?(?![\w/-])(?!\.\w)", flags)
+        for text, flags in spellings
+    ]
 
 
 def is_named(parts: Sequence[str]) -> bool:
@@ -42,14 +50,8 @@ def is_named(parts: Sequence[str]) -> bool:
 
     A path names only the folder at its end, not the ones on the way, and not what is inside.
     """
-    for spelling in _spellings(parts):
-        pattern = re.compile(
-            # Not in the middle of a word, a longer path or a web address.
-            rf"(?<![\w/~.@:$-]){re.escape(spelling)}/?(?![\w/-])(?!\.\w)",
-            re.IGNORECASE,
-        )
-        for message in _messages.get():
-            # A shell writes "My\ Projects" for "My Projects".
-            if pattern.search(message) or pattern.search(re.sub(r"\\(.)", r"\1", message)):
-                return True
-    return False
+    # A shell writes "My\ Projects" for "My Projects".
+    texts = [
+        text for message in _messages.get() for text in (message, re.sub(r"\\(.)", r"\1", message))
+    ]
+    return any(pattern.search(text) for pattern in _patterns(parts) for text in texts)
