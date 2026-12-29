@@ -42,6 +42,8 @@ export interface ChangeRequest {
   reason: string;
   /** What exactly changes, such as the lines of a file. Can be empty. */
   details: string;
+  /** Changes nothing. It is only asked because the system then wants the password. */
+  only_reads: boolean;
   /** Only for a step of a plan. */
   step?: {
     /** The `id` of the request for the plan. */

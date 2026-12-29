@@ -21,6 +21,7 @@ function render(status: ApprovalStatus) {
           needs_root: false,
           reason: "",
           details: "",
+          only_reads: false,
         },
         timeoutS: 600,
         status,

@@ -27,10 +27,27 @@ const OUTCOMES: Record<Decided, { icon: "spinner" | "check" | "cross" | "dash" |
   stopped: { icon: "dash", text: "The answer ended before you decided. Nothing was changed." },
 };
 
-function Outcome({ approval, needsRoot }: { approval: Approval; needsRoot: boolean }) {
+/** For a request that changes nothing. The others are the same. */
+const READING_OUTCOMES: Partial<Record<Decided, string>> = {
+  making: "Approved. Reading…",
+  done: "Approved. It was read, and nothing was changed.",
+  unknown: "Approved, but cut off. Nothing was changed.",
+  denied: "Denied. Nothing was read.",
+  expired: "Expired without an answer. Nothing was read.",
+  stopped: "The answer ended before you decided. Nothing was read.",
+};
+
+interface OutcomeProps {
+  approval: Approval;
+  needsRoot: boolean;
+  onlyReads: boolean;
+}
+
+function Outcome({ approval, needsRoot, onlyReads }: OutcomeProps) {
   const { status, result } = approval;
   if (status === "waiting" || status === "partial") return null;
-  const { icon, text } = OUTCOMES[status];
+  const { icon } = OUTCOMES[status];
+  const text = (onlyReads && READING_OUTCOMES[status]) || OUTCOMES[status].text;
   return (
     <>
       <p className={`approval-outcome approval-outcome-${status}`}>
@@ -47,7 +64,7 @@ function Outcome({ approval, needsRoot }: { approval: Approval; needsRoot: boole
           If the system asks for your password, type it there. Tuxly never sees it.
         </p>
       )}
-      {status === "unknown" && (
+      {status === "unknown" && !onlyReads && (
         <p className="approval-note">
           A change can’t be undone halfway, so it may still finish on its own. Check before you try
           again.
@@ -105,6 +122,7 @@ function titleOf(request: ApprovalRequest, waiting: boolean): string {
     const place = `Step ${request.step.number} of ${request.step.total} of the plan`;
     return waiting && high ? `Careful: ${place} is risky` : place;
   }
+  if (request.only_reads) return waiting ? "Tuxly wants to read something" : "A look at your system";
   if (!waiting) return "Change to your system";
   return high ? "Careful: this change is risky" : "Tuxly wants to make a change";
 }
@@ -130,6 +148,7 @@ export function ApprovalCard({ approval, goal, onDecide }: ApprovalCardProps) {
   const high = risk === "high";
   const isPlan = request.kind === "plan";
   const needsRoot = request.kind === "change" && request.needs_root;
+  const onlyReads = request.kind === "change" && request.only_reads;
   // A plan that was started has its own words for how it goes.
   const started = isPlan && ["making", "done", "partial"].includes(status);
   const titleId = useId();
@@ -200,7 +219,7 @@ export function ApprovalCard({ approval, goal, onDecide }: ApprovalCardProps) {
             {isPlan ? "Approve Plan" : high ? "Approve Anyway" : "Approve"}
           </button>
           <span className="approval-note">
-            Without an answer in {formatWait(approval.timeoutS)}, nothing is changed.
+            Without an answer in {formatWait(approval.timeoutS)}, nothing is {onlyReads ? "read" : "changed"}.
           </span>
         </div>
       )}
@@ -209,7 +228,7 @@ export function ApprovalCard({ approval, goal, onDecide }: ApprovalCardProps) {
         {started ? (
           <PlanOutcome steps={approval.steps ?? []} />
         ) : (
-          <Outcome approval={approval} needsRoot={needsRoot} />
+          <Outcome approval={approval} needsRoot={needsRoot} onlyReads={onlyReads} />
         )}
       </div>
     </section>

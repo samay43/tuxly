@@ -90,6 +90,7 @@ const REQUEST: BrainEvent = {
   needs_root: true,
   reason: "You asked for it.",
   details: "",
+  only_reads: false,
 };
 const APPROVED: Extract<BrainEvent, { type: "approval_end" }> = {
   type: "approval_end",

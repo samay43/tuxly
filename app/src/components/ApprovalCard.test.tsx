@@ -12,6 +12,7 @@ const CHANGE: ChangeRequest = {
   needs_root: false,
   reason: "You asked for it.",
   details: "vlc x86_64",
+  only_reads: false,
 };
 
 function render(status: ApprovalStatus, change: Partial<ChangeRequest> = {}, result?: string) {
@@ -82,4 +83,19 @@ test.each<[ApprovalStatus, string]>([
   expect(html).toContain(text);
   expect(html).toContain(CHANGE.command);
   expect(html).not.toContain("<button");
+});
+
+test.each<[ApprovalStatus, string]>([
+  ["waiting", "Tuxly wants to read something"],
+  ["making", "Reading…"],
+  ["done", "It was read, and nothing was changed"],
+  ["unknown", "cut off. Nothing was changed"],
+  ["denied", "Denied. Nothing was read"],
+  ["expired", "Expired without an answer. Nothing was read"],
+  ["stopped", "ended before you decided. Nothing was read"],
+])("reading something is not called a change: %s", (status, text) => {
+  const html = render(status, { only_reads: true, needs_root: true });
+  expect(html).toContain(text);
+  expect(html).not.toMatch(/make a change|Making the change|change was made|Change to your system/);
+  expect(html).not.toContain("may still finish");
 });
