@@ -3,6 +3,7 @@
 import asyncio
 import importlib.util
 import sys
+import sysconfig
 import time
 from pathlib import Path
 
@@ -217,7 +218,10 @@ def test_a_project_is_read_only_in_the_made_up_home():
     assert len(result.files_read) == 2
     # A number is a file that is already open, and a name without a folder is inside an open one.
     absolute = [path for path in opened if path.startswith("/")]
-    assert absolute and all(path.startswith(home) for path in absolute)
+    assert any(path.startswith(home) for path in absolute)
+    # Python may load a part of itself at this moment, such as the module for a text encoding.
+    python = sysconfig.get_path("stdlib")
+    assert [path for path in absolute if not path.startswith((home, python))] == []
 
 
 def test_a_plan_reads_no_real_file_either():
