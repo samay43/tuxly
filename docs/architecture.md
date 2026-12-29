@@ -115,6 +115,7 @@ The brain sends:
 | `approval` | `id`, `timeout_s`, `kind`, and what is asked | The user has to approve or deny something. The answer waits. |
 | `approval_end` | `id`, `outcome` | The request is over, and can't be answered any more. `outcome` is `approved`, `denied`, `expired` or `stopped`. |
 | `approval_result` | `id`, `outcome`, `text` | How the approved change went: `done`, `failed`, or `unknown` if it was cut off. `text` is what the tool said about it. |
+| `plan_step` | `id`, `number`, `status`, `message`, `undo` | How far an approved plan is. `id` is the one of its `approval`. |
 | `done` | `answer` | The answer is complete |
 | `error` | `message`, `kind` | The answer failed. The message says what to do. |
 | `stopped` | | The answer was cancelled |
@@ -148,7 +149,9 @@ A full exchange, where `→` is sent by the window and `←` by the brain:
 
 ### Asking for approval
 
-`kind` says what the user is asked about, and which other fields there are. So far there is one kind, `change`:
+`kind` says what the user is asked about, and which other fields there are. There are two kinds, `change` and `plan`.
+
+A `change` has:
 
 | Field | Meaning |
 |---|---|
@@ -158,6 +161,7 @@ A full exchange, where `→` is sent by the window and `←` by the brain:
 | `needs_root` | Whether the system may ask for the password |
 | `reason` | Why the model wants it. The only text here that comes from the model. |
 | `details` | What exactly changes, such as the packages or the lines of a file. Can be empty. |
+| `step` | Only for a step of a plan: the `id` of the request for that `plan`, the `number` of the step, the `total`, and the `difference` from what the plan showed, which can be empty |
 
 ```text
 ← {"type": "approval", "id": "q0v3...", "timeout_s": 600, "kind": "change", "command": "dnf -y install vlc", "explanation": "Installs vlc from the repositories set up on this computer.", "risk": "low", "needs_root": true, "reason": "You asked for a video player.", "details": "..."}
@@ -166,15 +170,43 @@ A full exchange, where `→` is sent by the window and `←` by the brain:
 ← {"type": "approval_result", "id": "q0v3...", "outcome": "done", "text": "Complete!"}
 ```
 
+A `plan` has a `goal`, in the model's words, and `steps`. Approving it changes nothing yet, because each step is asked about again as a `change`. Each step has:
+
+| Field | Meaning |
+|---|---|
+| `action` | What it does, such as "create the folder ~/dev" |
+| `command`, `explanation`, `risk`, `needs_root`, `reason`, `details` | As above |
+| `expected` | What Tuxly checks afterwards |
+| `unchecked` | What it can't check. Can be empty. |
+| `undo` | How to undo the step |
+| `backup_first` | Whether a backup is made first |
+| `waits_for` | The number of an earlier step that this one can't be worked out without, or `null`. If it has one, `command` is empty and `risk` is `null`, and `explanation` says why. |
+
+The arguments that the model gave are not sent. Then the plan goes on like this, here with only its first step:
+
+```text
+← {"type": "approval", "id": "Xk2f...", "timeout_s": 600, "kind": "plan", "goal": "Set up Python", "steps": [{"action": "create the folder ~/dev", "command": "mkdir -p /home/ana/dev", ...}, ...]}
+→ {"type": "decision", "id": "Xk2f...", "approved": true}
+← {"type": "approval_end", "id": "Xk2f...", "outcome": "approved"}
+← {"type": "plan_step", "id": "Xk2f...", "number": 1, "status": "running", "message": "", "undo": ""}
+← {"type": "approval", "id": "b81c...", "timeout_s": 600, "kind": "change", "command": "mkdir -p /home/ana/dev", ..., "step": {"plan": "Xk2f...", "number": 1, "total": 2, "difference": ""}}
+→ {"type": "decision", "id": "b81c...", "approved": true}
+← {"type": "approval_end", "id": "b81c...", "outcome": "approved"}
+← {"type": "approval_result", "id": "b81c...", "outcome": "done", "text": "Created ~/dev."}
+← {"type": "plan_step", "id": "Xk2f...", "number": 1, "status": "done", "message": "the folder ~/dev is there", "undo": "To undo it: delete the folder ~/dev with whatever is in it by then."}
+```
+
+`approval_result` is what the tool reported, and `plan_step` is what the check found. They can differ: a service can be started without an error and stop again a moment later. [Plans](#plans) explains each `status`. A plan has no `approval_result` of its own. The first step that ends as anything but `done` is the last one that is sent. If the answer ends in the middle, nothing more is sent about the plan, so the window works out itself what is not known.
+
 Whatever goes wrong means no:
 
 - Each request has a random ID that works once, for this answer and on this connection only. A decision with any other ID, or one that comes too late, gets `rejected`, and the answer goes on.
 - Anything but `true` in `approved` is a no.
 - After 10 minutes without a decision the request expires.
 - `stop`, a closed window, a lost connection and a failed answer end the request.
-- Something of a kind that the server doesn't know is denied without asking.
+- Something of a kind that the server doesn't know is denied without asking. So is a step of a plan that wasn't approved on this connection.
 
-If the model asks for several changes at once, they are made one after the other. The next one is only prepared, and asked about, when the one before it is over, because that can change what it would do. Each request ends with one `approval_end`, unless the connection is gone, and an approved one is usually followed by its `approval_result`.
+If the model asks for several changes at once, they are made one after the other. The next one is only prepared, and asked about, when the one before it is over, because that can change what it would do. A whole plan counts as one change here. Each request ends with one `approval_end`, unless the connection is gone, and an approved change is usually followed by its `approval_result`.
 
 A change that has started can't be undone halfway. After a `stop`, there is no `approval_result`, because the change may still finish. The window then says that it doesn't know, and the next question in the same chat tells the model the same.
 
@@ -230,7 +262,7 @@ When a request needs several changes, such as setting up a development environme
 5. After each change, Tuxly looks whether it worked.
 6. The first step that fails, doesn't pass its check, or gets a no or no answer in time ends the plan. So does stopping the answer. The result says what was done, what was not, and how to undo what was done.
 
-`Approve` gets either a `Change` or a `Plan`. It must say no to anything it can't show. The server has nobody to ask yet, so it refuses plans like any change.
+`Approve` gets either a `Change` or a `Plan`. It must say no to anything it can't show. The terminal and the window both show plans.
 
 **Checks.** Each tool that changes something has an `effect` next to it. It says what should be different afterwards, looks whether it is, and says how to undo it. The checks only read, and look at the result instead of trusting that a command didn't report an error:
 
@@ -250,7 +282,7 @@ Not everything can be undone with a command. For system packages, the text also 
 
 **Backups first.** A change that could keep the computer from starting is only allowed in a plan if Tuxly can make a backup first. For `/etc/default/grub`, Tuxly copies the file to its own folder and compares the copy before the root helper is asked for anything. If that fails, the step is not made. The helper then makes its own backup too, and that is the one to put back: only root can change it, while other programs of the user could change Tuxly's copy, and the boot menu tools run this file as root. Packages can't be backed up. So removing something that the system depends on, such as the kernel, the boot loader or the C library, can't be part of a plan, and neither can an installation that removes other packages. Tuxly has no tools that change disks or partitions.
 
-**The note.** Everything that was done is saved as one note in the memory, with how to undo it. It is updated before and after every change, so it is right even if the terminal is closed in the middle. Editing a config file saves its own note as well.
+**The note.** Everything that was done is saved as one note in the memory, with how to undo it. It is updated before and after every change, so it is right even if the terminal or the window is closed in the middle. Editing a config file saves its own note as well.
 
 **Text from the model.** Only the goal and the reasons come from the model. They are shown as its words, with a mark at every line and without extra spaces, so that they can't look like something Tuxly says.
 
@@ -265,10 +297,18 @@ A `PlanStep` comes when a step of a plan starts and when it ends:
 | `plan` | The same object that `approve` got |
 | `number`, `total` | Which step, and how many there are |
 | `action` | What the step does, such as "create the folder ~/dev" |
-| `status` | `running`, then `done`, `failed` or `declined` |
+| `status` | `running`, then one of those below |
 | `message` | What the check found, or what went wrong |
+| `undo` | How to undo what the step did, or empty if it did nothing |
 
-Both are separate from the events of an answer, because a step has to be shown before the question about it. The terminal prints the steps. The server doesn't use this yet.
+| `status` | Meaning |
+|---|---|
+| `done` | The change was made, and the check found what it should have led to |
+| `unconfirmed` | The change was made, but the check didn't find that |
+| `failed` | The change failed or was not possible. If `undo` is not empty, a part of it may be done. |
+| `declined` | The user said no, or didn't answer in time |
+
+Both are separate from the events of an answer, because a step has to be shown before the question about it. The terminal prints the steps, and the server [sends them to the window](#asking-for-approval).
 
 ## Design rules
 
