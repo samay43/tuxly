@@ -75,6 +75,9 @@ setup() {
       ;;
     ubuntu)
       export DEBIAN_FRONTEND=noninteractive
+      # The image keeps apt's lists compressed, unlike an installed Ubuntu. ubuntu-drivers jumps
+      # around in them, which then takes minutes.
+      echo 'Acquire::GzipIndexes "false";' >/etc/apt/apt.conf.d/zz-tests
       apt-get -o Acquire::Retries=5 update
       apt-get -o Acquire::Retries=5 -y --no-install-recommends install "${ubuntu_packages[@]}"
       ;;

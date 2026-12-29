@@ -44,6 +44,7 @@ OTHER_FAMILY = {"fedora": {"dpkg", "apt", "apt-cache"}, "ubuntu": {"rpm", "dnf"}
 
 NO_SYSTEMD = "systemd is not the first process in a container"
 NO_SESSION = "no one is logged in to a desktop, so there is no sound server"
+NO_DESKTOP = "no one is logged in to a desktop"
 NO_HARDWARE = "a container can't see this hardware"
 # What dnf prints before and after its answer.
 _DNF_LOADING = (
@@ -104,7 +105,7 @@ EXPECTED = (
         NO_SESSION,
     ),
     Expected(r"pw-dump", 255, r"can't connect: Host is down", NO_SESSION),
-    Expected(r"gdctl show", 1, r"(?:Failed to retrieve current state: .*)?", NO_SESSION),
+    Expected(r"gdctl show", 1, r"(?:Failed to retrieve current state: .*)?", NO_DESKTOP),
     Expected(
         r"bluetoothctl",
         None,
