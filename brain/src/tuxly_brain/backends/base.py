@@ -9,7 +9,7 @@ from typing import Any, ClassVar, Literal
 
 from ..prompts import load_system_prompt
 from ..tools import TOOLS, Approve, ChangeTool, Label, Report, ToolResult, use_tool
-from .conversation import Conversation, Turn
+from .conversation import MAX_HISTORY, Conversation, Turn
 
 # Why there is no answer: the model can't be reached, the user has to log in, something is wrong
 # inside Tuxly, or anything else.
@@ -89,6 +89,8 @@ def tool_label(name: str, arguments: dict[str, Any]) -> Label:
     tool = TOOLS.get(name)
     if tool is None:
         return Label(name, name)
+    if not isinstance(arguments, dict):
+        return Label(tool.progress, tool.finished)
     return tool.detail(arguments) or Label(tool.progress, tool.finished)
 
 
@@ -141,6 +143,14 @@ class Backend(ABC):
     `request.run_tool`. It contains no tool logic of its own, and remembers nothing.
     """
 
+    def history_limit(self, question: str) -> int:
+        """How many characters of the earlier conversation fit in front of this question."""
+        return MAX_HISTORY
+
+    def remembered(self, answer: str) -> str:
+        """What the conversation keeps of an answer: only what the model itself wrote."""
+        return answer
+
     async def ask(
         self,
         question: str,
@@ -159,7 +169,7 @@ class Backend(ABC):
         if conversation is None:
             turn, prompt = Turn(question), question
         else:
-            turn, prompt = conversation.start_turn(question)
+            turn, prompt = conversation.start_turn(question, self.history_limit(question))
         request = Request(
             prompt=prompt,
             system_prompt=load_system_prompt(chat=conversation is not None),
@@ -169,7 +179,7 @@ class Backend(ABC):
             async with aclosing(self._events(request)) as events:
                 async for event in events:
                     if isinstance(event, Done):
-                        turn.answer = event.answer
+                        turn.answer = self.remembered(event.answer)
                     yield event
         except BackendError as error:
             yield Failed(str(error), error.kind)
