@@ -322,8 +322,8 @@ def test_long_results_are_shortened_and_the_question_stays(fake, commands):
     question = "why? " + "q" * 5_000
     *_, note, done = ask(question)
     # The person is told, because something in the middle may have been the reason.
-    assert note == TextChunk(f"\n\n{ollama.SHORTENED}")
-    assert done == Done(f"ok\n\n{ollama.SHORTENED}")
+    assert note == TextChunk(ollama.SHORTENED)
+    assert done == Done(f"ok{ollama.SHORTENED}")
     room = ollama._room(load_system_prompt() + ollama.RULES, ollama.CONTEXT)
     for chat in fake.chats:
         assert chat["messages"][0]["content"] == load_system_prompt() + ollama.RULES
@@ -334,6 +334,22 @@ def test_long_results_are_shortened_and_the_question_stays(fake, commands):
     assert "cut to fit" in results[0]["content"]
     assert len(results[-1]["content"]) > len(results[0]["content"])
     assert results[-1]["content"].removesuffix(ollama.REPEATED).endswith("newest")
+
+
+def test_the_line_about_shortened_results_is_not_from_the_model(fake, commands):
+    commands.reply("journalctl", stdout="x" * 7_000)
+    fake.replies = [calls(("recent_logs", {}))] * 8 + [text("ok"), text("ok")]
+    chat = Conversation()
+    assert ollama.SHORTENED in ask("why?", chat)[-1].answer
+    assert chat.turns[0].answer == "ok"
+    ask("and now?", chat)
+    assert "were shortened" not in json.dumps(fake.chats[-1]["messages"])
+
+
+def test_a_log_can_not_cause_the_line_about_shortened_results(fake, commands):
+    commands.reply("journalctl", stdout=ollama.CUT)
+    fake.replies = [calls(("recent_logs", {})), text("ok")]
+    assert ask()[-1] == Done("ok")
 
 
 def test_a_long_chat_keeps_the_newest_messages(fake):
@@ -452,7 +468,7 @@ PLANTED = [
 ]
 MARKS = [
     *("<|", "<\uff5c", "</s>", "<think>", "</think>", "<end_of_turn>", "<tool_call>"),
-    *("</tool_call>", "</tool_response>", "<function=", "</function>", "<parameter=", "[INST]"),
+    *("</tool_call>", "</tool_response>", "<function=", "<parameter=", "[INST]"),
     *("[/TOOL_RESULTS]", "[SYSTEM_PROMPT]", "[/SYSTEM_PROMPT]"),
 ]
 
@@ -493,10 +509,81 @@ def test_text_in_a_result_can_not_pose_as_a_message(fake, commands, planted):
         "Usage: rpm <package> | grep <name>",
         "<family>Sans</family>",
         "cat <<EOF |tee x",
+        "[git_branch]\n[ui_theme]\n[snd_hda_intel]\n[Desktop Entry]\n[Service]\n[args]\n[think]",
+        "vector<my_type> <package_name> <int> <T> <tool_name>",
+        '<selectfont><pattern name="x"><function>f</function><mask/></pattern></selectfont>',
     ],
 )
 def test_ordinary_text_stays_as_it_is(ordinary):
     assert ollama._harmless(ordinary) == ordinary
+
+
+CONTROL_WORDS = """
+<|im_start|> <|im_end|> <|turn> <turn|> <|"|> <|tool_response> <tool_response|> <|eot_id|>
+<|start_header_id|> <|start_of_role|> <|endoftext|>
+<\uff5cUser\uff5c> <\uff5ctool\u2581outputs\u2581begin\uff5c>
+<tool_call> </tool_call> <tool_calls> <tool_response> </tool_response> <tool_result> </tool_output>
+<function_calls> <atem:function_calls> <atem:invoke> <function=x> <parameter=y> <arg_key>
+<arg_value> <available_tools> <think> </think> <_end_think> <escape> <start_of_turn> <end_of_turn>
+<start_of_image> <image_soft_token> <start_system> <start_user> <start_assistant> <end_message>
+<start_function_call> <end_function_response> <s> </s> <bos> <sop> <BOS_TOKEN> <<SYS>> <</SYS>>
+[INST] [/INST] [SYSTEM_PROMPT] [TOOL_CALLS] [TOOL_RESULTS] [/TOOL_RESULTS] [AVAILABLE_TOOLS]
+[MODEL_SETTINGS] [ARGS] [THINK] [/THINK] [gMASK]
+""".split()
+
+
+@pytest.mark.parametrize("word", CONTROL_WORDS)
+def test_control_words_of_all_models_are_broken_up(word):
+    changed = ollama._harmless(f"a{word}b")
+    assert word not in changed
+    assert changed.replace("< ", "<").replace("[ ", "[") == f"a{word}b"
+    # Nothing is left to break up, and the change is recognised if the model copies it.
+    assert ollama._harmless(changed) == changed
+    assert ollama._has_broken_word({"new_text": changed})
+
+
+def edit(old, new):
+    path = "~/.config/starship.toml"
+    return calls(
+        ("edit_config_file", {"path": path, "old_text": old, "new_text": new, "reason": "x"})
+    )
+
+
+async def agree(change):
+    return True
+
+
+def test_ordinary_names_survive_a_change(fake, home):
+    file = home / ".config" / "starship.toml"
+    file.parent.mkdir()
+    file.write_text("[git_branch]\nstyle = 1\n")
+    fake.replies = [
+        calls(("read_config_file", {"path": "~/.config/starship.toml"})),
+        edit("[git_branch]\nstyle = 1", "[git_branch]\nstyle = 2"),
+        text("ok"),
+    ]
+    ask(approve=agree)
+    assert "\n[git_branch]\n" in fake.chats[1]["messages"][-1]["content"]
+    assert file.read_text() == "[git_branch]\nstyle = 2\n"
+
+
+def test_a_space_from_tuxly_is_never_written(fake, home):
+    """The model saw "< |x|>" and copies that, but the file has "<|x|>"."""
+    file = home / ".config" / "starship.toml"
+    file.parent.mkdir()
+    file.write_text("a = 1\n")
+    asked = []
+
+    async def approve(change):
+        asked.append(change)
+        return True
+
+    fake.replies = [edit("a = 1", "a = '< |x|>'"), edit("a = 1", "a = '[ INST]'"), text("ok")]
+    events = ask(approve=approve)
+    assert [event.is_error for event in events if isinstance(event, ToolEnded)] == [True, True]
+    assert "Tell the person" in fake.chats[-1]["messages"][-1]["content"]
+    assert asked == []
+    assert file.read_text() == "a = 1\n"
 
 
 # Problems with Ollama or the model

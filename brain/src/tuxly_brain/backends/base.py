@@ -159,6 +159,10 @@ class Backend(ABC):
         """How many characters of the earlier conversation fit in front of this question."""
         return MAX_HISTORY
 
+    def remembered(self, answer: str) -> str:
+        """What the conversation keeps of an answer: only what the model itself wrote."""
+        return answer
+
     async def ask(
         self,
         question: str,
@@ -185,7 +189,7 @@ class Backend(ABC):
             async with aclosing(self._events(request)) as events:
                 async for event in events:
                     if isinstance(event, Done):
-                        turn.answer = event.answer
+                        turn.answer = self.remembered(event.answer)
                     yield event
         except BackendError as error:
             yield Failed(str(error), error.kind)
