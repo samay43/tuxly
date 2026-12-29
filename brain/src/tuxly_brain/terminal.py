@@ -8,7 +8,7 @@ import textwrap
 from .tools import Approve, Change, ChangeEnded, Plan, PlannedStep, PlanStep
 
 YES = ("y", "yes")
-PASSWORD = "the system may ask for it. Tuxly never sees it."
+ASKED_BY_SYSTEM = "the system may ask for it. Tuxly never sees it."
 # Longer ones, such as lists of packages, are shown in full when the step is about to be made.
 MAX_PLAN_DETAILS = 12
 
@@ -37,7 +37,7 @@ def describe(change: Change) -> str:
         lines += _model_says("Why", change.reason, 2)
     lines.append(f"  Risk:         {change.risk}")
     if change.needs_root:
-        lines.append(f"  Password:     {PASSWORD}")
+        lines.append(f"  Password:     {ASKED_BY_SYSTEM}")
     return "\n".join(lines)
 
 
@@ -55,7 +55,7 @@ def _describe_step(number: int, step: PlannedStep) -> list[str]:
         lines += _model_says("Why", step.reason, 5)
     lines.append(f"     Risk:         {step.risk or 'not known yet, shown before this step'}")
     if step.needs_root:
-        lines.append(f"     Password:     {PASSWORD}")
+        lines.append(f"     Password:     {ASKED_BY_SYSTEM}")
     if step.backup_first:
         lines.append("     Backup:       made first. Without it, this step is not made.")
     lines.append(f"     Check after:  {step.expected}")
