@@ -7,7 +7,7 @@ from contextlib import aclosing, nullcontext
 from dataclasses import asdict, dataclass
 from typing import Any, ClassVar, Literal
 
-from ..prompts import load_system_prompt
+from ..prompts import DEFAULT_MODE, Mode, load_system_prompt
 from ..tools import TOOLS, Approve, ChangeTool, Label, Report, ToolResult, use_tool
 from .conversation import MAX_HISTORY, Conversation, Turn
 
@@ -157,6 +157,7 @@ class Backend(ABC):
         approve: Approve | None = None,
         conversation: Conversation | None = None,
         report: Report | None = None,
+        mode: Mode = DEFAULT_MODE,
     ) -> AsyncGenerator[Event, None]:
         """Yield events as they happen. The last one is always either Done or Failed.
 
@@ -164,7 +165,7 @@ class Backend(ABC):
         With `conversation`, the model sees what was said before, and this is added to it.
         `report` hears how each approved change ended, and about each step of a plan. These aren't
         events, because a step has to be shown before the question about it, and events can arrive
-        after that.
+        after that. `mode` only changes how the answer is written.
         """
         if conversation is None:
             turn, prompt = Turn(question), question
@@ -172,7 +173,7 @@ class Backend(ABC):
             turn, prompt = conversation.start_turn(question, self.history_limit(question))
         request = Request(
             prompt=prompt,
-            system_prompt=load_system_prompt(chat=conversation is not None),
+            system_prompt=load_system_prompt(chat=conversation is not None, mode=mode),
             run_tool=_remembering(turn, approve, report),
         )
         try:

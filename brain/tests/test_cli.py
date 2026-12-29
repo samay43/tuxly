@@ -11,6 +11,7 @@ from tuxly_brain.backends import (
     agent_sdk,
     ollama,
 )
+from tuxly_brain.settings import save_mode
 
 
 class FakeBackend(Backend):
@@ -63,6 +64,26 @@ def test_answer_goes_to_stdout_and_progress_to_stderr(capsys):
     # Exact, so that streaming can't change what the terminal shows.
     assert output.out == "\nYou asked: hello\n"
     assert output.err == "→ checking network status\n"
+
+
+def test_the_terminal_uses_the_saved_mode(monkeypatch, capsys, memory_folder):
+    prompts = []
+
+    class Listening(FakeBackend):
+        async def _events(self, request):
+            prompts.append(request.system_prompt)
+            yield Done("")
+
+    monkeypatch.setattr(agent_sdk, "AgentSdkBackend", Listening)
+    cli.main(["ask", "a"])
+    save_mode("expert")
+    cli.main(["ask", "b"])
+    assert "may be new to Linux" in prompts[0] and "knows Linux well" in prompts[1]
+    capsys.readouterr()
+    (memory_folder / "memory.db").write_text("not a database " * 100)
+    assert cli.main(["ask", "c"]) == 0
+    assert "may be new to Linux" in prompts[2]
+    assert "warning: using the beginner mode." in capsys.readouterr().err
 
 
 def test_backend_error_sets_the_exit_code(capsys):
