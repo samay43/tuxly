@@ -6,6 +6,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Added
 
+- Find software by its everyday name, such as "VS Code" or "Zoom". Tuxly says where it comes from, why another source than the distribution is needed, and its version and size. This is the search of Flathub with a wider reach: `search_flathub` is now called `find_software`, and also looks in a short checked list and in the repositories of dnf or apt.
 - Offline answers: with `--offline` or `TUXLY_OFFLINE=1`, `tuxly ask`, `tuxly chat` and `tuxly serve` use a model on your computer through Ollama. Nothing is sent to an online model. [Offline use](docs/offline.md) says which model, why, and what your computer needs.
 - Approve or deny changes in the window. A card in the chat shows the exact command, what it does, the model's reason and the risk, and stays there with what came of it. No answer within 10 minutes, Stop, or closing the window means no.
 - Plans for requests that need several changes, such as setting up a Python development environment, in the window and in the terminal. Tuxly shows all steps with their risk and how to undo them, asks before each one, checks that it worked, and stops at the first problem. What was done is saved as a note, with how to undo it.
@@ -27,6 +28,8 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Changed
 
+- Before an installation, the card says which packages don't come from the distribution itself, and shows the version and the size, also for apt and Flathub.
+- After installing or removing software, Tuxly looks at the list of installed packages or apps, and reports an error if nothing is different, even if the package manager reported none.
 - New config files and downloads get the permissions that your umask allows, instead of always being readable by other users.
 
 ### Fixed

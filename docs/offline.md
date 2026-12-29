@@ -75,7 +75,7 @@ With the offline model, your questions, the results of all checks, and the answe
 - Tuxly only connects to loopback addresses, which never leave the computer. It refuses any other address in `OLLAMA_HOST`, and ignores proxy settings.
 - Ollama also offers models that run on its own servers. Tuxly refuses those.
 
-Two things still use the internet if you have it, in both modes: searching for apps on Flathub, which sends the search words, and what you approve, such as installing a package.
+Two things still use the internet if you have it, in both modes: looking for software, which sends the search words, or the ID of a well-known app, to Flathub, and what you approve, such as installing a package.
 
 ## How the model was chosen
 
