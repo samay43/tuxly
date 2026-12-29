@@ -61,7 +61,7 @@ export function App() {
           connected={connection !== null}
           onNewChat={newChat}
           onOpen={(id) => void openChat(id)}
-          onDelete={deleteChat}
+          onDelete={(id) => void deleteChat(id)}
         />
         <Chat key={chatKey} chat={chat} brain={state} onRestart={restart} />
         <aside className="side side-right" aria-label="System and activity">

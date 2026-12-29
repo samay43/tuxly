@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChatSummary } from "../brain";
 import { groupChats } from "../history";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -15,7 +15,7 @@ interface SidebarProps {
   connected: boolean;
   onNewChat: () => void;
   onOpen: (id: string) => void;
-  onDelete: (id: string) => Promise<void>;
+  onDelete: (id: string) => void;
 }
 
 export function Sidebar(props: SidebarProps) {
@@ -25,11 +25,18 @@ export function Sidebar(props: SidebarProps) {
   const [expanded, setExpanded] = useState(false);
   const newChat = useRef<HTMLButtonElement>(null);
 
-  async function confirmDelete(id: string) {
+  const deleted = useRef(false);
+
+  // The button that was pressed goes away with the chat, so the focus needs somewhere to go.
+  useEffect(() => {
+    if (deleted.current && document.activeElement === document.body) newChat.current?.focus();
+    deleted.current = false;
+  }, [chats]);
+
+  function confirmDelete(id: string) {
     setDeleting(null);
-    await props.onDelete(id);
-    // The button that was pressed goes away with the chat, so the focus needs somewhere to go.
-    if (document.activeElement === document.body) newChat.current?.focus();
+    deleted.current = true;
+    props.onDelete(id);
   }
 
   return (
@@ -112,7 +119,7 @@ export function Sidebar(props: SidebarProps) {
         <ConfirmDialog
           title="Delete this chat?"
           confirm="Delete Chat"
-          onConfirm={() => void confirmDelete(deleting.id)}
+          onConfirm={() => confirmDelete(deleting.id)}
           onClose={() => setDeleting(null)}
         >
           <p className="dialog-quote">{deleting.title}</p>

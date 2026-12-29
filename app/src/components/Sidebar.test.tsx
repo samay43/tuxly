@@ -19,7 +19,7 @@ function render(chats: ChatSummary[] | null, problem: string | null = null) {
       connected
       onNewChat={() => {}}
       onOpen={() => {}}
-      onDelete={async () => {}}
+      onDelete={() => {}}
     />,
   );
 }
