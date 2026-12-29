@@ -35,14 +35,17 @@ NOT_RUN = {
 
 _LARGE = "it would download hundreds of megabytes, so this only checks that the package exists"
 _ALL_UPDATES = "it would download every update for the image, so this stops after the plan"
-_NO_ANSWERS = "it asks for a file name and a passphrase, which are given here as options"
+_NO_ANSWERS = (
+    "it asks for a file name and a passphrase, which are options here. It also makes ~/.ssh by "
+    "itself, but only in the account's own home folder, not in the empty one that is used here"
+)
 _NO_POLKIT = "a container can't ask for permission to change it for all users"
 # Commands that run in a slightly different form, and why.
 RUN_INSTEAD = {
-    # dnf ends with 1 when it is told to answer no. Another problem has no plan to show.
+    # dnf ends with 1 when it is told to answer no, so what it says has to show that it worked.
     "sudo dnf upgrade": (
-        "sudo dnf upgrade --assumeno 2>&1 | tee plan.txt || "
-        "grep -q 'Operation aborted by the user' plan.txt",
+        "(sudo dnf upgrade --assumeno 2>&1 || true) | tee /dev/stderr | "
+        "grep -E 'Operation aborted by the user|Nothing to do'",
         _ALL_UPDATES,
     ),
     "sudo apt upgrade": ("sudo apt upgrade --simulate", _ALL_UPDATES),
@@ -56,6 +59,7 @@ RUN_INSTEAD = {
         _LARGE,
     ),
     'ssh-keygen -t ecdsa -b 384 -C "you@example.com"': (
+        "mkdir -m 700 ~/.ssh && "
         'ssh-keygen -t ecdsa -b 384 -C "you@example.com" -f ~/.ssh/id_ecdsa -N ""',
         _NO_ANSWERS,
     ),
@@ -64,6 +68,12 @@ RUN_INSTEAD = {
     "sudo dnf install java-latest-openjdk-devel": ("dnf info java-latest-openjdk-devel", _LARGE),
     "sudo apt install default-jdk": ("sudo apt install --simulate default-jdk", _LARGE),
 }
+
+# A desktop makes these when someone logs in for the first time.
+HOME_FOLDERS = {"Documents", "Downloads"}
+# What a chapter means to leave in the home folder. Anything else shows that a command such as
+# `rm` ended without an error, but didn't do what the chapter says.
+LEFT_BEHIND = {"5-dev-tools.md": {"my-python-app", "my-node-app"}}
 
 
 @dataclass(frozen=True)
@@ -105,12 +115,13 @@ def commands(markdown: str) -> list[Command]:
 
 
 def script(texts: list[str]) -> str:
-    """Runs the commands one by one, and stops at the first that fails."""
+    """Runs the commands one by one, says yes to all questions, and stops at the first failure."""
     lines = ["set -o pipefail"]
     for text in texts:
         lines += [
             f"echo {shlex.quote('$ ' + text)}",
-            text,
+            # Each gets its own answers, because dnf also reads those meant for the next one.
+            f"{{ {text}\n}} < <(yes)",
             'code=$?; if [ "$code" != 0 ]; then echo "This ended with $code."; exit 1; fi',
         ]
     # Without this line, an `exit` in a chapter would look as if the rest had worked.
@@ -118,10 +129,9 @@ def script(texts: list[str]) -> str:
 
 
 def run(texts: list[str], home: Path) -> bool:
-    """Run commands in one shell, with `home` as its home folder. Every question gets a yes."""
+    """Run commands in one shell, with `home` as its home folder."""
     done = subprocess.run(
         ["bash", "-c", script(texts)],
-        input="y\n" * 1000,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -132,6 +142,20 @@ def run(texts: list[str], home: Path) -> bool:
     )
     print(done.stdout, flush=True)
     return done.returncode == 0 and done.stdout.endswith(f"All {len(texts)} commands worked.\n")
+
+
+def works(chapter: str, texts: list[str]) -> bool:
+    with tempfile.TemporaryDirectory(prefix="guide-") as folder:
+        home = Path(folder)
+        for name in HOME_FOLDERS:
+            (home / name).mkdir()
+        if not run(texts, home):
+            return False
+        left = {path.name for path in home.iterdir() if not path.name.startswith(".")}
+    expected = HOME_FOLDERS | LEFT_BEHIND.get(chapter, set())
+    if left != expected:
+        print(f"The home folder has {sorted(left)}, but should have {sorted(expected)}.")
+    return left == expected
 
 
 def main() -> int:
@@ -154,12 +178,8 @@ def main() -> int:
             if reason:
                 print(f"Changed: {command.text}\n  to {text}\n  because {reason}")
             texts.append(text)
-        with tempfile.TemporaryDirectory(prefix="guide-") as home:
-            # A desktop makes these when someone logs in for the first time.
-            for folder in ("Documents", "Downloads"):
-                Path(home, folder).mkdir()
-            if not texts or not run(texts, Path(home)):
-                failed.append(chapter.name)
+        if not texts or not works(chapter.name, texts):
+            failed.append(chapter.name)
     print(f"\nFailed: {', '.join(failed)}" if failed else "\nEvery chapter worked.")
     return 1 if failed else 0
 

@@ -99,7 +99,7 @@ This happens when a program ran with `sudo` and left a file that belongs to `roo
 ```bash
 sudo touch from-root.txt
 ls -l from-root.txt
-sudo chown "$USER": from-root.txt
+sudo chown "$USER" from-root.txt
 ls -l from-root.txt
 rm from-root.txt hello.sh
 ```

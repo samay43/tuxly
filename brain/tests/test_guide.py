@@ -59,6 +59,7 @@ def test_finds_the_commands():
     [
         (["mkdir a", "cd a", "pwd"], True),
         (["read answer", '[ "$answer" = y ]'], True),
+        (["head -c 100000 | wc -c", "read answer", '[ "$answer" = y ]'], True),
         (["false", "true"], False),
         (["false | true"], False),
         (["no-such-command-here"], False),
@@ -67,6 +68,18 @@ def test_finds_the_commands():
 )
 def test_notices_a_command_that_fails(commands, worked, tmp_path):
     assert guide.run(commands, tmp_path) is worked
+
+
+@pytest.mark.parametrize(
+    ("commands", "worked"),
+    [
+        (["mkdir practice", "rm -r -I practice"], True),
+        (["mkdir practice", "rm -r -I practice < /dev/null"], False),
+        (["rmdir Documents"], False),
+    ],
+)
+def test_notices_what_is_left_behind(commands, worked):
+    assert guide.works("a chapter", commands) is worked
 
 
 @each_chapter
