@@ -454,7 +454,7 @@ def test_other_arrangements_keep_their_positions(computer, act):
     assert "--x 0 --y 1440" in change.command and "--x 0 --y 0" in change.command
 
 
-@pytest.mark.parametrize("desktop", ["KDE", "", "XFCE"])
+@pytest.mark.parametrize("desktop", ["KDE", "", "XFCE", "Budgie:GNOME", "GNOME-Flashback:GNOME"])
 def test_other_desktops_have_no_safe_way(computer, act, monkeypatch, desktop):
     monkeypatch.setenv("XDG_CURRENT_DESKTOP", desktop)
     result, shown = act("fix_hardware", action="display_mode", target="eDP-1")

@@ -16,6 +16,9 @@ from .drivers import DISPLAY, pci_section
 from .fixing import Fix, need, plain
 from .runner import run_command, section
 
+# The desktops that run GNOME Shell, which is the part that asks. Others, such as Budgie and GNOME
+# Flashback, call themselves GNOME too. Without GNOME Shell, a change can be kept without a question.
+GNOME_SHELL = {"GNOME", "GNOME-Classic", "ubuntu"}
 CONNECTORS = Path("/sys/class/drm")
 CONNECTOR = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,31}")
 MODE = re.compile(r"\d{3,5}x\d{3,5}@\d{1,4}\.\d{1,3}(?:\+vrr)?")
@@ -141,7 +144,8 @@ def _state() -> tuple[list[Monitor], list[Area]]:
 
 
 def _on_gnome() -> bool:
-    return "GNOME" in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":")
+    desktops = set(os.environ.get("XDG_CURRENT_DESKTOP", "").split(":"))
+    return "GNOME" in desktops and desktops <= GNOME_SHELL
 
 
 def _connected() -> str:

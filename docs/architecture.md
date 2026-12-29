@@ -287,7 +287,7 @@ Drivers have no fix of their own. `hardware_status` names the package, and `syst
 - **Between the question and the yes.** Tuxly works the fix out again after the yes. If the command or the device is different by then, nothing is changed.
 - **Check.** Every fix is checked, also outside a plan, by looking at the state itself: a new connection, a new run of the service, the default device, the volume. If that can't be confirmed, the result is an error and not "Done".
 - **Network.** The card says when a fix interrupts the connection, that a remote session such as SSH can end, and that someone may then have to be at the computer.
-- **Displays.** A wrong setting can leave a black screen. GNOME asks whether to keep the change and goes back after 20 seconds without an answer, so Tuxly uses that, and asks GNOME first whether it accepts the arrangement. KDE's `kscreen-doctor` can't go back by itself, so on KDE and other desktops Tuxly only points to the display settings.
+- **Displays.** A wrong setting can leave a black screen. GNOME asks whether to keep the change and goes back after 20 seconds without an answer, so Tuxly uses that, and asks GNOME first whether it accepts the arrangement. KDE's `kscreen-doctor` can't go back by itself, so on KDE and other desktops, also those that are only based on GNOME, Tuxly only points to the display settings.
 
 ## Plans
 

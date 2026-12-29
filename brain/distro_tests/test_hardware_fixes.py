@@ -129,7 +129,11 @@ def test_sound_is_fixed_for_real(session):
 
 
 def test_a_monitor_is_turned_on_for_real(session, monkeypatch):
-    """Mutter is the part of GNOME that manages the displays."""
+    """Mutter is the part of GNOME that manages the displays.
+
+    GNOME Shell is the part that asks whether to keep a change. It isn't here, and Mutter alone
+    keeps every change. So this can't show that GNOME goes back without an answer.
+    """
     monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
     monkeypatch.setenv("GSETTINGS_BACKEND", "memory")
     monitors = ("--virtual-monitor", "1920x1080", "--virtual-monitor", "1280x720")
@@ -149,7 +153,8 @@ def test_a_monitor_is_turned_on_for_real(session, monkeypatch):
     _wait_for(lambda: displays._state()[0][1].current is not None, log)
     fix.check()
     assert fix.undo_now() == fix.undo
-    # Nobody confirms it here, so GNOME goes back, and the check has to notice that.
-    time.sleep(displays.SETTLE_SECONDS)
+    # As if GNOME had gone back.
+    assert run_command(only).returncode == 0
+    _wait_for(lambda: displays._state()[0][1].current is None, log)
     with pytest.raises(ToolFailed, match="goes back"):
         fix.check()
