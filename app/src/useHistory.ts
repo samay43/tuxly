@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { type ChatSummary, type Connection, deleteChat, fetchChats } from "./brain";
-
-export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+import { messageOf } from "./settings";
+import { useVisits } from "./useVisits";
 
 /**
  * The saved chats. They are read again when `version` changes, and when the user comes back to the
@@ -13,13 +11,7 @@ export function useHistory(connection: Connection | null, version: string) {
   /** Null until they were read for the first time. */
   const [chats, setChats] = useState<ChatSummary[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [visits, setVisits] = useState(0);
-
-  useEffect(() => {
-    const onFocus = () => setVisits((count) => count + 1);
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, []);
+  const visits = useVisits();
 
   useEffect(() => {
     if (!connection) return;

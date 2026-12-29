@@ -36,11 +36,17 @@ afterEach(() => vi.unstubAllGlobals());
 function start() {
   const events: BrainEvent[] = [];
   const connection = { host: "127.0.0.1", port: 1, token: "t" };
-  const answer = ask(connection, "chat", "question", (event) => events.push(event));
+  const answer = ask(connection, "chat", "question", "expert", (event) => events.push(event));
   const socket = FakeSocket.last;
   socket.onopen?.();
   return { answer, socket, events, types: () => events.map(({ type }) => type) };
 }
+
+test("a question says which chat it belongs to and who the answer is for", () => {
+  expect(start().socket.sent).toEqual([
+    { type: "ask", question: "question", chat: "chat", mode: "expert" },
+  ]);
+});
 
 test("a decision is sent with the ID of its request", () => {
   const { answer, socket } = start();

@@ -1,20 +1,27 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityPanel } from "./components/ActivityPanel";
 import { Chat } from "./components/Chat";
 import { Header } from "./components/Header";
 import { Launch } from "./components/Launch";
+import { ModeToggle } from "./components/ModeToggle";
 import { Sidebar } from "./components/Sidebar";
 import { SystemPanel } from "./components/SystemPanel";
 import { useBrain } from "./useBrain";
+import { messageOf } from "./settings";
 import { useChat } from "./useChat";
-import { messageOf, useHistory } from "./useHistory";
+import { useHistory } from "./useHistory";
+import { useSettings } from "./useSettings";
 
 export function App() {
   const [launched, setLaunched] = useState(false);
   const { state, connection, restart } = useBrain();
-  const chat = useChat(connection);
+  const settings = useSettings(connection);
+  const chat = useChat(connection, settings.mode);
   const last = chat.turns.at(-1);
   const history = useHistory(connection, `${last?.id} ${last?.saved} ${last?.status}`);
+  // The model can save the mode too, when the user asks for it in a question.
+  const { refresh } = settings;
+  useEffect(refresh, [refresh, last?.status]);
   // What went wrong when a chat was opened or deleted.
   const [problem, setProblem] = useState<string | null>(null);
   // Changes with each other chat, which clears the draft and moves the focus to the question box.
@@ -51,11 +58,13 @@ export function App() {
 
   return (
     <div className="app">
-      <Header status={state.status} />
+      <Header status={state.status}>
+        <ModeToggle mode={settings.mode} onChoose={settings.chooseMode} />
+      </Header>
       <div className="panels">
         <Sidebar
           chats={history.chats}
-          problem={problem ?? history.problem}
+          problem={problem ?? settings.problem ?? history.problem}
           current={chat.id}
           answering={chat.answering}
           connected={connection !== null}
