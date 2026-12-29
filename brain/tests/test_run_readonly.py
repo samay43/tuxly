@@ -325,3 +325,51 @@ def test_the_user_sees_the_exact_command():
         assert label(command, arguments) == refused
     assert tool_label("run_readonly", {}).running == refused
     assert tool_label("services", {}).running == TOOLS["services"].progress
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        {"command": "rpm -q firefox"},
+        {"command": "rpm", "arguments": ["-q", "firefox"]},
+        {"command": "rpm -q", "arguments": ["firefox"]},
+        {"command": "rpm -q firefox", "arguments": ["-q", "firefox"]},
+        {"command": '["rpm", "-q", "firefox"]'},
+    ],
+)
+def test_a_whole_command_as_the_name_is_the_same_command(commands, request_):
+    commands.reply("rpm", stdout="firefox-146.0")
+    assert "firefox-146.0" in run_tool("run_readonly", request_).text
+    assert commands.calls[0][0] == ["rpm", "-q", "firefox"]
+    assert TOOLS["run_readonly"].detail(request_).running == "running rpm -q firefox"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "rm -rf /",
+        "rpm -e firefox",
+        "rpm -q firefox; reboot",
+        "rpm -q firefox && reboot",
+        "lspci | sh",
+        "sudo lspci",
+        "systemctl restart cups",
+        "journalctl --vacuum-size=1",
+        "rpm -q $(reboot)",
+        "/bin/lspci",
+        " ",
+        '["rm", "-rf", "/"]',
+        '["rpm", "-q", "firefox; reboot"]',
+        '["rpm", ["-q"]]',
+        '["rpm"',
+        "[]",
+        "[1]",
+        pytest.param("[" * 60_000, id="nested"),
+    ],
+)
+def test_a_whole_command_is_checked_like_any_other(commands, command):
+    for arguments in ([], ["-nnk"]):
+        request = {"command": command, "arguments": arguments}
+        assert run_tool("run_readonly", request).is_error
+        assert TOOLS["run_readonly"].detail(request) is None
+    assert commands.calls == []
