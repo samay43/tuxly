@@ -66,7 +66,7 @@ Web browsers:
 Office and documents:
   - app: Microsoft Office
     aliases: [Microsoft 365, Office 365, Microsoft Word, Word, Microsoft Excel, Excel, Microsoft PowerPoint, PowerPoint]
-    browser: Word, Excel and PowerPoint run at office.com with a Microsoft account, with fewer features.
+    browser: Word, Excel and PowerPoint run at microsoft365.com with a Microsoft account, with fewer features.
     alternatives:
       - name: LibreOffice
         difference: Opens and saves Office files, but complex layouts can shift and many macros don't run.
@@ -333,7 +333,7 @@ Pictures and design:
         dnf: flameshot
         apt: flameshot
   - app: AutoCAD
-    browser: AutoCAD has a smaller web version at web.autocad.com, which needs a subscription.
+    browser: A smaller version runs at web.autocad.com. Without a subscription it only shows drawings.
     note: There is no good replacement for work that depends on exchanging DWG files.
     alternatives:
       - name: LibreCAD

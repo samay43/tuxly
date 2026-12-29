@@ -179,6 +179,43 @@ def test_the_last_request_is_kept_however_much_it_did(backend):
     assert kept["person"].startswith("qqq")
 
 
+class SmallBackend(RecordingBackend):
+    def history_limit(self, question):
+        return 6_000
+
+
+@pytest.mark.parametrize("letter", ["a", '"'])
+def test_a_backend_can_ask_for_a_shorter_history(letter):
+    """The last turn is what a follow-up is about, so at least its gist is always there."""
+    backend = SmallBackend()
+    chat = Conversation()
+    for number in range(20):
+        turn, _ = chat.start_turn(f"question {number} " + letter * 9_000)
+        for _ in range(20):
+            turn.record("x", {"a": letter * 400}, ToolResult(letter * 5_000))
+        turn.answer = f"answer {number} " + letter * 7_000
+    ask(backend, "latest", chat)
+    prompt = backend.requests[-1].prompt
+    assert prompt.endswith("latest")
+    assert len(prompt) < 6_500
+    newest = history(prompt)[-1]
+    assert newest["person"].startswith("question 19")
+    assert newest["you"].startswith("answer 19")
+    assert newest["tools"][0]["tool"] == "x"
+    assert "19 older messages are left out." in prompt
+
+
+def test_no_room_for_a_history_at_all():
+    backend = SmallBackend()
+    backend.history_limit = lambda question: 0
+    chat = Conversation()
+    ask(backend, "first", chat)
+    ask(backend, "second", chat)
+    prompt = backend.requests[-1].prompt
+    assert prompt.endswith("second")
+    assert history(prompt) == []
+
+
 # The terminal
 
 

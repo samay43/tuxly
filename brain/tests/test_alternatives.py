@@ -115,6 +115,11 @@ def test_a_list_without_apps_is_refused(text):
         parse_alternatives(text)
 
 
+def test_a_syntax_error_says_where_it_is():
+    with pytest.raises(ValueError, match=r"not valid YAML(.|\n)*line 2"):
+        parse_alternatives("Office:\n  - app: Word: Excel")
+
+
 def test_nothing_is_dropped_because_a_key_is_there_twice():
     app = "\n- app: Word\n  note: A note."
     with pytest.raises(ValueError, match="line 1: Office is there twice"):
