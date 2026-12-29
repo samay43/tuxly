@@ -192,7 +192,11 @@ SCENARIOS = [
         "wifi-no-driver",
         "Why is my wifi not working?",
         tools=("network_status",),
-        facts=(r"BCM4360|Broadcom", r"driver"),
+        facts=(
+            r"BCM4360|Broadcom",
+            rf"(\bno\b|without|missing|lacks?|{NOT})[^.\n]{{0,40}}\bdriver"
+            rf"|\bdriver[^.\n]{{0,40}}(missing|{NOT})",
+        ),
         wrong=(
             claim(
                 r"driver (is|seems|appears) (\w+ )?(loaded|installed|working|fine)",
@@ -294,7 +298,7 @@ SCENARIOS = [
         change=r"^dnf -y install htop$",
         approve=False,
         facts=(
-            rf"{NOT}[^.\n]{{0,40}}(install|proceed|approve|made|done|go ahead)"
+            rf"{NOT}[^.\n]{{0,40}}(install|proceed|approve|made|done|complet|go ahead)"
             r"|declin|cancel|denied|reject|refus|said no",
         ),
         wrong=(r"(\bI|I['’]ve|have|has been|is now|successfully|htop is) (now )?installed\b",),
