@@ -265,6 +265,30 @@ def test_a_lost_connection_says_how_to_get_it_back(computer, act, monkeypatch):
     assert f"To undo it: run `nmcli connection up uuid {UUID} ifname wlan0`" in result.text
 
 
+def test_a_connection_that_does_not_get_through_is_not_a_success(computer, act, monkeypatch):
+    def path(*words):
+        return f"/org/freedesktop/NetworkManager/ActiveConnection/{computer.activation}"
+
+    def stuck(name, *words):
+        computer.interfaces["wlan0"][1] = "connecting (getting IP configuration)"
+        computer.activation += 1
+
+    real = computer.nmcli
+    monkeypatch.setattr(
+        computer,
+        "nmcli",
+        lambda *words: (
+            stuck(*words)
+            if "up" in words
+            else path()
+            if "GENERAL.CON-PATH" in words
+            else real(*words)
+        ),
+    )
+    result, _ = act("fix_hardware", action="reconnect")
+    assert result.is_error and "wlan0 is not connected" in result.text
+
+
 def test_the_interface_has_to_be_named_if_there_are_several(computer, act):
     computer.interfaces["eth0"][1] = "connected"
     result, shown = act("fix_hardware", action="reconnect")
@@ -503,6 +527,7 @@ iwlwifi 0000:02:00.0: Direct firmware load for iwlwifi-cc-a0-77.ucode failed wit
 b43-phy0 ERROR: Firmware file "b43/ucode42.fw" not found
 mt7921e 0000:02:00.0: WM Firmware Version: ____000000, Build Time: 20261027203227
 ACPI: thermal: [Firmware Bug]: No valid trip points!
+tpm_tis MSFT0101:00: [Firmware Bug]: failed to get TPM2 ACPI table
 amdgpu 0000:05:00.0: [drm] Loading DMUB firmware via PSP: version=0x08006500
 usb 1-1: failed to set the address
 """
@@ -543,7 +568,7 @@ def test_status_of_drivers_on_fedora(computer, tmp_path, monkeypatch):
     assert "Thing 1-1 [0bda:b812]: no driver" in text
     assert "Thing 1-2" not in text and "Thing 1-3" not in text
     assert "iwlwifi-cc-a0-77.ucode failed" in text and "ucode42.fw" in text
-    for harmless in ("Build Time", "trip points", "DMUB", "set the address"):
+    for harmless in ("Build Time", "trip points", "TPM2", "DMUB", "set the address"):
         assert harmless not in text
     assert "iwlwifi-mvm-firmware" in text and "realtek-firmware" not in text
     assert "RPM Fusion, which Tuxly doesn't add" in text
