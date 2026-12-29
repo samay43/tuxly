@@ -94,15 +94,6 @@ setup() {
 }
 
 suite() {
-  # Temporary: why does this take more than a minute?
-  if command -v ubuntu-drivers; then
-    find /sys/devices -name modalias | wc -l
-    for limit in 20 55 240; do
-      date +%T
-      as_user PYTHONFAULTHANDLER=1 timeout -s ABRT "$limit" ubuntu-drivers devices || echo "stopped: $?"
-    done
-    date +%T
-  fi
   as_user sh -c "cd '$work/brain' && ../venv/bin/pytest"
 }
 
