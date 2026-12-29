@@ -12,16 +12,24 @@ from typing import Any
 from .alternatives import Alternative, WindowsApp, load_alternatives, plain
 from .base import Label, Tool, ToolInputError
 from .runner import section
+from .vendor_repositories import REPOSITORIES
 
 MAX_NAME = 60
 MAX_SIMILAR = 3
-# They don't say which app is meant.
-VENDORS = {"adobe", "google", "microsoft", "ms", "windows"}
+# Words that many apps have in their names. They don't say which one is meant.
+EVERYDAY = set(
+    "& access adobe after app apple apps backup browser cc center classic client cloud code "
+    "connection desktop download drive editor effects elements epic everything file files for "
+    "free game games google history launcher link mail management manager media microsoft ms "
+    "music online oracle pass phone photo photos player pro reader remote restore search server "
+    "store studio system task tool tools video viewer web windows workplace workstation your".split()
+)
 INSTALL = (
     "If they haven't chosen one yet, explain the differences and let them choose. Install it with "
     "system_packages and the package of this distribution, or with flatpak_app and the Flathub ID. "
     "Don't guess other names."
 )
+VENDOR = "Where it says add_vendor_repository, use that first, because it is the safer source. "
 
 
 @cache
@@ -35,12 +43,23 @@ def _find(name: str) -> WindowsApp | None:
     return _names().get(name) or _names().get(re.sub(r" v?\d[\d.]*$", "", name))
 
 
+def _telling(name: str) -> str:
+    """The words of a name that say which app it is, without versions."""
+    return " ".join(word for word in name.split() if word not in EVERYDAY and not word.isdigit())
+
+
 def _similar(name: str) -> list[str]:
     """Listed apps that could be meant. Only for asking back, because they can be different ones."""
-    words = set(plain(name).split()) - VENDORS
-    shared = [known for known in _names() if words & set(known.split())]
-    close = get_close_matches(plain(name), _names(), n=MAX_SIMILAR, cutoff=0.75)
-    return list(dict.fromkeys(_names()[known].app for known in (*close, *shared)))[:MAX_SIMILAR]
+    name = plain(name)
+    # With all words, only for typing mistakes in a name such as Task Manager.
+    found = get_close_matches(name, _names(), n=MAX_SIMILAR, cutoff=0.85)
+    if telling := _telling(name):
+        short = {known: _telling(known) for known in _names()}
+        close = get_close_matches(telling, set(short.values()), n=MAX_SIMILAR, cutoff=0.75)
+        words = set(telling.split())
+        found += [known for known in short if short[known] in close]
+        found += [known for known in short if words & set(short[known].split())]
+    return list(dict.fromkeys(_names()[known].app for known in found))[:MAX_SIMILAR]
 
 
 def _describe(number: int, item: Alternative) -> str:
@@ -53,6 +72,9 @@ def _describe(number: int, item: Alternative) -> str:
     if item.flathub:
         verified = "verified" if item.verified else "NOT verified: its developer doesn't publish it"
         sources.append(f"Flathub ID {item.flathub} ({verified})")
+    if item.vendor:
+        package = REPOSITORIES[item.vendor]["package"]
+        sources.insert(0, f"add_vendor_repository {item.vendor}, then system_packages {package}")
     same = " (the same app)" if item.same_app else ""
     return f"{number}. {item.name}{same}: {item.difference}\n   {'; '.join(sources)}"
 
@@ -73,7 +95,9 @@ def find_alternative(app: str) -> str:
         *([f"In a browser: {found.browser}"] if found.browser else []),
         *([f"Note: {found.note}"] if found.note else []),
         *(_describe(number, item) for number, item in enumerate(found.alternatives, 1)),
-        INSTALL if found.alternatives else "The list has nothing to install for this.",
+        "The list has nothing to install for this."
+        if not found.alternatives
+        else (VENDOR if any(item.vendor for item in found.alternatives) else "") + INSTALL,
     ]
     return section(f"Instead of {found.app} on Linux", "\n".join(lines))
 

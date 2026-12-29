@@ -36,6 +36,7 @@ FEDORA = "https://mdapi.fedoraproject.org"
 UBUNTU = "https://api.launchpad.net/1.0/ubuntu"
 TIMEOUT = 30
 PAUSES = (2, 5, 15)  # Seconds before asking again when a source doesn't answer.
+LONGEST_PAUSE = 120  # When a source asks for more, it counts as down.
 AT_ONCE = 4  # Questions to one source at the same time.
 NO_SUCH_NAME = "tuxly-no-such-package"
 
@@ -46,9 +47,10 @@ class SourceDown(Exception):
 
 def ask(url: str, missing: int | None = None) -> Any:
     """The JSON at this address, or None if the source answers with the code for "not there"."""
-    problem = ""
+    problem, asked_to_wait = "", 0
     for pause in (0, *PAUSES):
-        time.sleep(pause)
+        time.sleep(max(pause, asked_to_wait))
+        asked_to_wait = 0
         request = urllib.request.Request(url, headers={"User-Agent": "tuxly"})
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
@@ -58,7 +60,11 @@ def ask(url: str, missing: int | None = None) -> Any:
             if error.code == missing:
                 return None
             problem = f"it answered with error {error.code}"
-        except (OSError, HTTPException, ValueError) as error:
+            seconds = (error.headers or {}).get("Retry-After") or ""
+            asked_to_wait = int(seconds) if re.fullmatch(r"[0-9]{1,9}", seconds) else 0
+            if asked_to_wait > LONGEST_PAUSE:
+                break
+        except (OSError, HTTPException, ValueError, RecursionError) as error:
             problem = str(error) or type(error).__name__
     raise SourceDown(f"{url}: {problem}")
 

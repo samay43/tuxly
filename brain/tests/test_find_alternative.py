@@ -65,6 +65,12 @@ def test_the_sources_are_told_apart():
         ("7-Zip 23.01", "7-Zip"),
         ("Visual Studio 2022", "Visual Studio"),
         ("visual studio code", "Visual Studio Code"),
+        ("Photoshop CC", "Adobe Photoshop"),
+        ("Photoshop CS6", "Adobe Photoshop"),
+        ("Lightroom Classic", "Adobe Lightroom"),
+        ("VLC player", "VLC"),
+        ("Acrobat Pro", "Adobe Acrobat Reader"),
+        ("Chrome browser", "Google Chrome"),
     ],
 )
 def test_usual_ways_to_write_a_name(asked, app):
@@ -77,9 +83,18 @@ def test_usual_ways_to_write_a_name(asked, app):
         ("Notion", None),
         ("Windows 11", None),
         ("Adobe", None),
-        ("photoshp", "Adobe Photoshop"),
-        ("Photoshop Elements", "Adobe Photoshop"),
-        ("Google Photos", "Microsoft Photos"),
+        # These share only an everyday word or a vendor with listed apps.
+        ("GitHub Desktop", None),
+        ("Google Meet", None),
+        ("Free Download Manager", None),
+        ("EA app", None),
+        ("Windows Terminal", None),
+        ("Google Photos", None),
+        ("photoshp", "Adobe Photoshop, "),
+        ("Taks Manager", "Task Manager, "),
+        ("Photoshop Elements", "Adobe Photoshop, "),
+        ("VMware Player", "VMware Workstation, "),
+        ("Edge Browser", "Microsoft Edge, "),
     ],
 )
 def test_an_app_that_is_not_listed_gets_an_honest_answer(asked, similar):
@@ -89,7 +104,7 @@ def test_an_app_that_is_not_listed_gets_an_honest_answer(asked, similar):
     assert "isn't from Tuxly's reviewed list" in text
     assert "Flathub ID" not in text and "package" not in text
     if similar:
-        assert similar in text
+        assert f"The list has {similar}" in text
     else:
         assert "The list has" not in text
 
@@ -105,6 +120,29 @@ def test_the_window_shows_which_app_is_looked_up():
     assert label.running == "looking up alternatives to Microsoft Office"
     # Something the model made up isn't shown as Tuxly's own words.
     assert "Notion" not in tool_label("find_alternative", {"app": "Notion"}).running
+
+
+@pytest.mark.parametrize(
+    ("app", "name", "package"),
+    [
+        ("Google Chrome", "chrome", "google-chrome-stable"),
+        ("VS Code", "vscode", "code"),
+        ("Visual Studio", "vscode", "code"),
+    ],
+)
+def test_the_vendors_own_repository_comes_before_an_unverified_app(app, name, package):
+    text = find(app)
+    vendor = f"add_vendor_repository {name}, then system_packages {package}; Flathub ID "
+    assert vendor in text
+    assert "Where it says add_vendor_repository, use that first" in text
+
+
+def test_only_these_have_a_vendors_repository():
+    for app in load_alternatives():
+        for item in app.alternatives:
+            listed = item.flathub in ("com.google.Chrome", "com.visualstudio.code")
+            assert bool(item.vendor) == listed, item.name
+    assert "add_vendor_repository" not in find("Photoshop")
 
 
 # The install flow
