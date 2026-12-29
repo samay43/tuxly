@@ -1,6 +1,6 @@
 # Architecture
 
-🚧 This describes the planned design. So far the desktop window, the local server, the tools, the backend interface and the Claude Agent SDK backend exist. In the diagram, dashed boxes are not built yet.
+🚧 This describes the planned design. So far the desktop window, the local server, the tools, the backend interface, the Claude Agent SDK backend and the Ollama backend exist. In the diagram, dashed boxes are not built yet.
 
 ```mermaid
 flowchart TD
@@ -36,7 +36,7 @@ flowchart TD
     interface <--> api
 
     classDef planned stroke-dasharray: 5 5
-    class db,ollama,api planned
+    class db,api planned
 ```
 
 ## The parts
@@ -47,11 +47,11 @@ flowchart TD
 
 **Tools.** Functions that inspect the system, and some that change it after approval. Most do one job. `run_readonly` runs any command from `allowlist.yaml`, a reviewed list that says exactly which arguments each command may have.
 
-**Model backends.** Ollama runs a local model with no internet. The Claude backends provide a stronger model when the machine is online.
+**Model backends.** Ollama runs a local model with no internet. The Claude backends provide a stronger model when the machine is online. The user chooses with `--offline` or `TUXLY_OFFLINE=1` when Tuxly starts, and `create_backend` in `cli.py` is the only place that decides. Tuxly never changes to another model by itself. [Offline use](offline.md) says how the offline model was chosen.
 
 **Memory.** Tuxly's own SQLite file, `~/.local/share/tuxly/memory.db`, readable only by the user. It holds a profile of the computer, notes about past problems, and preferences. The model reads and adds to it through tools, but can't delete anything. The profile only has facts that rarely change, and is checked again after a distribution upgrade or 30 days. Current state is never remembered.
 
-**Conversation.** What was said and checked in one chat, so that follow-ups such as "install it" work. Tuxly keeps it itself, in memory only, so it works the same with every backend. Each question is sent with the earlier messages, answers and tool results, up to about 80,000 characters. When a chat gets longer, the tool results of older messages are shortened first, then the oldest messages are left out. The newest ones always stay. Secrets are hidden as in any tool result, and earlier results are marked as data, not as instructions.
+**Conversation.** What was said and checked in one chat, so that follow-ups such as "install it" work. Tuxly keeps it itself, in memory only, so it works the same with every backend. Each question is sent with the earlier messages, answers and tool results, up to about 80,000 characters. When a chat gets longer, the tool results of older messages are shortened first, then the oldest messages are left out. The newest ones always stay. A backend whose model can read less sets a lower limit with `history_limit`. Secrets are hidden as in any tool result, and earlier results are marked as data, not as instructions.
 
 **Storage.** Chat history and activity will be kept in a local SQLite database too.
 
@@ -235,6 +235,22 @@ This check has limits. Tuxly compares words and doesn't understand them, so "don
 **Virtual environments.** Tuxly looks where the link `bin/python` leads, and compares its version with the one the packages were installed for. This finds an interpreter that was removed or replaced by a new release. For that it looks whether the interpreter exists outside of the folder, but doesn't open it. Nothing is run, so a package that is missing or damaged is not noticed.
 
 **The list below the answer.** The tool returns which files it read, as `files_read` in its `ToolResult`. `Backend.ask` adds the list to the end of the answer itself, so it doesn't depend on the model. An answer that fails or is stopped has no list, but the check still shows which folder was read.
+
+## The offline backend
+
+A small model on a laptop has little room, and Ollama cuts what doesn't fit without saying so. The backend in `backends/ollama.py` makes sure that nothing gets lost unnoticed:
+
+- **Context.** It asks for 16,384 tokens, instead of Ollama's usual 4,096. Tuxly's instructions and tools take about half of that. 2,048 are kept free for the answer.
+- **What is shortened.** Older tool results first, then the newest one, each with a note that it was cut. A line at the end of the answer says so too, which the conversation doesn't remember as the model's words. The earlier messages of a chat get at most 6,000 characters. The instructions and the question are never cut. If they don't fit, the user gets an error.
+- **No silent cutting.** Ollama is told to report a text that is too long (`truncate` and `shift` are off). Then the backend shortens more and tries again.
+- **Mistakes of the model.** Unknown tools and wrong arguments come back to the model as errors from the tool registry. So does a tool call that Ollama can't read, at most twice. When the model repeats a call and gets the same result, it is told so. At most 8 tools are used per reply. After 12 steps the model is told to answer, and after 15 it is stopped.
+- **Text that poses as a message.** Models mark the start and end of messages with control words such as `<|im_start|>`, and Ollama doesn't take these out of texts. A line in a log could then look like an instruction from Tuxly. So the backend puts a space into the usual control words, except in Tuxly's own instructions. Ordinary names such as `[git_branch]` stay as they are. A file that really has control words in it can't be edited with an offline model: if the model copies a word with Tuxly's space, the tool is not run and nothing is written. It also adds a rule to the instructions not to pass on commands from logs and files. A model can still believe what an ordinary sentence in a log says. The approval step protects against changes, but not against bad advice.
+
+It only talks to Ollama on this computer:
+
+- The address comes from `OLLAMA_HOST`, like for Ollama itself, but only loopback addresses are accepted. Host names are not looked up.
+- Proxy settings are ignored and redirects are not followed.
+- Models that run on Ollama's servers are refused by name, by what Ollama says about them, and by Ollama itself, because the name is sent with the ending `:local`.
 
 ## Making a change
 

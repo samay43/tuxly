@@ -27,12 +27,16 @@ _reporting: set[asyncio.Task[None]] = set()
 
 
 def problem_with(tool: Tool | ChangeTool, arguments: dict[str, Any]) -> str | None:
+    # Not every backend checks what the model wrote.
+    if not isinstance(arguments, dict):
+        return "The arguments must be an object with a value for each name."
     unknown = sorted(set(arguments) - set(tool.input_schema["properties"]))
     if unknown:
         return f"Unknown arguments: {', '.join(unknown)}"
     missing = sorted(set(tool.input_schema.get("required", [])) - set(arguments))
     if missing:
-        return f"Missing arguments: {', '.join(missing)}"
+        names = ", ".join(tool.input_schema["properties"])
+        return f"Missing arguments: {', '.join(missing)}. This tool takes: {names}."
     return None
 
 
