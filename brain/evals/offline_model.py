@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -35,6 +35,7 @@ from tuxly_brain.tools import (
     disk_health,
     download,
     machine_profile,
+    python_environment,
     system_packages,
     vendor_repositories,
     web,
@@ -404,6 +405,9 @@ class Computer:
 # What the helper says about a disk that can't be opened.
 NO_HEALTH = '{"exit_status": 2, "report": {}}'
 
+# The links to Python that a made-up environment can have, and where they lead.
+INTERPRETERS = {"/usr/bin/python3": "/usr/bin/python3.14"}
+
 
 def _no_network(*_: Any) -> Any:
     raise web.ToolFailed("There is no internet connection.")
@@ -451,30 +455,34 @@ def made_up_computer(replies: dict[str, str]) -> Iterator[None]:
         return f"~/backups/{file.name}"
 
     helper = mock.Mock(return_value=Reply("Done."))
-    with (
-        tempfile.TemporaryDirectory() as home,
-        tempfile.TemporaryDirectory() as dmi,
-        mock.patch.dict(os.environ, HOME=home, XDG_DATA_HOME=f"{home}/data"),
-        mock.patch("tuxly_brain.tools.runner.subprocess.run", Computer(replies)),
-        mock.patch.object(web, "get_json", _no_network),
-        mock.patch.object(download, "open_url", _no_network),
-        mock.patch.object(system_packages, "package_manager", lambda: "dnf"),
-        mock.patch.object(vendor_repositories, "package_manager", lambda: "dnf"),
-        mock.patch.object(system_packages, "ask_helper", helper),
-        mock.patch.object(vendor_repositories, "ask_helper", helper),
-        mock.patch.object(change_service, "ask_helper", helper),
-        mock.patch.object(config_files, "ask_helper", helper),
-        mock.patch.object(disk_health, "ask_helper", lambda *_, **__: Reply(NO_HEALTH)),
-        mock.patch.object(disk_health, "is_there", lambda _: True),
-        mock.patch.object(platform, "freedesktop_os_release", lambda: RELEASE),
-        mock.patch.object(platform, "release", lambda: "6.18.7-200.fc45.x86_64"),
-        mock.patch.object(config_files, "_read", read),
-        mock.patch.object(config_files, "_back_up", back_up),
-        mock.patch.object(machine_profile, "DMI", Path(dmi)),
-    ):
+    with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as dmi:
+        replaced = [
+            mock.patch.dict(os.environ, HOME=home, XDG_DATA_HOME=f"{home}/data"),
+            mock.patch("tuxly_brain.tools.runner.subprocess.run", Computer(replies)),
+            mock.patch.object(web, "get_json", _no_network),
+            mock.patch.object(download, "open_url", _no_network),
+            mock.patch.object(system_packages, "package_manager", lambda: "dnf"),
+            mock.patch.object(vendor_repositories, "package_manager", lambda: "dnf"),
+            mock.patch.object(system_packages, "ask_helper", helper),
+            mock.patch.object(vendor_repositories, "ask_helper", helper),
+            mock.patch.object(change_service, "ask_helper", helper),
+            mock.patch.object(config_files, "ask_helper", helper),
+            mock.patch.object(disk_health, "ask_helper", lambda *_, **__: Reply(NO_HEALTH)),
+            mock.patch.object(disk_health, "is_there", lambda _: True),
+            mock.patch.object(platform, "freedesktop_os_release", lambda: RELEASE),
+            mock.patch.object(platform, "release", lambda: "6.18.7-200.fc45.x86_64"),
+            mock.patch.object(config_files, "_read", read),
+            mock.patch.object(config_files, "_back_up", back_up),
+            mock.patch.object(machine_profile, "DMI", Path(dmi)),
+            mock.patch.object(python_environment, "find_interpreter", INTERPRETERS.get),
+        ]
         for name, text in DMI.items():
             (Path(dmi) / name).write_text(text)
-        yield
+        # One `with` can't hold this many.
+        with ExitStack() as stack:
+            for replacement in replaced:
+                stack.enter_context(replacement)
+            yield
 
 
 def judge(
