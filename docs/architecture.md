@@ -218,6 +218,24 @@ A change that has started can't be undone halfway. After a `stop`, there is no `
 
 Other programs running as the same user are not kept out, because they could read the token from the process that started the server.
 
+## Reading a project folder
+
+The `read_project` tool shows a model what kind of project is in a folder. The model asks for the folder, but Tuxly decides whether it may be read.
+
+**Only when the person pointed there.** The path or the name of the folder must be in a message that the person wrote in this chat. What the model says, or what a log or file says, doesn't count. "Look at `~/Projects/shop`" allows exactly that folder: not `~/Projects`, and not another folder called `shop` somewhere else. "My shop project" allows any folder called `shop`. The home folder itself, hidden folders and anything outside the home folder are always refused.
+
+This check has limits. Tuxly compares words and doesn't understand them, so "don't look at `~/Projects/shop`" also names the folder, and so does a path in a log that the person pastes. A folder whose name is an ordinary word, such as `work`, is named by any message with that word. The tool `list_folder`, which shows only names and sizes, doesn't have this check.
+
+**Only manifest files.** `manifests.py` lists the files that are read, such as `package.json`, `pyproject.toml`, `requirements.txt` and `Dockerfile`. Nothing else is opened, so `.env`, keys and credentials can't be read, whatever they are called. If the folder is a project, meaning that it has such a file or `.git`, the same files directly in its subfolders are read too. At most 12 manifest files of up to 64 KiB each are read, and the `pyvenv.cfg` of up to 5 virtual environments. Of other files, only the names are shown.
+
+**No way out of the folder.** Each file and folder is opened relative to the one it is in, which is already open, and never through a link. Exchanging one for a link in between doesn't help. Pipes, devices, and files that also have a name elsewhere are left out.
+
+**Secrets in manifests.** Only the useful fields of `package.json` and similar files are shown. Values in `ENV` lines and in `NAME=value`, sign-ins and most paths in web addresses, and long keys are hidden. This can't recognise every secret, for example a password in the middle of an ordinary command. All text from the files is marked at every line as data.
+
+**Virtual environments.** Tuxly looks where the link `bin/python` leads, and compares its version with the one the packages were installed for. This finds an interpreter that was removed or replaced by a new release. For that it looks whether the interpreter exists outside of the folder, but doesn't open it. Nothing is run, so a package that is missing or damaged is not noticed.
+
+**The list below the answer.** The tool returns which files it read, as `files_read` in its `ToolResult`. `Backend.ask` adds the list to the end of the answer itself, so it doesn't depend on the model. An answer that fails or is stopped has no list, but the check still shows which folder was read.
+
 ## Making a change
 
 1. The model asks for a change with a tool such as `change_service`. It can only ask.
