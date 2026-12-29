@@ -1,6 +1,6 @@
 # Architecture
 
-🚧 This describes the planned design. So far the desktop window, the local server, the tools, the backend interface, the Claude Agent SDK backend and the Ollama backend exist. In the diagram, dashed boxes are not built yet.
+🚧 This describes the planned design. So far the desktop window, the local server, the tools, the backend interface and the backends for the Claude Agent SDK, the Claude API and Ollama exist. In the diagram, dashed boxes are not built yet.
 
 ```mermaid
 flowchart TD
@@ -36,7 +36,7 @@ flowchart TD
     interface <--> api
 
     classDef planned stroke-dasharray: 5 5
-    class db,api planned
+    class db planned
 ```
 
 ## The parts
@@ -47,7 +47,7 @@ flowchart TD
 
 **Tools.** Functions that inspect the system, and some that change it after approval. Most do one job. `run_readonly` runs any command from `allowlist.yaml`, a reviewed list that says exactly which arguments each command may have.
 
-**Model backends.** Ollama runs a local model with no internet. The Claude backends provide a stronger model when the machine is online. The user chooses with `--offline` or `TUXLY_OFFLINE=1` when Tuxly starts, and `create_backend` in `cli.py` is the only place that decides. Tuxly never changes to another model by itself. [Offline use](offline.md) says how the offline model was chosen.
+**Model backends.** Ollama runs a local model with no internet. The Claude backends provide a stronger model when the machine is online. The user chooses with `--offline` or `TUXLY_OFFLINE=1` when Tuxly starts. Otherwise the user's own API key is used if there is one, and the Claude login if not. `create_backend` in `cli.py` is the only place that decides. Tuxly never changes to another model by itself. [Offline use](offline.md) says how the offline model was chosen.
 
 **Memory.** Tuxly's own SQLite file, `~/.local/share/tuxly/memory.db`, readable only by the user. It holds a profile of the computer, notes about past problems, and preferences. The model reads and adds to it through tools, but can't delete anything. The profile only has facts that rarely change, and is checked again after a distribution upgrade or 30 days. Current state is never remembered.
 
@@ -126,7 +126,7 @@ The brain sends:
 | Kind | Meaning |
 |---|---|
 | `offline` | The online model can't be reached |
-| `login` | The user has to log in first |
+| `login` | The user has to log in first, or the API key isn't accepted |
 | `internal` | Something is wrong inside Tuxly |
 | `other` | Anything else. The message explains it. |
 
@@ -217,6 +217,15 @@ A change that has started can't be undone halfway. After a `stop`, there is no `
 - **Origin.** Browsers say which page a request comes from. Only the Tauri window's origins are accepted: `tauri://localhost`, and `http://localhost:1420` in development. Programs that send no origin only need the token.
 
 Other programs running as the same user are not kept out, because they could read the token from the process that started the server.
+
+## The backend for an API key
+
+`backends/claude_api.py` uses the official `anthropic` package and runs the conversation with the tools itself, because each change waits for the user:
+
+- **The key** comes from `ANTHROPIC_API_KEY`, or else from `.env` in Tuxly's own folder. A `.env` in the folder where Tuxly was started is not read, because it could belong to someone else. The key is taken out of the environment, so that programs started by Tuxly don't get it. It is always sent to `api.anthropic.com`, whatever `ANTHROPIC_BASE_URL` says, and removed from error messages.
+- **Unfinished replies.** A tool only runs if the model really finished its request for it. If a reply was cut off or stopped by a safety check, nothing in it runs and the user gets an error.
+- **Trying again.** If the API can't be reached or is overloaded, the same request is sent up to two more times. That never happens once a part of the reply has arrived, because the text would appear twice. Tools that already ran are never repeated. When the API asks for a wait of more than 20 seconds, the user is told how long.
+- **Cost.** The instructions, tools and earlier steps are marked for the API's cache, which makes reading them again much cheaper. The tokens of every request are recorded in `Turn.usage`, also when it was stopped, as the basis for a spending cap.
 
 ## The offline backend
 

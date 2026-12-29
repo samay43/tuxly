@@ -77,11 +77,11 @@ Planned for the first version:
 
 ## Getting started
 
-**There is no version for users yet.** A user setup with your own API key, and packages that include the offline model, are planned.
+**There is no version for users yet.** Packages that include the offline model are planned.
 
 ### Developer setup
 
-This setup is for working on Tuxly only. It uses the developer's own local Claude login for testing.
+This setup is for working on Tuxly only. It uses the developer's own local Claude login for testing, or [your own API key](#your-own-api-key).
 
 You need Fedora, Ubuntu or Debian, Python 3.11 or newer, and an internet connection.
 
@@ -121,7 +121,15 @@ tuxly chat
 
 Passwords, keys and the contents of files are not meant to be stored. Notes are limited to one line, and text that looks like a secret is hidden first. The file stays on your computer, but when Tuxly uses its memory to answer a question, those parts are sent to the online model like any other result. See everything with `tuxly memory show`, and delete it with `tuxly memory clear`. Backups of your own files are in `~/.local/share/tuxly/backups`, and stay until you delete them. A chat is only kept until it ends.
 
-**API key:** the developer setup doesn't need one. If `ANTHROPIC_API_KEY` is set, it is used instead of the login and the API account is charged. Tuxly warns you when that is the case.
+<a id="your-own-api-key"></a>**Your own API key:** with a key for the Claude API, you need no other login. Create one at [platform.claude.com](https://platform.claude.com), and either set `ANTHROPIC_API_KEY` or put this line into a file called `.env` in the `tuxly` folder, which Git ignores:
+
+```bash
+ANTHROPIC_API_KEY=your-key
+```
+
+`chmod 600 .env` keeps other users of the computer from reading it. If there is a key, Tuxly uses it instead of the login, and says so in the terminal before it sends anything. **Every answer is charged to your API account**, and one question can take several requests. There is no spending cap in Tuxly yet, so set a limit at [platform.claude.com](https://platform.claude.com). The key is only sent to the Claude API. It isn't shown, logged or saved by Tuxly, and never reaches the window.
+
+The model is `claude-opus-5-6`, which costs about $4 per million tokens read and $20 per million written (December 2026, see [the price list](https://platform.claude.com/docs/en/about-claude/pricing)). It is one of the models for which Anthropic requires that what is sent is kept for 30 days. To use a cheaper or another model, set `TUXLY_API_MODEL`, for example to `claude-haiku-5-5`.
 
 **Desktop window:** [the app's README](app/README.md) explains how to set it up and start it.
 

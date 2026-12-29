@@ -623,6 +623,12 @@ def test_the_key_goes_to_the_api_and_nowhere_else(fake, commands, monkeypatch):
     assert KEY not in repr(vars(ClaudeApiBackend("other")))
 
 
+def test_a_key_of_an_unknown_kind_is_hidden_too(fake):
+    # The general rules for secrets don't know this one.
+    fake.replies = [problem(400, "invalid_request_error", "made.up.key is wrong")]
+    assert failure(key="made.up.key").message.endswith("Details: [hidden] is wrong")
+
+
 @pytest.mark.parametrize("key", [f"{KEY}\nX-Other: 1", f"{KEY} {KEY}", f"{KEY}é", "“key”"])
 def test_a_key_that_can_not_be_sent(fake, key):
     # The HTTP library would repeat the key in its error.
