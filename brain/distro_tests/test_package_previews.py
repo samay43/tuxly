@@ -57,8 +57,11 @@ def test_what_an_install_would_do(ran, manager):
 
 def test_the_source_and_size_are_shown(ran, manager, distribution):
     change = system_packages.system_packages("install", [NEW], "A test.")
-    name = {"fedora": "Fedora Linux", "ubuntu": "Ubuntu"}[distribution]
-    assert f"Everything is from {name}'s own repositories." in change.explanation
+    own = {
+        "fedora": "Everything is from Fedora Linux's own repositories.",
+        "ubuntu": "All of its sources are labelled as Ubuntu's own.",
+    }
+    assert own[distribution] in change.explanation
     _, _, incoming = preview(manager, "install", [NEW])
     assert all(package.name in change.details for package in incoming)
     # One line for each package, so none was read wrongly.

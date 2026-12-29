@@ -1,5 +1,6 @@
 """Installs and removes packages from the distribution's repositories, with dnf or apt."""
 
+import json
 import platform
 import re
 import shutil
@@ -51,6 +52,7 @@ IMPORTANT = re.compile(
     r"pipewire|wireplumber|ubuntu-desktop\S*)"
 )
 MAX_SHOWN = 15
+MAX_LABEL = 60
 # What the distributions run themselves: the IDs of Fedora's repositories, and the labels of
 # Ubuntu's and Debian's. Anything else was added to this computer, for example a vendor's.
 OWN_SOURCES = {
@@ -194,18 +196,23 @@ def is_own(source: str) -> bool | None:
     return any(part.partition(":")[0].strip() in own for part in source.split(","))
 
 
-def _where_from(incoming: list[Incoming]) -> str:
+def _where_from(manager: str, incoming: list[Incoming]) -> str:
     """A sentence about where the packages come from."""
     others: dict[str, set[str]] = {}
     for package in incoming:
         if is_own(package.source) is False:
             others.setdefault(package.source, set()).add(package.name)
     if others:
-        listed = "; ".join(f"{source} ({_some(names)})" for source, names in others.items())
+        # In quotes, because whoever runs a source for apt writes its label.
+        listed = "; ".join(
+            f"{json.dumps(source[:MAX_LABEL])} ({_some(names)})" for source, names in others.items()
+        )
         return (
             f"NOT everything is from {distribution()} itself. From a source added later: {listed}."
         )
     if incoming and all(is_own(package.source) for package in incoming):
+        if manager != "dnf":
+            return f"All of its sources are labelled as {distribution()}'s own."
         return f"Everything is from {distribution()}'s own repositories."
     return ""
 
@@ -221,7 +228,7 @@ def system_packages(operation: str, packages: list[str], reason: str) -> Change:
     names = ", ".join(packages)
     if operation == "install":
         explanation = f"Installs {names} from the repositories set up on this computer."
-        if source := _where_from(incoming):
+        if source := _where_from(manager, incoming):
             explanation += f" {source}"
         risk = "low"
         if removed:

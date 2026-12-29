@@ -26,6 +26,8 @@ API = f"https://{HOST}/api/v2"
 REPOSITORY = "https://dl.flathub.org/repo/"
 REMOTE_FILE = f"{REPOSITORY}flathub.flatpakrepo"
 APP_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){2,6}")
+# A version, an address or a runtime such as org.gnome.Platform/x86_64/50. It has no spaces.
+WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+~:/@_-]{0,79}")
 OPERATIONS = ("install", "remove")
 MAX_SEARCH = 60
 MAX_RESULTS = 8
@@ -63,6 +65,11 @@ def search_flathub(query: str) -> str:
     return section("Apps on Flathub, for flatpak_app", "\n".join(lines) or "None found.")
 
 
+def _word(value: Any) -> str:
+    """Something from Flathub inside a sentence of Tuxly's. It can't be a sentence itself."""
+    return value if isinstance(value, str) and WORD.fullmatch(value) else "unknown"
+
+
 def _size(value: Any) -> str:
     return human_size(value) if isinstance(value, int) and value > 0 else "an unknown size"
 
@@ -72,7 +79,7 @@ def about(app_id: str) -> str:
     entry = web.get_json(f"{API}/appstream/{app_id}", HOST)
     releases = entry.get("releases") if isinstance(entry, dict) else None
     newest = releases[0] if isinstance(releases, list) and releases else None
-    version = one_line(newest.get("version") if isinstance(newest, dict) else None)
+    version = _word(newest.get("version") if isinstance(newest, dict) else None)
     try:
         summary = web.get_json(f"{API}/summary/{app_id}", HOST)
     except ToolFailed:
@@ -87,9 +94,9 @@ def about(app_id: str) -> str:
         f"Size once installed: {_size(summary.get('installed_size'))}."
     )
     metadata = summary.get("metadata")
-    if isinstance(metadata, dict) and metadata.get("runtimeName"):
+    if isinstance(metadata, dict) and metadata.get("runtime"):
         text += (
-            f" It also needs {one_line(metadata['runtimeName'])}, which is shared between apps. "
+            f" It also needs {_word(metadata['runtime'])}, which is shared between apps. "
             f"If that isn't there yet, it takes {_size(metadata.get('runtimeInstalledSize'))} more."
         )
     return text
@@ -105,7 +112,7 @@ def verification(app_id: str) -> tuple[bool, str]:
             f"NOT verified on Flathub: someone other than its developer may package it. {size}"
         )
     owner = reply.get("website") or reply.get("login_name")
-    return True, f"Verified on Flathub{f' as {one_line(owner)}' if owner else ''}. {size}"
+    return True, f"Verified on Flathub{f' as {_word(owner)}' if owner else ''}. {size}"
 
 
 def _remote_command() -> list[list[str]]:
