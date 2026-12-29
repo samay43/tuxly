@@ -3,7 +3,6 @@
 It is opened for each use and closed again, so `tuxly memory clear` can simply delete it.
 """
 
-import os
 import sqlite3
 import time
 from collections.abc import Iterator
@@ -12,6 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ..storage import data_folder, make_private
 from .base import ToolFailed
 
 SCHEMA_VERSION = 1
@@ -54,21 +54,14 @@ class Note:
 
 
 def memory_path() -> Path:
-    data = os.environ.get("XDG_DATA_HOME", "")
-    # The XDG standard says to ignore a path that is not absolute.
-    base = Path(data) if data.startswith("/") else Path.home() / ".local/share"
-    return base / "tuxly" / "memory.db"
+    return data_folder() / "memory.db"
 
 
 @contextmanager
 def _open() -> Iterator[sqlite3.Connection]:
     path = memory_path()
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.parent.chmod(0o700)
-        # Created by hand first, because SQLite would let other users read it.
-        os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
-        path.chmod(0o600)
+        make_private(path)
         with closing(sqlite3.connect(path)) as database, database:
             # Overwrite deleted text instead of leaving it in the file.
             database.execute("PRAGMA secure_delete = ON")
