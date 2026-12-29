@@ -174,6 +174,12 @@ export function ApprovalCard({ approval, goal, onDecide }: ApprovalCardProps) {
         </span>
       </div>
       {body}
+      {waiting && request.not_logged && (
+        <p className="approval-difference">
+          <Icon name="warning" size={16} />
+          <span>This can’t be noted in the activity log. {revealHidden(request.not_logged)}.</span>
+        </p>
+      )}
       {waiting && high && (
         <p className="approval-warning">
           {isPlan
@@ -210,6 +216,12 @@ export function ApprovalCard({ approval, goal, onDecide }: ApprovalCardProps) {
           <PlanOutcome steps={approval.steps ?? []} />
         ) : (
           <Outcome approval={approval} needsRoot={needsRoot} />
+        )}
+        {approval.notLogged && (
+          <p className="approval-note">
+            How this ended is missing in the activity log. {revealHidden(approval.notLogged)}. That
+            doesn’t change what was done, so don’t do it again because of this.
+          </p>
         )}
       </div>
     </section>

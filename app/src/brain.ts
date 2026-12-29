@@ -42,6 +42,8 @@ export interface ChangeRequest {
   reason: string;
   /** What exactly changes, such as the lines of a file. Can be empty. */
   details: string;
+  /** Why the activity log can't note this. Missing if it can. */
+  not_logged?: string;
   /** Only for a step of a plan. */
   step?: {
     /** The `id` of the request for the plan. */
@@ -77,6 +79,7 @@ export interface PlanRequest {
   /** Written by the model. */
   goal: string;
   steps: PlannedStep[];
+  not_logged?: string;
 }
 
 export type ApprovalRequest = ChangeRequest | PlanRequest;
@@ -90,6 +93,45 @@ export interface PlanProgress {
   status: "running" | "done" | "unconfirmed" | "failed" | "declined";
   message: string;
   undo: string;
+}
+
+/** A change, a plan or a step of one in the activity log. */
+export interface LoggedAction {
+  id: string;
+  kind: "change" | "plan";
+  /** `running`: started, with no end so far. `unknown`: nobody saw how it ended. */
+  state:
+    | "waiting"
+    | "asking"
+    | "declined"
+    | "stopped"
+    | "not_run"
+    | "running"
+    | "done"
+    | "failed"
+    | "partial"
+    | "unknown";
+  /** The state in a sentence, without a full stop. */
+  summary: string;
+  /** The number of the step, or null if this is no step. */
+  step: number | null;
+  goal: string;
+  action: string;
+  command: string;
+  explanation: string;
+  risk: Risk | null;
+  needs_root: boolean;
+  reason: string;
+  result: string;
+  /** What the check after a step came to, or null without one. */
+  confirmed: boolean | null;
+  found: string;
+  undo: string;
+  old_version: string;
+  asked_at: string | null;
+  decided_at: string | null;
+  ended_at: string | null;
+  steps: LoggedAction[];
 }
 
 export type BrainEvent =
@@ -110,7 +152,14 @@ export type BrainEvent =
       id: string;
       outcome: "approved" | "denied" | "expired" | "stopped";
     }
-  | { type: "approval_result"; id: string; outcome: "done" | "failed" | "unknown"; text: string }
+  | {
+      type: "approval_result";
+      id: string;
+      outcome: "done" | "failed" | "unknown";
+      text: string;
+      /** Why the activity log doesn't have this end. Missing if it does. */
+      not_logged?: string;
+    }
   | PlanProgress
   | { type: "done"; answer: string }
   | { type: "error"; message: string; kind: ErrorKind }
@@ -128,11 +177,15 @@ export function startBrain(restart: boolean): Promise<Connection> {
   return invoke<Connection>("start_brain", { restart });
 }
 
-async function get<T>(connection: Connection, path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(`http://${connection.host}:${connection.port}${path}`, {
-    headers: { Authorization: `Bearer ${connection.token}` },
-    signal,
+function send(connection: Connection, path: string, options: RequestInit): Promise<Response> {
+  return fetch(`http://${connection.host}:${connection.port}${path}`, {
+    ...options,
+    headers: { ...options.headers, Authorization: `Bearer ${connection.token}` },
   });
+}
+
+async function get<T>(connection: Connection, path: string, signal: AbortSignal): Promise<T> {
+  const response = await send(connection, path, { signal });
   if (!response.ok) throw new Error(`${path} answered with status ${response.status}`);
   return (await response.json()) as T;
 }
@@ -148,6 +201,36 @@ export async function isHealthy(connection: Connection): Promise<boolean> {
 
 export function fetchSystem(connection: Connection): Promise<SystemInfo> {
   return get(connection, "/system", AbortSignal.timeout(20_000));
+}
+
+/** The last changes, newest first. Rejects with a text for the user. */
+export async function fetchActivity(connection: Connection): Promise<LoggedAction[]> {
+  let response: Response;
+  try {
+    response = await send(connection, "/activity", { signal: AbortSignal.timeout(10_000) });
+  } catch {
+    throw new Error("Couldn’t read the activity log. Use the refresh button to try again.");
+  }
+  const body = (await response.json()) as { actions?: LoggedAction[]; error?: string };
+  if (!body.actions) throw new Error(body.error ?? "Couldn’t read the activity log.");
+  return body.actions;
+}
+
+/** Writes the whole log to a file. Without `replace`, a file that is there stays as it is. */
+export async function exportLog(
+  connection: Connection,
+  path: string,
+  replace: boolean,
+): Promise<{ path: string } | { error: string; exists: boolean }> {
+  const response = await send(connection, "/activity/export", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path, replace }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const body = (await response.json()) as { path?: string; error?: string; exists?: boolean };
+  if (response.ok && body.path) return { path: body.path };
+  return { error: body.error ?? "The file was not written.", exists: body.exists ?? false };
 }
 
 export interface Answer {

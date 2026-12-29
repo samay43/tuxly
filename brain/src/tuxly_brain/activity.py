@@ -192,6 +192,7 @@ def _as_json(action: Action) -> dict[str, Any]:
         **values,
         "kind": kind,
         "state": action.state,
+        "summary": describe_state(action),
         "steps": list(map(_as_json, action.steps)),
     }
 

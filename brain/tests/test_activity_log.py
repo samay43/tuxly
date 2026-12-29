@@ -26,7 +26,7 @@ from test_plans import (
 )
 
 from tuxly_brain import activity, cli, server
-from tuxly_brain.backends.conversation import Conversation
+from tuxly_brain.backends import Backend, Done
 from tuxly_brain.tools import (
     TOOLS,
     Change,
@@ -542,7 +542,6 @@ def test_it_stays_when_the_memory_is_cleared(tool, monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda *_: "y")
     assert cli.main(["memory", "clear"]) == 0
     assert not memory_store.memory_path().exists()
-    Conversation()
     assert only().state == "done"
 
 
@@ -691,6 +690,7 @@ def test_recent_activity(client, system):  # noqa: F811
     assert plan["kind"] == "plan" and plan["state"] == "done"
     assert [step["state"] for step in plan["steps"]] == ["done", "done"]
     assert plan["steps"][0]["kind"] == "change"
+    assert plan["steps"][0]["summary"] == "Approved and done. The check confirmed it"
     assert not activity.NOT_SENT & plan["steps"][0].keys()
 
 
@@ -731,3 +731,26 @@ def test_the_window_only_writes_in_the_home_folder(client, home, tmp_path):
         response = client.post("/activity/export", json={"path": path})
         assert response.status_code == 400 and response.json()["exists"] is False, path
     assert list(outside.iterdir()) == []
+
+
+def test_the_window_hears_that_a_change_is_not_logged(home, tool):
+    class Changing(Backend):
+        async def _events(self, request):
+            yield Done((await request.run_tool("touch", {})).text)
+
+    log_path().mkdir(parents=True)
+    events = []
+    with (
+        TestClient(server.create_app(Changing(), TOKEN)) as client,
+        client.websocket_connect(f"/chat?token={TOKEN}") as websocket,
+    ):
+        websocket.send_json({"type": "ask", "question": "x", "chat": "a"})
+        while not events or events[-1]["type"] != "done":
+            events.append(websocket.receive_json())
+            if events[-1]["type"] == "approval":
+                decision = {"type": "decision", "id": events[-1]["id"], "approved": True}
+                websocket.send_json(decision)
+    [asked] = [event for event in events if event["type"] == "approval"]
+    [result] = [event for event in events if event["type"] == "approval_result"]
+    assert "can't be used" in asked["not_logged"] and "can't be used" in result["not_logged"]
+    assert result["outcome"] == "done" and result["text"] == "Fine."
