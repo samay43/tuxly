@@ -316,6 +316,11 @@ def test_instructions_leave_enough_room(fake):
     assert room > MAX_QUESTION_LENGTH + 1_000
 
 
+def test_a_tool_call_that_is_too_long_is_not_blamed_on_the_question(fake):
+    fake.replies = [edit("a", "b" * 50_000)]
+    assert failure().message == ollama.STEPS_TOO_LONG
+
+
 def test_long_results_are_shortened_and_the_question_stays(fake, commands):
     commands.reply("journalctl", stdout="old\n" + "x" * 7_000 + "\nnewest")
     fake.replies = [calls(("recent_logs", {}))] * 8 + [text("ok")]
@@ -605,6 +610,12 @@ def test_a_plan_without_an_approval_changes_nothing(fake, home):
         fake.replies = [plan("~/one", "~/two"), text("ok")]
         ask(approve=approve)
     assert list(home.iterdir()) == []
+
+
+def test_the_model_is_told_about_the_space_in_words_that_stay_as_they_are(fake):
+    fake.replies = [edit("a = '< |x|>'", "b"), text("ok")]
+    ask(approve=agree)
+    assert fake.chats[1]["messages"][-1]["content"] == f"Error: {ollama.NOT_THE_REAL_TEXT}"
 
 
 def test_a_space_from_tuxly_is_never_used_in_a_plan(fake, home):
