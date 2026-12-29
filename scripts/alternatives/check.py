@@ -65,31 +65,48 @@ def ask(url: str, missing: int | None = None) -> Any:
 
 @dataclass(frozen=True)
 class Source:
-    """Where packages are looked up. `find` returns None, or what is wrong with a package."""
+    """Where packages are looked up."""
 
     name: str
     known: str  # A package that is certainly there.
-    find: Callable[[str, bool], str | None]
+    find: Callable[[str], Any]  # What the source knows about a package, or None if it's missing.
+    # What is wrong with a package that exists, if anything. Gets its name, what was found, and
+    # whether the list calls it verified.
+    flaw: Callable[[str, Any, bool], str | None] = lambda name, found, verified: None
+
+    def problem(self, name: str, verified: bool) -> str | None:
+        found = self.find(name)
+        if found is None:
+            return f"is not in {self.name}"
+        return self.flaw(name, found, verified)
+
+    def make_sure(self) -> None:
+        """A source that says yes or no to everything would make any other answer worthless."""
+        if self.find(self.known) is None:
+            raise SourceDown(f"it says that even {self.known} doesn't exist")
+        if self.find(NO_SUCH_NAME) is not None:
+            raise SourceDown(f"it says that even {NO_SUCH_NAME} exists")
 
 
 def flathub() -> Source:
-    def find(app_id: str, verified: bool) -> str | None:
-        app = ask(f"{FLATHUB}/appstream/{quote(app_id)}", missing=404)
-        if app is None:
-            return "is not on Flathub"
-        if not isinstance(app, dict) or app.get("id") != app_id:
+    def find(app_id: str) -> Any:
+        app = ask(f"{FLATHUB}/appstream/{quote(app_id, safe='')}", missing=404)
+        if app is not None and (not isinstance(app, dict) or app.get("id") != app_id):
             raise SourceDown(f"it gave no clear answer about {app_id}")
-        if ask(f"{FLATHUB}/eol/message/{quote(app_id)}") is not None:
+        return app
+
+    def flaw(app_id: str, app: Any, verified: bool) -> str | None:
+        # An old app stays on Flathub, for example after it got a new ID.
+        if ask(f"{FLATHUB}/eol/message/{quote(app_id, safe='')}") is not None:
             return "gets no more updates on Flathub"
-        status = ask(f"{FLATHUB}/verification/{quote(app_id)}/status")
+        status = ask(f"{FLATHUB}/verification/{quote(app_id, safe='')}/status")
         if not isinstance(status, dict) or not isinstance(status.get("verified"), bool):
             raise SourceDown(f"it gave no clear answer about {app_id}")
-        if status["verified"] != verified:
-            now = "verified" if status["verified"] else "not verified"
-            return f"is {now} on Flathub, but the list says otherwise"
-        return None
+        if status["verified"] == verified:
+            return None
+        return f"has `verified: {str(verified).lower()}`, but Flathub says otherwise"
 
-    return Source("Flathub", "org.mozilla.firefox", find)
+    return Source("Flathub", "org.mozilla.firefox", find, flaw)
 
 
 def newest(versions: Iterable[str]) -> str:
@@ -106,14 +123,12 @@ def fedora() -> Source:
     except (KeyError, TypeError):
         raise SourceDown("it gave no clear answer about its releases") from None
 
-    def find(name: str, verified: bool) -> str | None:
-        # 400 is also its answer for a release that it doesn't know. `check` notices that.
+    def find(name: str) -> Any:
+        # 400 is also its answer for a release that it doesn't know. `make_sure` notices that.
         package = ask(f"{FEDORA}/f{version}/pkg/{quote(name, safe='')}", missing=400)
-        if package is None:
-            return f"is not in Fedora {version}"
-        if not isinstance(package, dict) or "repo" not in package:
+        if package is not None and (not isinstance(package, dict) or "repo" not in package):
             raise SourceDown(f"it gave no clear answer about {name}")
-        return None
+        return package
 
     return Source(f"Fedora {version}", "bash", find)
 
@@ -130,7 +145,7 @@ def ubuntu() -> Source:
     except (KeyError, TypeError):
         raise SourceDown("it gave no clear answer about its releases") from None
 
-    def find(name: str, verified: bool) -> str | None:
+    def find(name: str) -> list[str] | None:
         query = {
             "ws.op": "getPublishedBinaries",
             "binary_name": name,
@@ -147,17 +162,20 @@ def ubuntu() -> Source:
             ]
         except (KeyError, TypeError):
             raise SourceDown(f"it gave no clear answer about {name}") from None
-        if not versions:
-            return f"is not in Ubuntu {version} LTS"
+        return versions or None
+
+    def flaw(name: str, versions: Any, verified: bool) -> str | None:
         # Such as 1:1snap1-0ubuntu9.1 of firefox.
-        if any(re.match(r"(?:\d+:)?\d+snap\d", found) for found in versions):
-            return f"only fetches a snap in Ubuntu {version} LTS"
+        if any(re.match(r"(?:\d+:)?\d+snap\d", version) for version in versions):
+            return "only fetches a snap, which doesn't come from Ubuntu's own repositories"
         return None
 
-    return Source(f"Ubuntu {version} LTS", "bash", find)
+    return Source(f"Ubuntu {version} LTS", "bash", find, flaw)
 
 
+# By their key in the list
 SOURCES = {"flathub": flathub, "dnf": fedora, "apt": ubuntu}
+NAMES = {"flathub": "Flathub", "dnf": "Fedora", "apt": "Ubuntu"}
 Package = tuple[str, bool]
 
 
@@ -178,17 +196,9 @@ def check(key: str, wanted: dict[Package, list[str]]) -> tuple[list[str], str]:
     wrong = []
     try:
         source = SOURCES[key]()
-
-        def make_sure() -> None:
-            """A source that says yes or no to everything would make any answer worthless."""
-            if (problem := source.find(source.known, True)) and " not in " in problem:
-                raise SourceDown(f"it says that even {source.known} {problem}")
-            if source.find(NO_SUCH_NAME, False) is None:
-                raise SourceDown(f"it says that even {NO_SUCH_NAME} exists")
-
-        make_sure()
+        source.make_sure()
         with ThreadPoolExecutor(AT_ONCE) as pool:
-            questions = [pool.submit(source.find, *package) for package in wanted]
+            questions = [pool.submit(source.problem, *package) for package in wanted]
             try:
                 answers = [question.result() for question in questions]
             except SourceDown:
@@ -196,8 +206,8 @@ def check(key: str, wanted: dict[Package, list[str]]) -> tuple[list[str], str]:
                 raise
         # Only a source that still works, and says the same again, is believed.
         for package, answer in zip(wanted, answers, strict=True):
-            if answer and (answer := source.find(*package)):
-                make_sure()
+            if answer and (answer := source.problem(*package)):
+                source.make_sure()
                 wrong += [f"{where}: {package[0]} {answer}" for where in wanted[package]]
     except SourceDown as error:
         return wrong, str(error)
@@ -219,14 +229,14 @@ def main(arguments: list[str] | None = None) -> int:
     with ThreadPoolExecutor(len(SOURCES)) as pool:
         results = dict(zip(lists, pool.map(check, lists, lists.values()), strict=True))
     wrong = [text for texts, _ in results.values() for text in texts]
-    down = {key: problem for key, (_, problem) in results.items() if problem}
+    down = {NAMES[key]: problem for key, (_, problem) in results.items() if problem}
     for text in wrong:
         print(f"WRONG     {text}")
-    for key, problem in down.items():
-        print(f"NO ANSWER {key}: {problem}")
+    for name, problem in down.items():
+        print(f"NO ANSWER {name}: {problem}")
     if down:
         print(
-            f"Network problem: the {', '.join(down)} packages could not all be checked. This "
+            f"Network problem: the packages of {', '.join(down)} could not all be checked. This "
             "doesn't mean that one is missing. Run this again later."
         )
     if wrong:
