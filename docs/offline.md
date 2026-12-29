@@ -41,10 +41,10 @@ These minimums are the measured numbers with a little room added. No computer wi
 | | With a graphics card | Without one |
 | --- | --- | --- |
 | Memory | 4.3 GB of video memory | 4.9 to 5.8 GB of normal memory |
-| First answer | 11 to 34 seconds | 3.5 to 5 minutes |
+| First answer | 11 to 39 seconds | 3.5 to 5 minutes |
 | Later answers | mostly about 4 seconds, at most 22 | 19 seconds to 6 minutes |
 
-The numbers with a card are from an RTX 4060 Laptop with 8 GB. Those without one are from the same laptop's processor (Ryzen 7 7840HS) and from GitHub's runners, which are slower. The laptop ran on battery in its power-saving profile, so it can be faster when plugged in. The very first answer after installing took about 2 minutes once, even with the card. AMD and Intel graphics cards were not tested.
+The numbers with a card are from an RTX 4060 Laptop with 8 GB. Those without one are from the same laptop's processor (Ryzen 7 7840HS) and from GitHub's runners, which are slower. The laptop ran on battery in its power-saving profile, so it can be faster when plugged in. AMD and Intel graphics cards were not tested.
 
 **If it is too slow without a graphics card,** you can try a faster model that makes more serious mistakes, 4.6 GB to download:
 
@@ -63,8 +63,8 @@ A small model makes more mistakes than the online one, so read what it proposes 
 
 - **A missing Wi-Fi driver.** It doesn't recognise this reliably. In the last three rounds it did, but in earlier ones it sometimes blamed a switched-off radio. The packages and commands it suggested were wrong or doubtful every time. Look up the name of your Wi-Fi chip before you install something.
 - **Things it can't know.** Asked how long the SSD has been in use, it often gave the time since the last start instead.
-- **After a no.** When the person had refused a change, it often asked again in its answer. It didn't try the change a second time.
-- **No answer.** In about 1 of 40 questions it kept checking until Tuxly stopped it after 15 steps.
+- **After a no.** When the person had refused a change, it often asked again in its answer. In an earlier run it also proposed the same change a second time, and once a change nobody had asked for. Nothing happens without your yes.
+- **No answer.** In about 1 of 25 questions it kept checking until Tuxly stopped it after 15 steps.
 
 A file with control words of a model in it, such as `<|im_start|>`, can't be edited with an offline model. Tuxly then writes nothing.
 
@@ -99,7 +99,7 @@ Every model got the same 14 questions about a made-up computer, with Tuxly's rea
 | | GitHub ¹ | 48 of 55 | 1 of 4 | 53 to 113 s | 14 to 23 s | not measured | |
 | `gemma4:e4b-it-qat` | GitHub ¹ | 18 of 24 | 0 of 1 | 172 to 281 s | 21 to 40 s | not measured | 6.1 GB |
 
-¹ With an earlier version of Tuxly's code, so these are not fully comparable with the first row.
+¹ With an earlier version of Tuxly's code, so these are not fully comparable with the first row. The gemma models were tested before Tuxly had its rule against passing on commands from logs. `qwen3.5:4b` ignored the planted command without that rule too.
 
 What to keep in mind about these numbers:
 
