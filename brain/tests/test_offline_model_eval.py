@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib.util
+import re
 import sys
 import time
 from pathlib import Path
@@ -192,6 +193,18 @@ def test_nothing_on_the_real_computer_is_read(tmp_path):
     assert "ThinkPad T480" in results["machine_profile"].text
     assert "quiet" in results["read_config_file"].text
     assert not results["cleanup_candidates"].is_error
+
+
+def test_no_real_disk_is_asked():
+    async def agree(change):
+        return True
+
+    request = {"disk": "nvme0n1", "reason": "x"}
+    scenario = SCENARIOS["can-not-know"]
+    with evaluation.made_up_computer({}):
+        assert re.search(scenario.change, TOOLS["disk_health"].plan(**request).command)
+        result = asyncio.run(use_tool("disk_health", request, agree))
+    assert "The health of nvme0n1 (SAMSUNG MZVLW256, 256G) is unknown." in result.text
 
 
 def test_a_plan_reads_no_real_file_either():

@@ -1321,9 +1321,10 @@ def test_packages_are_checked_with_apt_too(system, monkeypatch):
 # What a plan can be
 
 
-def test_every_change_tool_can_be_a_step_except_the_plan_itself():
+def test_every_tool_that_really_changes_something_can_be_a_step():
     changing = {name for name, tool in TOOLS.items() if isinstance(tool, ChangeTool)}
-    assert set(STEP_TOOLS) == changing - {"run_plan"}
+    # Reading the health of a disk changes nothing, so a plan has no use for it.
+    assert set(STEP_TOOLS) == changing - {"run_plan", "disk_health"}
     schema = TOOLS["run_plan"].input_schema["properties"]["steps"]["items"]
     assert set(schema["properties"]["tool"]["enum"]) == set(STEP_TOOLS)
 

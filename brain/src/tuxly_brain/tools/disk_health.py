@@ -121,7 +121,9 @@ def disk_health(disk: str, reason: str) -> Change:
         except NothingDone:
             raise
         except ToolFailed as error:
+            # The helper's words are about changes, and nothing is changed here.
             why = str(error).removeprefix("The change failed. ")
+            why = why.removesuffix(" Check whether the change was made.")
             raise ToolFailed(
                 f"The health of {shown} could not be read. {why}\n{NOT_KNOWN}"
             ) from None
@@ -261,8 +263,10 @@ def explain(shown: str, code: int, report: dict[str, Any]) -> str:
         return "\n".join([f"The health of {shown} is unknown. {why}", NOT_KNOWN, *said])
 
     findings = _look(code, report)
-    has_details = _part(report, "ata_smart_attributes", "table") or _part(
-        report, "nvme_smart_health_information_log"
+    has_details = (
+        _part(report, "ata_smart_attributes", "table")
+        or _part(report, "nvme_smart_health_information_log")
+        or _part(report, "scsi_grown_defect_list") is not None
     )
     incomplete = bool(code & PARTLY_READ) or not has_details
     if findings.failing:

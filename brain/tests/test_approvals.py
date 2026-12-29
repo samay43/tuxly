@@ -5,6 +5,7 @@ import os
 import pty
 import subprocess
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -149,6 +150,8 @@ def test_only_change_tools_can_change_something():
         "clone_repository",
         "create_folder",
         "developer_packages",
+        # Changes nothing, but also needs a yes and root.
+        "disk_health",
         "download_file",
         "edit_config_file",
         "flatpak_app",
@@ -364,11 +367,11 @@ def typed(monkeypatch):
 CHANGE = Change("systemctl restart x.service", "Restarts x.", "low", True, lambda: "", "Because.")
 
 
-def ask_in_terminal(typed, text, before=""):
+def ask_in_terminal(typed, text, before="", change=CHANGE):
     async def ask():
         typed(before)
         approve = terminal.terminal_approval()
-        task = asyncio.create_task(approve(CHANGE))
+        task = asyncio.create_task(approve(change))
         await asyncio.sleep(0.05)
         typed(text)
         return await asyncio.wait_for(task, 5)
@@ -394,6 +397,14 @@ def test_only_y_approves_in_the_terminal(typed, capsys, text, approved):
     for part in ("systemctl restart x.service", "Restarts x.", "Because.", "low", "[y/N]"):
         assert part in shown
     assert ("Not changed." in shown) is not approved
+
+
+def test_reading_is_not_called_a_change(typed, capsys):
+    reading = replace(CHANGE, only_reads=True)
+    assert ask_in_terminal(typed, "n\n", change=reading) is False
+    shown = capsys.readouterr().err
+    assert "Read it? [y/N]" in shown and "password" in shown and "Not read." in shown
+    assert "change" not in shown.lower()
 
 
 def test_keys_typed_before_the_question_do_not_count(typed):

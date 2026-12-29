@@ -195,6 +195,7 @@ def test_the_shown_change_is_made_after_yes(client, disk, backend):
             "needs_root": True,
             "reason": "You asked for it.",
             "details": "+ one\n+ two",
+            "only_reads": False,
         }
         assert disk.files() == []
 

@@ -251,6 +251,7 @@ The helper is the only part that runs as root. It doesn't trust Tuxly, because a
 | Start, stop, restart, enable or disable a service | Services, sockets and timers only. Not the ones that open a root shell or turn the computer off. |
 | Write a file | `/etc/hosts`, `/etc/default/grub`, and files in `NetworkManager/conf.d` and `systemd/logind.conf.d`. The content is checked, the old version is backed up, and nothing is written if the file changed since it was shown. |
 | Rebuild the boot menu, reload systemd | No options |
+| Read the health of a disk | Only the name of a disk that is in the computer now. Always the same options, which only read. Changes nothing. |
 
 Files that could start programs as root, such as systemd units, udev rules or `sudoers`, can't be written. Reloading systemd has no tool yet.
 
@@ -266,6 +267,27 @@ Everything else runs as the user, without the helper:
 | Download a file | `https://` from the same websites, into `~/Downloads`. Never overwrites, opens or runs anything. |
 
 For system packages, the user also sees what else would be installed or removed, as worked out by dnf or apt. The path of each config file backup is saved as a note in Tuxly's memory.
+
+## Disk health
+
+Disks keep a report about themselves, called SMART. Only root may read it, so `disk_health` goes through the helper like a change does, although it changes nothing.
+
+**Asked first.** Without a question, the system's password prompt would appear for no visible reason. So the user first sees the command and why a password is needed, marked as reading and not as a change. What can be known without root is checked before that: whether the disk exists, whether it can have such a report, and whether `smartctl` is installed.
+
+**Only reads.** The helper always runs `smartctl` with the same options. None of them starts a test or changes a setting, and a disk that reports it is asleep is not woken up.
+
+**No serial numbers.** The helper passes on a fixed list of values, and nothing that identifies the disk. Serial numbers never leave it.
+
+**What Tuxly makes of it.** The exit code of `smartctl` is a set of bits, and each has its own meaning:
+
+| Result | When | Advice |
+|---|---|---|
+| Unknown | The disk was not opened, is asleep, has no report, or gave no overall result | Nothing is known, neither good nor bad |
+| Failing | The disk says so itself | Back up now, and plan to replace it |
+| Warning signs | Damaged or unreadable places, a value at its limit, a self-test with errors, or an SSD past its expected life | Back up soon, and check again |
+| No warning signs | Everything else. If only a part could be read, Tuxly says so. | Keep a backup in any case, because some disks fail without a warning |
+
+Errors in the disk's log and on the cable are mentioned, but alone they are not called a sign of a failing disk.
 
 ## Plans
 

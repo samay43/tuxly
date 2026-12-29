@@ -130,9 +130,11 @@ def terminal_approval() -> Approve | None:
     async def approve(change: Change | Plan) -> bool:
         if isinstance(change, Plan):
             shown, question = describe_plan(change), "Start this plan?"
+            refused = "Not changed."
         elif isinstance(change, Change):
             shown = describe(change)
             question = "Read it?" if change.only_reads else "Make this change?"
+            refused = "Not read." if change.only_reads else "Not changed."
         else:
             # What can't be shown can't be approved.
             return False
@@ -141,7 +143,7 @@ def terminal_approval() -> Approve | None:
             _forget_typed_keys()
             print(f"\n{question} [y/N] ", end="", file=sys.stderr, flush=True)
             approved = (await _read_line()).strip().lower() in YES
-            print("Working on it..." if approved else "Not changed.", file=sys.stderr)
+            print("Working on it..." if approved else refused, file=sys.stderr)
             return approved
 
     return approve
