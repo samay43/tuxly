@@ -380,7 +380,7 @@ A plan has an entry, and so does each of its steps from the beginning. For a ste
 - If the question is in the log but the start can't be added, the change is not made. The log would go on saying that nothing had happened.
 - If the end can't be saved, the result stays what it is. The user and the model are told that it is missing in the log, and the model also that this is no reason to make the change again. The log says "started", and never "done".
 
-**What is left out.** Text that looks like a secret is hidden before anything is saved, and once more in an export. The lines of an edited file are never saved, only how many there were. Long output is shortened to its end. The log keeps the last 2,000 changes and plans, and a plan goes together with its steps.
+**What is left out.** Text that looks like a secret is hidden before anything is saved, and once more in an export. The lines of an edited file are never saved, only how many there were. Of a very long result, only the end is saved, and of a very long list of what changes, only the beginning. The log keeps the last 2,000 changes and plans, and a plan goes together with its steps.
 
 **The file** has permissions for the user only, and so does the journal that SQLite puts next to it. It has a version number. A file from a newer Tuxly is left alone, and the user is told. The model has no tool to read or change the log.
 
