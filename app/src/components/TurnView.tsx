@@ -1,5 +1,13 @@
 import type { ErrorKind } from "../brain";
-import { commandOf, hasUnknownChange, openApproval, type ToolRun, type Turn } from "../chat";
+import {
+  type Approval,
+  commandOf,
+  hasUnknownChange,
+  openApproval,
+  planOf,
+  type ToolRun,
+  type Turn,
+} from "../chat";
 import { capitalize, formatDuration } from "../format";
 import { ApprovalCard } from "./ApprovalCard";
 import { Icon } from "./Icon";
@@ -10,6 +18,7 @@ const TOOL_ICONS = {
   done: "check",
   failed: "cross",
   skipped: "dash",
+  partial: "warning",
   stopped: "dash",
 } as const;
 
@@ -42,6 +51,7 @@ function ToolLine({ tool }: { tool: ToolRun }) {
         {tool.status === "running" && "…"}
         {tool.status === "failed" && " — didn’t work"}
         {tool.status === "skipped" && " — not done"}
+        {tool.status === "partial" && " — stopped early"}
         {tool.status === "stopped" && " — stopped"}
       </span>
       {tool.durationMs !== undefined && tool.status !== "skipped" && (
@@ -49,6 +59,11 @@ function ToolLine({ tool }: { tool: ToolRun }) {
       )}
     </li>
   );
+}
+
+function goalOf(turn: Turn, approval: Approval): string | undefined {
+  const plan = planOf(turn, approval)?.request;
+  return plan?.kind === "plan" ? plan.goal : undefined;
 }
 
 interface TurnViewProps {
@@ -75,6 +90,7 @@ export function TurnView({ turn, onDecide, onRetry }: TurnViewProps) {
         <ApprovalCard
           key={approval.id}
           approval={approval}
+          goal={goalOf(turn, approval)}
           onDecide={(approved) => onDecide(approval.id, approved)}
         />
       ))}

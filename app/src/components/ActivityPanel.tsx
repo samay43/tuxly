@@ -5,6 +5,7 @@ function result(tool: ToolRun): string {
   if (tool.status === "running") return "Running…";
   if (tool.status === "stopped") return "Stopped";
   if (tool.status === "skipped") return "Not done";
+  if (tool.status === "partial") return "Stopped early";
   const duration = tool.durationMs === undefined ? "" : formatDuration(tool.durationMs);
   return tool.status === "failed" ? `Failed · ${duration}` : duration;
 }

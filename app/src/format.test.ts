@@ -85,3 +85,20 @@ test("waiting times are in words", () => {
   expect(formatWait(60)).toBe("1 minute");
   expect(formatWait(5)).toBe("5 seconds");
 });
+
+test("a pile of accents can't cover the lines around it", () => {
+  expect(revealHidden(`rm${"\u0301".repeat(3)} x`)).toBe("rm[U+0301][U+0301][U+0301] x");
+  expect(revealHidden(`a${"\u0e49".repeat(8)}`)).toBe(`a${"[U+0E49]".repeat(8)}`);
+});
+
+test.each([
+  ["Vietnamese", "Tiếng Việt".normalize("NFD")],
+  ["Hindi", "ज़िंदगी".normalize("NFD")],
+  ["Hebrew", "בְּרֵאשִׁ֖ית"],
+  ["Arabic", "مُحَمَّدٌ"],
+  ["Thai", "ที่นี่ น้ำ"],
+  ["Burmese", "မြန်မာ ကြောင့်"],
+  ["Tibetan", "བསྒྲུབས"],
+])("%s stays readable", (_, text) => {
+  expect(revealHidden(text)).toBe(text);
+});

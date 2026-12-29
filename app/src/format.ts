@@ -31,17 +31,31 @@ export function capitalize(text: string): string {
 
 /** Whatever has no shape of its own, apart from the normal space, tab and new line. */
 const INVISIBLE = /(?![ \t\n])[\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+/** Accents and the like, which the browser draws on top of the letter before them. */
+const MARKS = /\p{M}{3,}/gu;
+/** Marks that fit any letter. No language needs three of them, but Hindi needs three of its own. */
+const GENERAL_MARK = /\p{Script=Inherited}/gu;
+/** Burmese and Tibetan have up to five. */
+const MANY_MARKS = 6;
 /** In columns. Wider than the gaps in a list of packages. */
 const WIDE_GAP = 80;
 
+function codeOf(char: string): string {
+  return `[U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`;
+}
+
 /**
  * Text that the user decides about, with everything shown that could hide or disguise a part of
- * it: invisible characters, ones that turn the direction around, and gaps that push the rest away.
+ * it: invisible characters, ones that turn the direction around, piles of accents that cover the
+ * lines around them, and gaps that push the rest away.
  */
 export function revealHidden(text: string): string {
   return text
-    .replace(INVISIBLE, (char) => {
-      return `[U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`;
+    .replace(INVISIBLE, codeOf)
+    .replace(MARKS, (marks) => {
+      const chars = [...marks];
+      const general = marks.match(GENERAL_MARK)?.length ?? 0;
+      return general >= 3 || chars.length >= MANY_MARKS ? chars.map(codeOf).join("") : marks;
     })
     .replace(/[ \t]{10,}/g, (gap) => {
       const width = gap.length + 7 * (gap.split("\t").length - 1);
