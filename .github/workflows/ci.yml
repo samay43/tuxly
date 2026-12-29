@@ -60,6 +60,9 @@ jobs:
       - name: Run the real read-only commands
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: scripts/distro-tests.sh commands
+      - name: Run the commands of the guide
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: scripts/distro-tests.sh guide
 
   app:
     name: App (frontend)
