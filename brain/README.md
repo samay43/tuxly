@@ -23,6 +23,8 @@ pytest
 
 - `src/tuxly_brain/cli.py`: the `tuxly` command
 - `src/tuxly_brain/server.py`: the local server for the desktop window
+- `src/tuxly_brain/chat_store.py`: the file with the saved chats
+- `src/tuxly_brain/chat_history.py`: saves chats while they happen, and tells the model what was said in a reopened one
 - `src/tuxly_brain/tools/`: the tools, the registry that lists them, and Tuxly's memory
 - `src/tuxly_brain/backends/`: the backend interface, the conversation of a chat, and the backends: `agent_sdk.py` (online) and `ollama.py` (offline)
 - `src/tuxly_brain/tools/plans.py`: carries out several changes as one plan
@@ -62,7 +64,7 @@ Follow-up questions on the same connection see the earlier ones. Send `{"type": 
 
 ## Testing with a separate memory
 
-Set `XDG_DATA_HOME` to a temporary folder to keep your own memory out of it:
+Set `XDG_DATA_HOME` to a temporary folder to keep your own memory and chats out of it:
 
 ```bash
 XDG_DATA_HOME=$(mktemp -d) tuxly ask "which Wi-Fi chip do I have?"
