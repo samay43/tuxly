@@ -7,6 +7,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 ### Added
 
 - "Coming from Windows", a guide with five short chapters for programmers who are new to Linux: files, the terminal, installing software, permissions and dev tools. Its commands are run on Fedora and Ubuntu for every change.
+- Offline answers: with `--offline` or `TUXLY_OFFLINE=1`, `tuxly ask`, `tuxly chat` and `tuxly serve` use a model on your computer through Ollama. Nothing is sent to an online model. [Offline use](docs/offline.md) says which model, why, and what your computer needs.
 - Approve or deny changes in the window. A card in the chat shows the exact command, what it does, the model's reason and the risk, and stays there with what came of it. No answer within 10 minutes, Stop, or closing the window means no.
 - Plans for requests that need several changes, such as setting up a Python development environment, in the window and in the terminal. Tuxly shows all steps with their risk and how to undo them, asks before each one, checks that it worked, and stops at the first problem. What was done is saved as a note, with how to undo it.
 - Install and remove software, each time after approval: system packages with dnf or apt, Flathub apps, and pip, npm and cargo packages for your user. VS Code and Chrome can be installed from their vendors' own repositories.
@@ -40,5 +41,6 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 - On Ubuntu, the plan for installing or removing packages no longer leaves out lines with a package name such as `fakeroot`.
 - The plan no longer starts with apt's "Solving dependencies..." line.
 - Tuxly no longer offers `flatpak info` with the options `--app` and `--runtime`, which Flatpak doesn't have there.
+- Badly formed requests from a model, such as a number where a list belongs, no longer stop the answer. The model gets an error and can try again.
 
 [Unreleased]: https://github.com/samay43/tuxly/commits/main
