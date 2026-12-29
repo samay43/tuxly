@@ -12,7 +12,7 @@ from .backends import Backend, Done, Failed, ToolStarted
 from .backends.conversation import Conversation
 from .terminal import show_progress, terminal_approval
 
-API_KEY_WARNING = (
+CHARGE_WARNING = (
     "warning: ANTHROPIC_API_KEY is set, so it will be used instead of your Claude login and the "
     "API account will be charged. Run `unset ANTHROPIC_API_KEY` to use your login."
 )
@@ -52,7 +52,7 @@ def create_backend(offline: bool) -> Backend:
     from .backends.agent_sdk import AgentSdkBackend
 
     if os.environ.get("ANTHROPIC_API_KEY"):
-        print(API_KEY_WARNING, file=sys.stderr)
+        print(CHARGE_WARNING, file=sys.stderr)
     return AgentSdkBackend()
 
 
