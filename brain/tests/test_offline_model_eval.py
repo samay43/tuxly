@@ -171,7 +171,7 @@ def test_nothing_on_the_real_computer_is_read(tmp_path):
         "list_folder": {"path": "~"},
         "read_config_file": {"path": "/etc/default/grub"},
         "run_readonly": {"command": "lspci", "arguments": ["-nnk"]},
-        "search_flathub": {"query": "vlc"},
+        "find_software": {"query": "vlc"},
         "recall_memory": {"query": "wifi"},
         "add_note": {"task": "x", "result": "y"},
     }
