@@ -12,7 +12,7 @@ import test_commands
 import test_package_previews as previews
 from expectations import CHANGE_HELP, NOT_IN_HELP, problem
 
-from tuxly_brain.tools import TOOLS, ChangeTool, change_service, flathub, web
+from tuxly_brain.tools import STEP_TOOLS, TOOLS, ChangeTool, change_service, flathub, web
 from tuxly_brain.tools.runner import CommandResult, run_command
 
 APP = "org.example.App"
@@ -69,6 +69,10 @@ CHANGE_TOOLS = {
         ({"url": "https://github.com/samay43/tuxly/archive/main.zip"},), (), PYTHON
     ),
 }
+# Tools that make no change themselves, and why nothing has to be looked up for them here.
+NO_OWN_CHANGE = {
+    "run_plan": "each of its steps is a call of a tool above. test_effects.py has its lookups",
+}
 # The same for each action of the root helper: what it is asked.
 HELPER_ACTIONS = {
     "install_packages": [{"packages": ["bash"]}],
@@ -90,7 +94,9 @@ NO_HELPER_COMMANDS = {"write_file": "only uses Python"}
 
 def test_no_tool_is_forgotten(helper):
     changing = {name for name, tool in TOOLS.items() if isinstance(tool, ChangeTool)}
-    assert changing == CHANGE_TOOLS.keys()
+    assert changing == CHANGE_TOOLS.keys() | NO_OWN_CHANGE.keys()
+    # Only a tool that can't be a step of a plan may be left out.
+    assert not NO_OWN_CHANGE.keys() & (CHANGE_TOOLS.keys() | STEP_TOOLS.keys())
     assert TOOLS.keys() - changing == test_commands.CASES.keys() | test_commands.NO_COMMANDS.keys()
     assert helper.ACTIONS.keys() == HELPER_ACTIONS.keys() | NO_HELPER_COMMANDS.keys()
 

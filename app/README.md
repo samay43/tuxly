@@ -51,6 +51,7 @@ After a change in `src-tauri/`, also run `cargo fmt --check` and `cargo clippy` 
 - `src/brain.ts`: the requests and messages that go to the brain
 - `src/useBrain.ts`: starts the brain and watches that it is still running
 - `src/chat.ts`, `src/useChat.ts`: turn the brain's events into the chat on screen
+- `src/plan.ts`: follows the steps of a plan
 - `src/follow.ts`, `src/useFollow.ts`: keep the end of the chat in view
 - `src/components/`: what you see
 - `src/styles.css`: all colours and sizes, for light and dark
@@ -62,8 +63,10 @@ Everything on screen comes from the brain. If it doesn't provide a value, the wi
 
 When the brain wants to change something, the chat shows a card with **Approve** and **Deny**, `src/components/ApprovalCard.tsx`. The window only passes on the decision. The brain checks it, and [the message format](../docs/architecture.md#asking-for-approval) explains how. Rules for the card:
 
-- Text in it is always plain text, and none of it can be out of sight: invisible characters and wide gaps are shown in words, long lines wrap, and a box that scrolls says so.
+- Text in it is always plain text, and none of it can be out of sight: invisible characters, piles of accents and wide gaps are shown in words, long lines wrap, and a box that scrolls says so. `src/components/PlainText.tsx` has the parts for that, so use them for everything that comes from the brain.
 - It never takes the focus by itself, and **Approve** does nothing for a moment after the card appears, so a key or click meant for something else can't approve.
 - A card without a decision never stays open when the answer ends.
+
+A plan gets the same card with another body, `src/components/PlanBody.tsx`. Approving it changes nothing yet: each step gets a card of its own, which names the plan and says what is different from it. The card of the plan stays and shows how each step went. The two say different things on purpose. The card of a change has what the tool reported, and the plan has what Tuxly's check found. If the answer ends in the middle, the plan only claims what is known.
 
 A new kind of request needs its fields in `ApprovalRequest` in `src/brain.ts`, and a body in the card.

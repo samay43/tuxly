@@ -29,20 +29,68 @@ export interface SystemInfo {
 /** Why there is no answer. */
 export type ErrorKind = "offline" | "login" | "internal" | "other";
 
+export type Risk = "low" | "medium" | "high";
+
 /** What the user is asked to approve. Another kind gets its own fields here, and its own card. */
 export interface ChangeRequest {
   kind: "change";
   command: string;
   explanation: string;
-  risk: "low" | "medium" | "high";
+  risk: Risk;
   needs_root: boolean;
   /** Written by the model, unlike everything else here. */
   reason: string;
   /** What exactly changes, such as the lines of a file. Can be empty. */
   details: string;
+  /** Only for a step of a plan. */
+  step?: {
+    /** The `id` of the request for the plan. */
+    plan: string;
+    number: number;
+    total: number;
+    /** What is not as the plan showed it. Empty if nothing is. */
+    difference: string;
+  };
 }
 
-export type ApprovalRequest = ChangeRequest;
+/** Every text is written by Tuxly, except `reason`. */
+export interface PlannedStep {
+  action: string;
+  /** Empty, with `risk` null, if this can't be known before the step in `waits_for` is done. */
+  command: string;
+  explanation: string;
+  risk: Risk | null;
+  needs_root: boolean;
+  reason: string;
+  details: string;
+  /** What Tuxly checks afterwards, and what it can't check. */
+  expected: string;
+  unchecked: string;
+  undo: string;
+  backup_first: boolean;
+  waits_for: number | null;
+}
+
+/** A yes changes nothing yet, because every step is asked about again. */
+export interface PlanRequest {
+  kind: "plan";
+  /** Written by the model. */
+  goal: string;
+  steps: PlannedStep[];
+}
+
+export type ApprovalRequest = ChangeRequest | PlanRequest;
+
+/** How far a plan is. `id` belongs to the request for the plan. */
+export interface PlanProgress {
+  type: "plan_step";
+  id: string;
+  number: number;
+  /** `unconfirmed`: the change was made, but the check didn't find what it should have led to. */
+  status: "running" | "done" | "unconfirmed" | "failed" | "declined";
+  message: string;
+  undo: string;
+}
 
 export type BrainEvent =
   | { type: "text"; text: string }
@@ -63,6 +111,7 @@ export type BrainEvent =
       outcome: "approved" | "denied" | "expired" | "stopped";
     }
   | { type: "approval_result"; id: string; outcome: "done" | "failed" | "unknown"; text: string }
+  | PlanProgress
   | { type: "done"; answer: string }
   | { type: "error"; message: string; kind: ErrorKind }
   | { type: "stopped" }

@@ -10,7 +10,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import Any
 
-from .base import ToolFailed
+from .base import NothingDone, ToolFailed
 from .redact import redact
 
 VERSION = 2
@@ -30,7 +30,7 @@ class Reply:
 def ask_helper(action: str, **fields: Any) -> Reply:
     """Make one change as root. Raises ToolFailed if that didn't work."""
     if not os.path.exists(HELPER):
-        raise ToolFailed(
+        raise NothingDone(
             f"Nothing was changed: Tuxly's helper for root changes is not installed. {INSTALL_HINT}"
         )
     request = json.dumps({"version": VERSION, "action": action, **fields})
@@ -45,13 +45,19 @@ def ask_helper(action: str, **fields: Any) -> Reply:
             check=False,
         )
     except OSError as error:
-        raise ToolFailed(f"Nothing was changed: could not start pkexec: {error}") from error
+        raise NothingDone(f"Nothing was changed: could not start pkexec: {error}") from error
     if done.returncode == 126:
-        raise ToolFailed("Nothing was changed: the password window was closed.")
-    if done.returncode != 0:
-        raise ToolFailed(
+        raise NothingDone("Nothing was changed: the password window was closed.")
+    if done.returncode == 127:
+        raise NothingDone(
             "Nothing was changed: the system did not give permission. The password may have been "
             "wrong, or this account may not be an administrator."
+        )
+    if done.returncode != 0:
+        # The helper itself always ends with 0, so it was killed or crashed.
+        raise ToolFailed(
+            "Tuxly's helper ended unexpectedly, so a part of the change may be done. "
+            f"{redact(done.stderr.strip())[-500:]}".strip()
         )
     try:
         reply = json.loads(done.stdout)
@@ -63,7 +69,7 @@ def ask_helper(action: str, **fields: Any) -> Reply:
     if status == "ok":
         return Reply(message, reply.get("backup"))
     if status == "outdated":
-        raise ToolFailed(f"Nothing was changed: Tuxly's helper must be updated. {INSTALL_HINT}")
+        raise NothingDone(f"Nothing was changed: Tuxly's helper must be updated. {INSTALL_HINT}")
     if status == "refused":
-        raise ToolFailed(f"Nothing was changed: Tuxly's helper refused. {message}")
+        raise NothingDone(f"Nothing was changed: Tuxly's helper refused. {message}")
     raise ToolFailed(f"The change failed. {message}")

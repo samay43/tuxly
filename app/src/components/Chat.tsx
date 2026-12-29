@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import type { ApprovalRequest } from "../brain";
 import { openApproval } from "../chat";
 import type { BrainState } from "../useBrain";
 import type { useChat } from "../useChat";
@@ -7,6 +8,13 @@ import { Composer } from "./Composer";
 import { EmptyState } from "./EmptyState";
 import { Icon } from "./Icon";
 import { TurnView } from "./TurnView";
+
+function describe(request: ApprovalRequest): string {
+  if (request.kind === "plan") return `a plan with ${request.steps.length} steps`;
+  const { step, risk } = request;
+  const what = step ? `step ${step.number} of ${step.total} of the plan` : "a change";
+  return `${what} with ${risk} risk`;
+}
 
 interface ChatProps {
   chat: ReturnType<typeof useChat>;
@@ -74,7 +82,7 @@ export function Chat({ chat, brain, onRestart }: ChatProps) {
       </div>
       {/* Says how it is going, because reading out every streamed word would be noise. */}
       <p className="visually-hidden" role="status">
-        {open && `Tuxly needs your decision about a change with ${open.request.risk} risk.`}
+        {open && `Tuxly needs your decision about ${describe(open.request)}.`}
         {status === "answering" && !open && "Tuxly is answering…"}
         {status === "done" && "The answer is ready."}
         {status === "stopped" && "The answer was stopped."}

@@ -20,6 +20,7 @@ from tuxly_brain.backends import (
 from tuxly_brain.tools import (
     TOOLS,
     Change,
+    ChangeEnded,
     ChangeTool,
     ToolFailed,
     ToolRefused,
@@ -445,6 +446,30 @@ def test_stop_during_the_change_claims_nothing(client, disk):
         assert receive(websocket, "done", "approval_result")["type"] == "done"
 
 
+def test_a_change_that_was_waiting_is_remembered_as_not_started(client, disk, backend, monkeypatch):
+    """The next question must not hear that it may have been made."""
+    disk.go_on.clear()
+    prompts = []
+    with client.websocket_connect(CHAT) as websocket:
+        ask(websocket, "a b")
+        decide(websocket, receive(websocket, "approval"))
+        assert outcome(websocket) == "approved"
+        assert disk.started.wait(WAIT)
+        websocket.send_json({"type": "stop"})
+        receive(websocket, "stopped")
+        disk.go_on.set()
+
+        async def remember(request):
+            prompts.append(request.prompt)
+            yield Done("")
+
+        monkeypatch.setattr(backend, "_events", remember)
+        ask(websocket, "c")
+        receive(websocket, "done")
+    assert "may or may not have finished" in prompts[0]
+    assert "Stopped before it was started. Nothing was changed." in prompts[0]
+
+
 def test_only_one_request_is_open_at_a_time(client, disk):
     with client.websocket_connect(CHAT) as websocket:
         ask(websocket, "a b c")
@@ -665,9 +690,9 @@ def test_a_result_belongs_to_its_own_change():
             asking.decide(server.Decision(sent[-1]["id"], True))
             assert await task
         ids = [message["id"] for message in sent if message["type"] == "approval"]
-        await asking.report(change([]), ToolResult("Never approved."))
-        await asking.report(changes[1], ToolResult("Second."))
-        await asking.report(changes[0], ToolResult("First."))
+        await asking.report(ChangeEnded(change([]), ToolResult("Never approved.")))
+        await asking.report(ChangeEnded(changes[1], ToolResult("Second.")))
+        await asking.report(ChangeEnded(changes[0], ToolResult("First.")))
         results = [(m["id"], m["text"]) for m in sent if m["type"] == "approval_result"]
         assert results == [(ids[1], "Second."), (ids[0], "First.")]
 
@@ -698,8 +723,8 @@ def test_a_change_that_was_given_up_halfway_is_unknown(disk):
         async def yes(change):
             return True
 
-        async def report(change, result):
-            reports.append((change.command, result))
+        async def report(ended):
+            reports.append((ended.change.command, ended.result))
 
         class Cancelling(Backend):
             async def _events(self, request):

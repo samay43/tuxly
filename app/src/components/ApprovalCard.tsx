@@ -1,15 +1,19 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import type { ChangeRequest } from "../brain";
+import { type ReactNode, useEffect, useId, useState } from "react";
+import type { ApprovalRequest, ChangeRequest } from "../brain";
 import type { Approval, ApprovalStatus } from "../chat";
-import { countLines, formatWait, revealHidden } from "../format";
+import { formatWait, revealHidden } from "../format";
+import { riskOf } from "../plan";
 import { Icon } from "./Icon";
+import { Command, Details, Fact, Output } from "./PlainText";
+import { PlanOutcome, PlanProgressList, PlanProposal } from "./PlanBody";
 
 /** A click meant for whatever was here a moment ago, such as the last card, must not approve. */
 const ARMING_MS = 700;
 
 const RISKS = { low: "Low risk", medium: "Medium risk", high: "High risk" } as const;
 
-type Decided = Exclude<ApprovalStatus, "waiting">;
+/** `partial` is only for plans, which have their own texts once they run. */
+type Decided = Exclude<ApprovalStatus, "waiting" | "partial">;
 
 const OUTCOMES: Record<Decided, { icon: "spinner" | "check" | "cross" | "dash" | "warning"; text: string }> = {
   approving: { icon: "spinner", text: "Approving…" },
@@ -25,7 +29,7 @@ const OUTCOMES: Record<Decided, { icon: "spinner" | "check" | "cross" | "dash" |
 
 function Outcome({ approval, needsRoot }: { approval: Approval; needsRoot: boolean }) {
   const { status, result } = approval;
-  if (status === "waiting") return null;
+  if (status === "waiting" || status === "partial") return null;
   const { icon, text } = OUTCOMES[status];
   return (
     <>
@@ -61,107 +65,73 @@ function Outcome({ approval, needsRoot }: { approval: Approval; needsRoot: boole
   );
 }
 
-/** One by one, so that the rest of a long line is indented and isn't taken for a new line. */
-function Lines({ text }: { text: string }) {
-  return revealHidden(text)
-    .replace(/\n$/, "")
-    .split("\n")
-    .map((line, index) => (
-      <span key={index} className="approval-line">
-        {/* An empty one would have no height. */}
-        {line || "\n"}
-      </span>
-    ));
-}
-
-/** Always plain text. Focusable, so that the keyboard can scroll it. */
-function Output({ label, text }: { label: string; text: string }) {
-  const box = useRef<HTMLPreElement>(null);
-  const [scrolls, setScrolls] = useState(false);
-  const [atEnd, setAtEnd] = useState(false);
-
-  // Many desktops hide the scroll bar, so the end of a long text could go unnoticed.
-  function look() {
-    const { scrollTop, scrollHeight, clientHeight } = box.current!;
-    setScrolls(scrollHeight - clientHeight > 4);
-    setAtEnd(scrollHeight - scrollTop - clientHeight <= 4);
-  }
-
-  useEffect(() => {
-    const observer = new ResizeObserver(look);
-    observer.observe(box.current!);
-    return () => observer.disconnect();
-  }, [text]);
-
+function ChangeBody({ change, decided }: { change: ChangeRequest; decided: boolean }) {
   return (
     <>
-      <pre
-        className="approval-details"
-        ref={box}
-        onScroll={look}
-        tabIndex={0}
-        role="region"
-        aria-label={label}
-      >
-        <Lines text={text} />
-      </pre>
-      {scrolls && (
-        // Keeps its place at the end of the text, so that the buttons don't move while scrolling.
-        <p className={`approval-more${atEnd ? " approval-more-seen" : ""}`} aria-hidden="true">
-          ↓ There is more. Scroll down in the box to see all of it.
+      <Command text={change.command} />
+      <dl className="approval-facts">
+        <Fact label="What it does" text={change.explanation} />
+        {change.reason && <Fact label="Reason from the model" text={change.reason} />}
+      </dl>
+      {change.details && <Details text={change.details} folded={decided} />}
+    </>
+  );
+}
+
+/** Which plan this change belongs to, and what is not as the plan showed it. */
+function PlaceInPlan({ step, goal }: { step: NonNullable<ChangeRequest["step"]>; goal: string }) {
+  return (
+    <>
+      <dl className="approval-facts">
+        <Fact label="Part of the plan with this goal from the model" text={goal} />
+      </dl>
+      {step.difference && (
+        <p className="approval-difference">
+          <Icon name="warning" size={16} />
+          <span>{revealHidden(step.difference)}</span>
         </p>
       )}
     </>
   );
 }
 
-function ChangeBody({ change, decided }: { change: ChangeRequest; decided: boolean }) {
-  const heading = `What changes, ${countLines(change.details)}`;
-  return (
-    <>
-      <pre className="approval-command" translate="no">
-        <code>
-          <Lines text={change.command} />
-        </code>
-      </pre>
-      <dl className="approval-facts">
-        <div>
-          <dt>What it does</dt>
-          <dd>{revealHidden(change.explanation)}</dd>
-        </div>
-        {change.reason && (
-          <div>
-            <dt>Reason from the model</dt>
-            <dd>{revealHidden(change.reason)}</dd>
-          </div>
-        )}
-      </dl>
-      {change.details &&
-        (decided ? (
-          <details>
-            <summary>{heading}</summary>
-            <Output label={heading} text={change.details} />
-          </details>
-        ) : (
-          <div>
-            <h3>{heading}</h3>
-            <Output label={heading} text={change.details} />
-          </div>
-        ))}
-    </>
-  );
+function titleOf(request: ApprovalRequest, waiting: boolean): string {
+  if (request.kind === "plan") {
+    const count = `${request.steps.length} steps`;
+    return waiting ? `Tuxly proposes a plan with ${count}` : `Plan with ${count}`;
+  }
+  const high = request.risk === "high";
+  if (request.step) {
+    const place = `Step ${request.step.number} of ${request.step.total} of the plan`;
+    return waiting && high ? `Careful: ${place} is risky` : place;
+  }
+  if (!waiting) return "Change to your system";
+  return high ? "Careful: this change is risky" : "Tuxly wants to make a change";
+}
+
+function riskText(request: ApprovalRequest): string {
+  if (request.kind === "change") return RISKS[request.risk];
+  const known = request.steps.every(({ risk }) => risk !== null);
+  return `Highest ${known ? "" : "known "}risk: ${riskOf(request)}`;
 }
 
 interface ApprovalCardProps {
   approval: Approval;
+  /** For a step of a plan: the goal of that plan. */
+  goal?: string;
   onDecide: (approved: boolean) => void;
 }
 
 /** Asks about one request, and then stays in the chat as a record of what came of it. */
-export function ApprovalCard({ approval, onDecide }: ApprovalCardProps) {
+export function ApprovalCard({ approval, goal, onDecide }: ApprovalCardProps) {
   const { request, status } = approval;
   const waiting = status === "waiting";
-  const high = request.risk === "high";
+  const risk = riskOf(request);
+  const high = risk === "high";
+  const isPlan = request.kind === "plan";
+  const needsRoot = request.kind === "change" && request.needs_root;
+  // A plan that was started has its own words for how it goes.
+  const started = isPlan && ["making", "done", "partial"].includes(status);
   const titleId = useId();
   const [armed, setArmed] = useState(false);
 
@@ -170,38 +140,48 @@ export function ApprovalCard({ approval, onDecide }: ApprovalCardProps) {
     return () => clearTimeout(timer);
   }, []);
 
-  let title: string = "Change to your system";
-  if (waiting) title = high ? "Careful: this change is risky" : "Tuxly wants to make a change";
-
   let body: ReactNode;
   switch (request.kind) {
     case "change":
-      body = <ChangeBody change={request} decided={!waiting} />;
+      body = (
+        <>
+          {request.step && <PlaceInPlan step={request.step} goal={goal ?? ""} />}
+          <ChangeBody change={request} decided={!waiting} />
+        </>
+      );
+      break;
+    case "plan":
+      body = waiting ? (
+        <PlanProposal plan={request} />
+      ) : (
+        <PlanProgressList plan={request} steps={started ? approval.steps : undefined} />
+      );
       break;
   }
 
   return (
     <section
       id={`approval-${approval.id}`}
-      className={`approval approval-${request.risk}${waiting ? " approval-waiting" : ""}`}
+      className={`approval approval-${risk}${waiting ? " approval-waiting" : ""}`}
       aria-labelledby={titleId}
       tabIndex={-1}
     >
       <div className="approval-header">
-        <h2 id={titleId}>{title}</h2>
+        <h2 id={titleId}>{titleOf(request, waiting)}</h2>
         <span className="approval-risk">
-          {request.risk !== "low" && <Icon name="warning" size={14} strokeWidth={2.2} />}
-          {RISKS[request.risk]}
+          {risk !== "low" && <Icon name="warning" size={14} strokeWidth={2.2} />}
+          {riskText(request)}
         </span>
       </div>
       {body}
       {waiting && high && (
         <p className="approval-warning">
-          This can break something or be hard to undo. Only approve it if you understand what it
-          does.
+          {isPlan
+            ? "A step of this plan can break something or be hard to undo. Tuxly warns you again before that step."
+            : "This can break something or be hard to undo. Only approve it if you understand what it does."}
         </p>
       )}
-      {waiting && request.needs_root && (
+      {waiting && needsRoot && (
         <p className="approval-note">
           The system may ask for your password next. Tuxly never sees it.
         </p>
@@ -217,7 +197,7 @@ export function ApprovalCard({ approval, onDecide }: ApprovalCardProps) {
             disabled={!armed}
             onClick={() => onDecide(true)}
           >
-            {high ? "Approve Anyway" : "Approve"}
+            {isPlan ? "Approve Plan" : high ? "Approve Anyway" : "Approve"}
           </button>
           <span className="approval-note">
             Without an answer in {formatWait(approval.timeoutS)}, nothing is changed.
@@ -226,7 +206,11 @@ export function ApprovalCard({ approval, onDecide }: ApprovalCardProps) {
       )}
       {/* Always there, because a live region only announces what changes inside it. */}
       <div className="approval-result" aria-live="polite">
-        <Outcome approval={approval} needsRoot={request.needs_root} />
+        {started ? (
+          <PlanOutcome steps={approval.steps ?? []} />
+        ) : (
+          <Outcome approval={approval} needsRoot={needsRoot} />
+        )}
       </div>
     </section>
   );
