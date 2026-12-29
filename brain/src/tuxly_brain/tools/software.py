@@ -136,7 +136,8 @@ DNF_COLUMNS = ("name", "arch", "evr", "repoid", "downloadsize", "installsize", "
 
 
 def _dnf_packages(names: list[str]) -> dict[str, Package]:
-    columns = "\\t".join(f"%{{{column}}}" for column in DNF_COLUMNS) + "\\n"
+    # A real tab, because not every version of dnf turns "\\t" into one.
+    columns = "\t".join(f"%{{{column}}}" for column in DNF_COLUMNS) + "\\n"
     query = ["repoquery", "--available", "--latest-limit=1", f"--queryformat={columns}"]
     found: dict[str, Package] = {}
     for line in _output(_dnf(*query, *names)).splitlines():

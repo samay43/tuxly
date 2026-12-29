@@ -58,6 +58,8 @@ OWN_SOURCES = {
     "ubuntu": {"Ubuntu", "UbuntuESM", "UbuntuESMApps"},
     "debian": {"Debian", "Debian-Security", "Debian Backports"},
 }
+# The headings that dnf puts above what it would bring. It also lists what it skips, for example.
+DNF_INCOMING = ("Installing", "Upgrading", "Downgrading", "Reinstalling")
 # What dnf prints about the size of it all, apart from its table.
 DNF_SIZES = re.compile(r"^(?:Total size of inbound packages is|After this operation,) .*$", re.M)
 # "Inst vlc [3.0.20-1] (3.0.21-2 Ubuntu:26.04/resolute [amd64])", with the old version if any.
@@ -154,7 +156,7 @@ def preview(manager: str, operation: str, packages: list[str]) -> Preview:
                 continue
             elif kind == "Removing":
                 removed.append(columns[0])
-            elif kind != "Transaction" and columns[0] != "replacing" and len(columns) > 3:
+            elif kind in DNF_INCOMING and columns[0] != "replacing" and len(columns) > 3:
                 incoming.append(Incoming(columns[0], columns[2], columns[3]))
         plan = "\n".join([plan, *DNF_SIZES.findall(result.stderr)])
     else:

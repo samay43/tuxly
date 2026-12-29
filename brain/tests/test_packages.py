@@ -168,6 +168,8 @@ Installing weak dependencies:
  vlc-plugin-pipewire      x86_64 0:4-1.fc45                          updates         83.7 KiB
  vlc-plugins-freeworld    x86_64 0:3.0.24-1.fc45                     rpmfusion-free 394.7 KiB
    replacing vlc-extras   x86_64 0:3.0.20-1.fc44                     fedora         394.7 KiB
+Skipping packages with broken dependencies:
+ vlc-plugin-broken        x86_64 1:3.0.24-3.fc45                     other          394.7 KiB
 
 Transaction Summary:
  Installing:        45 packages
@@ -191,7 +193,7 @@ def test_dnf_says_where_it_comes_from_and_how_big_it_is(act, commands, distro):
     assert "Repositories loaded" not in change.details
     assert "NOT everything is from Fedora Linux itself" in change.explanation
     assert "rpmfusion-free (vlc-plugins-freeworld)" in change.explanation
-    assert "vlc-extras" not in change.explanation
+    assert "vlc-extras" not in change.explanation and "other" not in change.explanation
     own = DNF_SOURCES.replace("rpmfusion-free", "updates")
     commands.reply("dnf", stdout=own, code=1)
     _, [change] = act("system_packages", False, operation="install", packages=["vlc"])

@@ -62,8 +62,13 @@ def test_the_source_and_size_are_shown(ran, manager, distribution):
     _, _, incoming = preview(manager, "install", [NEW])
     assert all(package.name in change.details for package in incoming)
     # One line for each package, so none was read wrongly.
-    [count] = re.findall(r"^ Installing: +(\d+) packages|(\d+) newly", change.details, re.M)
-    assert len(incoming) == int("".join(count))
+    counts = re.findall(
+        r"^ (?:Installing|Upgrading|Downgrading|Reinstalling): +(\d+) packages?$"
+        r"|(\d+) (?:upgraded|newly installed|downgraded)",
+        change.details,
+        re.M,
+    )
+    assert len(incoming) == sum(int("".join(count)) for count in counts) > 0
     size = r"Need to download \d+" if manager == "dnf" else r"Download: up to \d+\.\d MiB"
     assert re.search(size, change.details), change.details[-500:]
 
