@@ -1,0 +1,109 @@
+# Checks that Tuxly answers without a network, and how well models do without a graphics card.
+# Start it by hand, for example when a better small model comes out. It can take a few hours. The
+# machines differ from job to job, so don't compare speeds between them.
+name: Offline model
+
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: Names from ollama.com/library, as a JSON list
+        default: '["qwen3.5:4b-q4_K_M"]'
+      runs:
+        description: How often to ask each question
+        default: "3"
+
+permissions:
+  contents: read
+
+env:
+  OLLAMA_NO_CLOUD: "1"
+  OLLAMA_MODELS: ${{ github.workspace }}/../models
+
+jobs:
+  compare:
+    name: ${{ matrix.model }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(inputs.models) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install Tuxly
+        run: pip install ./brain
+      - name: Install Ollama
+        run: scripts/ci-ollama.sh "$RUNNER_TEMP/ollama"
+      - name: Download the model
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          nohup "$RUNNER_TEMP/ollama/bin/ollama" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          timeout 30 sh -c 'until curl -sf http://127.0.0.1:11434/api/version; do sleep 1; done'
+          "$RUNNER_TEMP/ollama/bin/ollama" pull "$MODEL" 2>&1 | tail -n 1
+      - name: Ask the questions
+        env:
+          MODEL: ${{ matrix.model }}
+          RUNS: ${{ inputs.runs }}
+        run: |
+          python brain/evals/offline_model.py "$MODEL" --runs "$RUNS" --output "$RUNNER_TEMP/results.json"
+          lscpu | grep -E 'Model name|^CPU\(s\)'
+          free -h
+          for process in $(pgrep -f 'llama-server|ollama'); do
+            grep -HE '^(Name|VmHWM|RssAnon|RssFile)' "/proc/$process/status" || true
+          done
+      - name: Show what Ollama logged
+        if: always()
+        run: grep -vE 'GIN|print_info|load_tensors' "$RUNNER_TEMP/ollama.log" | tail -n 60
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/results.json
+
+  no-network:
+    name: Answers without a network
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install Tuxly
+        run: pip install ./brain
+      - name: Install Ollama
+        run: scripts/ci-ollama.sh "$RUNNER_TEMP/ollama"
+      - name: Download the default model
+        run: |
+          MODEL="$(python -c 'from tuxly_brain.backends.ollama import DEFAULT_MODEL as m; print(m)')"
+          echo "MODEL=$MODEL" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/ollama/bin/ollama" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          timeout 30 sh -c 'until curl -sf http://127.0.0.1:11434/api/version; do sleep 1; done'
+          "$RUNNER_TEMP/ollama/bin/ollama" pull "$MODEL" 2>&1 | tail -n 1
+          kill %1
+      - name: Disconnect and ask
+        run: |
+          sudo --preserve-env=OLLAMA_MODELS,OLLAMA_NO_CLOUD unshare --net bash -c '
+            ip link set lo up
+            exec setpriv --reuid="$1" --regid="$2" --init-groups env HOME="$3" PATH="$4" \
+              scripts/ci-offline.sh "$5" "$6"
+          ' - "$(id -u)" "$(id -g)" "$HOME" "$PATH" "$RUNNER_TEMP/ollama/bin/ollama" "$MODEL"
+      - name: Ask with too little memory
+        run: |
+          sudo --preserve-env=OLLAMA_MODELS,OLLAMA_NO_CLOUD systemd-run --scope --quiet \
+            --uid="$(id -u)" -p MemoryMax=1500M -p MemorySwapMax=0 \
+            env HOME="$HOME" "$RUNNER_TEMP/ollama/bin/ollama" serve > "$RUNNER_TEMP/small.log" 2>&1 &
+          timeout 30 sh -c 'until curl -sf http://127.0.0.1:11434/api/version; do sleep 1; done'
+          TUXLY_OFFLINE_MODEL="$MODEL" timeout 900 tuxly ask --offline "How full are my disks?" 2>&1 \
+            | tee "$RUNNER_TEMP/memory.txt" || true
+          grep -iE 'killed|memory|terminated' "$RUNNER_TEMP/small.log" | tail -n 20 || true
+          grep -q "free memory" "$RUNNER_TEMP/memory.txt"
