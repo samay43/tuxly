@@ -313,6 +313,15 @@ def test_follow_ups_and_secrets_in_results(fake, commands):
     assert "hunter2" not in json.dumps(fake.requests)
 
 
+def test_the_answer_lists_the_project_files_that_were_read(fake, home):
+    (home / "shop").mkdir()
+    (home / "shop" / "package.json").write_text('{"name": "shop"}')
+    fake.replies = [calls(("read_project", {"path": "~/shop"})), text("It is a shop.")]
+    *_, done = ask("What is ~/shop?")
+    assert done.answer.startswith("It is a shop.\n\nFiles that Tuxly read for this answer:")
+    assert "package.json" in done.answer
+
+
 def test_a_model_that_never_answers_is_stopped(fake, commands, monkeypatch):
     monkeypatch.setattr(claude_api, "MAX_STEPS", 3)
     fake.replies = [calls(("services", {}))] * 5

@@ -1,0 +1,50 @@
+name: App alternatives
+
+# Every package in brain/src/tuxly_brain/tools/alternatives.yaml has to exist. CONTRIBUTING.md,
+# "App alternatives", says what to do when this fails.
+on:
+  push:
+    branches: [main]
+    paths:
+      - brain/src/tuxly_brain/tools/alternatives.*
+      - scripts/alternatives/**
+      - .github/workflows/alternatives.yml
+  pull_request:
+    paths:
+      - brain/src/tuxly_brain/tools/alternatives.*
+      - scripts/alternatives/**
+      - .github/workflows/alternatives.yml
+  schedule:
+    # Packages are renamed and removed without a change here.
+    - cron: "41 5 * * 2"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: alternatives-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Actions are pinned to a commit, as in security.yml.
+jobs:
+  packages:
+    name: Packages exist
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install what reads the list
+        run: pip install -r scripts/alternatives/requirements.txt
+      - name: Check that a missing package fails, and is told apart from a network problem
+        run: python scripts/alternatives/test_check.py Check
+      - name: Check that a made-up ID fails at the real sources
+        run: python scripts/alternatives/test_check.py Live
+      - name: Look up every package
+        run: python scripts/alternatives/check.py
