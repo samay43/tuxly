@@ -864,7 +864,7 @@ def test_a_crash_while_making_a_change_is_reported(system, home, monkeypatch):
     change = folders.create_folder("~/dev", "x")
     monkeypatch.setattr(Path, "mkdir", crash)
     with pytest.raises(RuntimeError, match="a bug"):
-        asyncio.run(make_if_approved(change, user.approve, user.report))
+        asyncio.run(make_if_approved("x", change, user.approve, user.report))
     [event] = user.reported
     assert isinstance(event, ChangeEnded)
     assert event.change is change and event.result is None

@@ -469,6 +469,7 @@ def made_up_computer(replies: dict[str, str]) -> Iterator[None]:
             mock.patch.object(config_files, "ask_helper", helper),
             mock.patch.object(disk_health, "ask_helper", lambda *_, **__: Reply(NO_HEALTH)),
             mock.patch.object(disk_health, "is_there", lambda _: True),
+            mock.patch.object(disk_health, "check_helper", lambda _: None),
             mock.patch.object(platform, "freedesktop_os_release", lambda: RELEASE),
             mock.patch.object(platform, "release", lambda: "6.18.7-200.fc45.x86_64"),
             mock.patch.object(config_files, "_read", read),

@@ -1,13 +1,15 @@
-"""Asks the helper in brain/helper to make a change as root.
+"""Asks the helper in brain/helper to do something as root: make a change, or read the health of a
+disk.
 
 The helper is started through pkexec. The system itself asks for the password, so it never
 passes through Tuxly.
 """
 
 import json
-import os
+import re
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from .base import NothingDone, ToolFailed
@@ -16,6 +18,8 @@ from .redact import redact
 VERSION = 3
 PKEXEC = "/usr/bin/pkexec"
 HELPER = "/usr/local/libexec/tuxly-helper"
+# Actions that change nothing. What went wrong with them must not sound like a change.
+READING = {"read_disk_health"}
 INSTALL_HINT = "The steps are in brain/README.md, under 'Setting up changes that need root'."
 
 
@@ -27,12 +31,34 @@ class Reply:
     backup: str | None = None
 
 
+def _nothing_done(action: str, why: str) -> NothingDone:
+    done = "read" if action in READING else "changed"
+    return NothingDone(f"Nothing was {done}: {why}")
+
+
+def _outdated(action: str) -> NothingDone:
+    return _nothing_done(action, f"Tuxly's helper must be updated. {INSTALL_HINT}")
+
+
+def check_helper(action: str) -> None:
+    """Raises NothingDone if the helper is missing or outdated, as far as its file shows that."""
+    try:
+        program = Path(HELPER).read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        raise _nothing_done(action, f"Tuxly's helper is not installed. {INSTALL_HINT}") from None
+    except OSError:
+        # Not known, so the helper has to say it itself.
+        return
+    version = re.search(r"^VERSION = (\d+)$", program, re.MULTILINE)
+    if version and int(version[1]) != VERSION:
+        raise _outdated(action)
+
+
 def ask_helper(action: str, **fields: Any) -> Reply:
-    """Make one change as root. Raises ToolFailed if that didn't work."""
-    if not os.path.exists(HELPER):
-        raise NothingDone(
-            f"Nothing was changed: Tuxly's helper for root changes is not installed. {INSTALL_HINT}"
-        )
+    """Do one thing as root. Raises ToolFailed if that didn't work."""
+    # Before pkexec, so that nobody types a password for nothing.
+    check_helper(action)
+    reading = action in READING
     request = json.dumps({"version": VERSION, "action": action, **fields})
     try:
         # No timeout: the user may take a while to type the password, and the helper has its own.
@@ -45,31 +71,32 @@ def ask_helper(action: str, **fields: Any) -> Reply:
             check=False,
         )
     except OSError as error:
-        raise NothingDone(f"Nothing was changed: could not start pkexec: {error}") from error
+        raise _nothing_done(action, f"could not start pkexec: {error}") from error
     if done.returncode == 126:
-        raise NothingDone("Nothing was changed: the password window was closed.")
+        raise _nothing_done(action, "the password window was closed.")
     if done.returncode == 127:
-        raise NothingDone(
-            "Nothing was changed: the system did not give permission. The password may have been "
-            "wrong, or this account may not be an administrator."
+        raise _nothing_done(
+            action,
+            "the system did not give permission. The password may have been wrong, or this account "
+            "may not be an administrator.",
         )
     if done.returncode != 0:
         # The helper itself always ends with 0, so it was killed or crashed.
+        doubt = "" if reading else ", so a part of the change may be done"
         raise ToolFailed(
-            "Tuxly's helper ended unexpectedly, so a part of the change may be done. "
+            f"Tuxly's helper ended unexpectedly{doubt}. "
             f"{redact(done.stderr.strip())[-500:]}".strip()
         )
     try:
         reply = json.loads(done.stdout)
         status, message = reply["status"], redact(reply["message"])
     except (ValueError, KeyError, TypeError):
-        raise ToolFailed(
-            "The helper gave no clear answer. Check whether the change was made."
-        ) from None
+        advice = "" if reading else " Check whether the change was made."
+        raise ToolFailed(f"The helper gave no clear answer.{advice}") from None
     if status == "ok":
         return Reply(message, reply.get("backup"))
     if status == "outdated":
-        raise NothingDone(f"Nothing was changed: Tuxly's helper must be updated. {INSTALL_HINT}")
+        raise _outdated(action)
     if status == "refused":
-        raise NothingDone(f"Nothing was changed: Tuxly's helper refused. {message}")
-    raise ToolFailed(f"The change failed. {message}")
+        raise _nothing_done(action, f"Tuxly's helper refused. {message}")
+    raise ToolFailed(message if reading else f"The change failed. {message}")

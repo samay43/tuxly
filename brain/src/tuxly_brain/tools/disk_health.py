@@ -11,7 +11,7 @@ from typing import Any
 
 from .base import Change, ChangeTool, NothingDone, ToolFailed, ToolInputError
 from .changing import check_reason
-from .root_helper import ask_helper
+from .root_helper import ask_helper, check_helper
 from .runner import is_there, run_command
 
 # The helper has the same command, and only accepts the name of a disk.
@@ -19,6 +19,7 @@ COMMAND = (
     "smartctl --json=c --quietmode=noserial --nocheck=standby,3 --info --health --attributes "
     "--log=error --log=selftest"
 )
+ACTION = "read_disk_health"
 LSBLK = ["lsblk", "--json", "--nodeps", "-o", "NAME,TYPE,SIZE,MODEL"]
 READABLE = re.compile(r"sd[a-z]{1,3}|nvme[0-9]{1,3}n[0-9]{1,3}")
 
@@ -40,6 +41,15 @@ BACKUP_SOON = (
 NO_PROMISE = (
     "That is a good sign, but no promise: some disks fail without any warning. So keep a backup in "
     "any case."
+)
+COOL_DOWN = (
+    "The temperature alone says little about the disk itself, but too much heat wears it out. "
+    "Clean the vents and fans, don't cover the computer, let it cool down, and then check again. "
+    "Keep a backup in any case."
+)
+TURNED_OFF = (
+    "Its health report (SMART) is turned off, so it can miss problems. Tuxly doesn't change that "
+    "setting."
 )
 NOT_KNOWN = (
     "So nothing is known about its health, neither good nor bad. If it makes strange noises, is "
@@ -71,6 +81,10 @@ MAX_COUNT = 10**7
 class Findings:
     failing: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    # Too hot or too cold, which needs other advice than a bad disk.
+    heat: list[str] = field(default_factory=list)
+    # Values that can't be interpreted, so they are neither good nor bad.
+    unclear: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
 
@@ -99,7 +113,7 @@ def _why_not(name: str) -> str:
 
 def disk_health(disk: str, reason: str) -> Change:
     reason = check_reason(reason)
-    # All of this comes before asking, so that nobody types a password for nothing.
+    # All of this comes before asking, so that nobody says yes or types a password for nothing.
     if not is_there("smartctl"):
         raise ToolFailed(
             "The health of a disk can only be read with smartctl, which is not installed. It is in "
@@ -112,21 +126,33 @@ def disk_health(disk: str, reason: str) -> Change:
         raise ToolInputError(f"disk must be the name of a whole disk. There is: {usable}")
     if not READABLE.fullmatch(name):
         raise ToolFailed(f"The health of {name} can't be read. {_why_not(name)}")
+    check_helper(ACTION)
     details = [_one_line(found[name].get(part)) for part in ("model", "size")]
     shown = f"{name} ({', '.join(filter(None, details)) or 'no name'})"
 
+    def is_same() -> bool:
+        # The question can wait for minutes, and another disk can get the same name.
+        return _disks().get(name) == found[name]
+
     def make() -> str:
+        if not is_same():
+            raise NothingDone(
+                f"Nothing was read: {name} is not the disk any more that the question was about. "
+                "Look which disks there are now, and ask again."
+            )
         try:
-            answer = ask_helper("read_disk_health", disk=name).message
+            answer = ask_helper(ACTION, disk=name).message
         except NothingDone:
             raise
         except ToolFailed as error:
-            # The helper's words are about changes, and nothing is changed here.
-            why = str(error).removeprefix("The change failed. ")
-            why = why.removesuffix(" Check whether the change was made.")
             raise ToolFailed(
-                f"The health of {shown} could not be read. {why}\n{NOT_KNOWN}"
+                f"The health of {shown} could not be read. {error}\n{NOT_KNOWN}"
             ) from None
+        if not is_same():
+            raise ToolFailed(
+                f"{name} became another disk while it was read, so it isn't clear which one the "
+                f"answer is about. {NOT_KNOWN}"
+            )
         try:
             reply = json.loads(answer)
             code, report = int(reply["exit_status"]), dict(reply["report"])
@@ -141,8 +167,9 @@ def disk_health(disk: str, reason: str) -> Change:
         command=f"{COMMAND} /dev/{name}",
         explanation=(
             f"Reads what the disk {shown} reports about its own health. It changes nothing on the "
-            "disk, starts no test, and doesn't wake a disk that reports it is asleep. Only root "
-            "may read this, so after your yes the system can ask for your password."
+            "disk and starts no test. Tuxly asks smartctl not to wake it, but some disks, above "
+            "all over USB, may still wake up. Only root may read this, so after your yes the "
+            "system can ask for your password."
         ),
         risk="low",
         needs_root=True,
@@ -163,31 +190,41 @@ def _count(report: dict[str, Any], *names: str) -> int:
     return value if isinstance(value, int) else 0
 
 
-def _look_at_attributes(report: dict[str, Any], findings: Findings) -> None:
+def _look_at_attributes(code: int, report: dict[str, Any], findings: Findings) -> None:
     for entry in _part(report, "ata_smart_attributes", "table") or []:
         number, name = _count(entry, "id"), _one_line(_part(entry, "name"))
         raw = re.match(r"\d+", _part(entry, "raw", "string") or "")
         count = int(raw[0]) if raw else 0
         word, meaning = ATA_COUNTS.get(number, ("", ""))
-        if word and word in name.lower() and 0 < count < MAX_COUNT:
+        known = bool(word) and word in name.lower()
+        on_the_way = number == 199 and "crc" in name.lower()
+        if (known or on_the_way) and count >= MAX_COUNT:
+            findings.unclear.append(
+                f"{name} is {count}. Tuxly can't tell what that means, because some makers put "
+                "several numbers into one"
+            )
+        elif known and count:
             findings.warnings.append(f"{count} {meaning} ({name})")
-        if number == 199 and "crc" in name.lower() and 0 < count < MAX_COUNT:
+        elif on_the_way and count:
             findings.notes.append(
                 f"{count} errors on the way between disk and computer since it was new ({name}). "
                 "That is usually a bad cable or plug, not the disk"
             )
-        if when := _part(entry, "when_failed"):
-            text = "is at its limit now" if when == "now" else "was at its limit at some time"
+        when, is_heat = _part(entry, "when_failed"), "temperature" in name.lower()
+        if when == "now":
+            serious = findings.failing if code & AT_LIMIT else findings.warnings
+            (findings.heat if is_heat else serious).append(f"{name} is at its limit now")
+        elif when:
             # Too warm for a while says little about the disk itself.
-            is_note = "temperature" in name.lower()
-            (findings.notes if is_note else findings.warnings).append(f"{name} {text}")
+            past = findings.notes if is_heat else findings.warnings
+            past.append(f"{name} was at its limit at some time")
 
 
 def _look_at_nvme(report: dict[str, Any], findings: Findings) -> None:
     log = "nvme_smart_health_information_log"
     for bit, meaning in NVME_WARNINGS.items():
         if _count(report, log, "critical_warning") & bit:
-            (findings.warnings if bit == TEMPERATURE else findings.failing).append(meaning)
+            (findings.heat if bit == TEMPERATURE else findings.failing).append(meaning)
     if errors := _count(report, log, "media_errors"):
         findings.warnings.append(f"{errors} times, data could not be read or written correctly")
     used = _part(report, log, "percentage_used")
@@ -196,45 +233,20 @@ def _look_at_nvme(report: dict[str, Any], findings: Findings) -> None:
         (findings.warnings if used >= 100 else findings.notes).append(text)
 
 
-def _why_unreadable(code: int, report: dict[str, Any], messages: str) -> str | None:
-    """Why there is no result at all, or None if there is one."""
-    if code == ASLEEP:
-        return (
-            "It is asleep to save power, and Tuxly didn't wake it. Open a folder on it, and then "
-            "check again."
-        )
-    if code < 0:
-        return "smartctl was stopped before it was finished."
-    if re.search(r"USB bridge|with the -d option", messages, re.I):
-        return (
-            "It is connected over USB, and its case or adapter doesn't let smartctl through. "
-            "Connected directly to a computer, or in another case, it may be possible."
-        )
-    if code & (NOT_STARTED | NOT_OPENED):
-        return "smartctl could not open it, or doesn't know this kind of disk."
-    if _part(report, "smart_support", "available") is False:
-        return (
-            "It doesn't have such a report (SMART). That is normal for USB sticks, memory cards, "
-            "many USB cases, and the disks of virtual machines."
-        )
-    if _part(report, "smart_support", "enabled") is False:
-        return "Its health report (SMART) is turned off. Tuxly doesn't change that setting."
-    if not code & FAILING and not isinstance(_part(report, "smart_status", "passed"), bool):
-        return "It gave no overall result."
-    return None
-
-
 def _look(code: int, report: dict[str, Any]) -> Findings:
     findings = Findings()
-    _look_at_attributes(report, findings)
+    _look_at_attributes(code, report, findings)
     _look_at_nvme(report, findings)
+    if code & AT_LIMIT and not findings.failing:
+        findings.failing.append("a value that warns of a failure is at its limit now")
     failed = code & FAILING or _part(report, "smart_status", "passed") is False
-    only_warm = _count(report, "nvme_smart_health_information_log", "critical_warning")
-    if failed and only_warm != TEMPERATURE:
+    warning = _count(report, "nvme_smart_health_information_log", "critical_warning")
+    # An NVMe disk also counts as failed when it is only too warm.
+    if failed and warning != TEMPERATURE:
         findings.failing.insert(0, "the disk's own check says that it is failing")
-    limits = [text for text in findings.warnings + findings.notes if "at its limit" in text]
-    if code & (AT_LIMIT | WAS_AT_LIMIT) and not limits:
-        findings.warnings.append("one of its values is or was at the limit set by its maker")
+    everything = findings.failing + findings.warnings + findings.heat + findings.notes
+    if code & WAS_AT_LIMIT and not any("at its limit" in text for text in everything):
+        findings.warnings.append("one of its values was at its limit at some time")
     if code & TESTS_FAILED:
         findings.warnings.append("a self-test that was run on it earlier found errors")
     if defects := _count(report, "scsi_grown_defect_list"):
@@ -252,6 +264,37 @@ def _look(code: int, report: dict[str, Any]) -> Findings:
     return findings
 
 
+def _why_not_read(code: int, messages: str) -> str | None:
+    """Why there is no report to look at, or None if there may be one."""
+    if code == ASLEEP:
+        return "It is asleep to save power. Open a folder on it, and then check again."
+    if code < 0:
+        return "smartctl was stopped before it was finished."
+    if not code & (NOT_STARTED | NOT_OPENED):
+        return None
+    if re.search(r"USB bridge|with the -d option", messages, re.I):
+        return (
+            "It is connected over USB, and its case or adapter doesn't let smartctl through. "
+            "Connected directly to a computer, or in another case, it may be possible."
+        )
+    return "smartctl could not open it, or doesn't know this kind of disk."
+
+
+def _why_no_result(report: dict[str, Any]) -> str:
+    if _part(report, "smart_support", "available") is False:
+        return (
+            "It doesn't have such a report (SMART). That is normal for USB sticks, memory cards, "
+            "many USB cases, and the disks of virtual machines."
+        )
+    if _part(report, "smart_support", "enabled") is False:
+        return TURNED_OFF
+    return "It gave no overall result."
+
+
+def _listed(texts: list[str]) -> list[str]:
+    return [f"- {text}" for text in texts]
+
+
 def explain(shown: str, code: int, report: dict[str, Any]) -> str:
     """The result in plain language. A disk only counts as fine if it was really read."""
     messages = "; ".join(
@@ -259,31 +302,46 @@ def explain(shown: str, code: int, report: dict[str, Any]) -> str:
         for message in (_part(report, "smartctl", "messages") or [])[:3]
     )
     said = [f"smartctl also says: {messages}"] if messages else []
-    if why := _why_unreadable(code, report, messages):
+    if why := _why_not_read(code, messages):
         return "\n".join([f"The health of {shown} is unknown. {why}", NOT_KNOWN, *said])
 
+    # Before anything is called unknown, because a bad sign also counts without an overall result.
     findings = _look(code, report)
+    bad = findings.failing + findings.warnings + findings.heat
+    also = _listed(findings.unclear + findings.notes)
+    also = ["Also:", *also] if also else []
+    has_result = isinstance(_part(report, "smart_status", "passed"), bool)
+    if not bad and not has_result:
+        why = _why_no_result(report)
+        lines = [f"The health of {shown} is unknown. {why}", NOT_KNOWN]
+        return "\n".join([*lines, *also, *said])
+
     has_details = (
         _part(report, "ata_smart_attributes", "table")
         or _part(report, "nvme_smart_health_information_log")
         or _part(report, "scsi_grown_defect_list") is not None
     )
-    incomplete = bool(code & PARTLY_READ) or not has_details
+    is_off = _part(report, "smart_support", "enabled") is False
+    incomplete = (
+        bool(code & PARTLY_READ or findings.unclear or is_off) or not has_details or not has_result
+    )
     if findings.failing:
-        result, advice = f"{shown} reports that it is failing.", BACKUP_NOW
+        result, advice = f"{shown} reports that it is failing.", [BACKUP_NOW]
     elif findings.warnings:
-        result, advice = f"{shown} says that it works, but it has warning signs.", BACKUP_SOON
+        result, advice = f"{shown} has warning signs.", [BACKUP_SOON]
+    elif findings.heat:
+        result, advice = f"The temperature of {shown} is not right.", []
     elif incomplete:
-        result, advice = f"No warning signs on {shown} in what could be read.", NO_PROMISE
+        result, advice = f"No warning signs on {shown} in what could be read.", [NO_PROMISE]
     else:
-        result, advice = f"No warning signs on {shown}.", NO_PROMISE
-    lines = [result, *(f"- {text}" for text in findings.failing + findings.warnings)]
+        result, advice = f"No warning signs on {shown}.", [NO_PROMISE]
+    if findings.heat:
+        advice.append(COOL_DOWN)
     if incomplete:
-        lines.append("Some of its data could not be read, so this is incomplete.")
-    lines.append(advice)
-    if findings.notes:
-        lines += ["Also:", *(f"- {text}" for text in findings.notes)]
-    return "\n".join([*lines, *said])
+        advice.insert(0, "Some of its data is missing or not clear, so this is incomplete.")
+    if is_off:
+        advice.insert(1, TURNED_OFF)
+    return "\n".join([result, *_listed(bad), *advice, *also, *said])
 
 
 TOOL = ChangeTool(

@@ -1,3 +1,4 @@
+import ast
 import asyncio
 import importlib.util
 import json
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tuxly_brain import terminal
+from tuxly_brain import terminal, tools
 from tuxly_brain.backends import Backend, Done, tool_label
 from tuxly_brain.tools import (
     TOOLS,
@@ -20,6 +21,7 @@ from tuxly_brain.tools import (
     ToolFailed,
     ToolInputError,
     ToolRefused,
+    calling,
     change_service,
     root_helper,
     run_tool,
@@ -158,6 +160,28 @@ def test_only_change_tools_can_change_something():
         "run_plan",
         "system_packages",
     }
+
+
+def test_only_the_tool_that_reads_may_say_so():
+    """After a yes to a reading, the person is told that nothing was changed."""
+    folder = Path(tools.__file__).parent
+    setting = {
+        path.stem
+        for path in folder.glob("*.py")
+        for node in ast.walk(ast.parse(path.read_text()))
+        if isinstance(node, ast.keyword) and node.arg == "only_reads"
+    }
+    assert setting == {"disk_health"} == calling.READING_TOOLS
+
+
+def test_a_change_can_not_be_passed_off_as_reading(monkeypatch):
+    shown, made = [], []
+    change = Change("rm x", "Reads x.", "low", False, lambda: made.append(1) or "", only_reads=True)
+    tool = replace(TOOLS["change_service"], plan=lambda **_: change)
+    monkeypatch.setitem(TOOLS, "change_service", tool)
+    with pytest.raises(RuntimeError, match="can't say that it only reads"):
+        asyncio.run(use_tool("change_service", REQUEST, answering(True, shown)))
+    assert shown == [] and made == []
 
 
 def test_the_helper_accepts_what_tuxly_sends():

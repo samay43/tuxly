@@ -174,5 +174,5 @@ async def use_tool(
         return ToolResult(NO_ONE_TO_ASK, is_error=True)
     if isinstance(change, Plan):
         return await plans.run(change, STEP_TOOLS, approve, report)
-    result = await make_if_approved(change, approve, report)
+    result = await make_if_approved(name, change, approve, report)
     return ToolResult(SAID_NO, is_error=True) if result is None else result

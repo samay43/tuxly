@@ -463,7 +463,7 @@ async def _run_step(
         part_of=PlanPart(plan, run.number),
         difference=_difference(run.step, change),
     )
-    if await make_if_approved(change, ask, report) is not None:
+    if await make_if_approved(tool.name, change, ask, report) is not None:
         await asyncio.to_thread(_look, run)
 
 

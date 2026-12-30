@@ -434,8 +434,9 @@ def put_file(path, data, current):
 
 # Disk health
 #
-# These options only read. There is none that starts a test or changes a setting, and a disk that
-# sleeps is left alone: smartctl then ends with code 3.
+# These options only read. There is none that starts a test or changes a setting. smartctl is asked
+# to leave a disk alone that sleeps, and then ends with code 3. Some disks may still wake up, above
+# all over USB, because finding out what kind of disk it is can be enough for that.
 
 # Whole SATA, SAS, USB and NVMe disks, not their partitions.
 DISK = re.compile(r"sd[a-z]{1,3}|nvme[0-9]{1,3}n[0-9]{1,3}")

@@ -153,6 +153,8 @@ def _planned(name: str, monkeypatch) -> list[str]:
     monkeypatch.setattr(web, "get_json", lambda *args: {"verified": True})
     # Which disks there are is not known here. test_the_disks_are_listed looks for real.
     monkeypatch.setattr(disk_health, "_disks", lambda: {"sda": {}})
+    # The helper is not installed here.
+    monkeypatch.setattr(disk_health, "check_helper", lambda action: None)
     commands = []
     for arguments in CHANGE_TOOLS[name].plans:
         if arguments.get("operation") == "remove":

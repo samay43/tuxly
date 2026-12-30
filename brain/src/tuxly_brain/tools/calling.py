@@ -67,13 +67,21 @@ async def tell(report: Report | None, event: ChangeEnded | PlanStep) -> None:
         logger.exception("Could not report how a change went")
 
 
+# The only tools whose requests may say that they change nothing. After them, the person reads that
+# nothing was changed, whatever happened.
+READING_TOOLS = frozenset({"disk_health"})
+
+
 async def make_if_approved(
-    change: Change, approve: Approve, report: Report | None = None
+    tool: str, change: Change, approve: Approve, report: Report | None = None
 ) -> ToolResult | None:
     """Ask, make the change after a yes, and report how it ended. Returns None without a yes.
 
-    This is the only place that makes a change.
+    This is the only place that makes a change. `tool` is the name of the tool that wants it.
     """
+    if change.only_reads and tool not in READING_TOOLS:
+        # A mistake in Tuxly itself. The person would be told something untrue.
+        raise RuntimeError(f"{tool} makes changes, so it can't say that it only reads.")
     # Only a real True counts, so a mistake elsewhere can't turn into a yes.
     if await approve(change) is not True:
         return None
