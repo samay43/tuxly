@@ -7,6 +7,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 ### Added
 
 - Activity log: Tuxly notes every change it asks about, with the time, the exact command, your decision and what came of it, also for each step of a plan. It says so when the end of a change is not known, and tells you when something can't be noted. Text that looks like a secret and the content of files are left out. `tuxly activity show` lists everything, and `tuxly activity export` writes it to a text file.
+- Name a Windows app, and Tuxly says what to use instead on Linux, how it differs, and installs the one you choose after you approve it. The suggestions come from a reviewed list of 70 common apps, and Tuxly says so when an app is not on it.
 - Read a project folder that you name in your question: Tuxly sees what kind of project it is, and whether its Python virtual environment is broken. It reads only manifest files such as `package.json` and `pyproject.toml`, never files with secrets, follows no links, and lists every file it read below the answer.
 - A reviewed list of 70 common Windows apps with Linux alternatives, how each one differs, and its exact package names. Tuxly doesn't use it in answers yet.
 - Offline answers: with `--offline` or `TUXLY_OFFLINE=1`, `tuxly ask`, `tuxly chat` and `tuxly serve` use a model on your computer through Ollama. Nothing is sent to an online model. [Offline use](docs/offline.md) says which model, why, and what your computer needs.
