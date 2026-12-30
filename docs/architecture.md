@@ -163,10 +163,11 @@ A `change` has:
 | `needs_root` | Whether the system may ask for the password |
 | `reason` | Why the model wants it. The only text here that comes from the model. |
 | `details` | What exactly changes, such as the packages or the lines of a file. Can be empty. |
+| `only_reads` | Whether it changes nothing, and is only asked because the system then wants the password. The window then doesn't call it a change. |
 | `step` | Only for a step of a plan: the `id` of the request for that `plan`, the `number` of the step, the `total`, and the `difference` from what the plan showed, which can be empty |
 
 ```text
-← {"type": "approval", "id": "q0v3...", "timeout_s": 600, "kind": "change", "command": "dnf -y install vlc", "explanation": "Installs vlc from the repositories set up on this computer.", "risk": "low", "needs_root": true, "reason": "You asked for a video player.", "details": "..."}
+← {"type": "approval", "id": "q0v3...", "timeout_s": 600, "kind": "change", "command": "dnf -y install vlc", "explanation": "Installs vlc from the repositories set up on this computer.", "risk": "low", "needs_root": true, "reason": "You asked for a video player.", "details": "...", "only_reads": false}
 → {"type": "decision", "id": "q0v3...", "approved": true}
 ← {"type": "approval_end", "id": "q0v3...", "outcome": "approved"}
 ← {"type": "approval_result", "id": "q0v3...", "outcome": "done", "text": "Complete!"}
@@ -301,9 +302,11 @@ For system packages, the user also sees what else would be installed or removed,
 
 Disks keep a report about themselves, called SMART. Only root may read it, so `disk_health` goes through the helper like a change does, although it changes nothing.
 
-**Asked first.** Without a question, the system's password prompt would appear for no visible reason. So the user first sees the command and why a password is needed, marked as reading and not as a change. What can be known without root is checked before that: whether the disk exists, whether it can have such a report, and whether `smartctl` is installed.
+**Asked first.** Without a question, the system's password prompt would appear for no visible reason. So the user first sees the command and why a password is needed, marked as reading and not as a change. What can be known without root is checked before that: whether the disk exists, whether it can have such a report, and whether `smartctl` and an up-to-date helper are installed. Only `disk_health` may be marked as reading. Tuxly refuses that mark on any other tool, because it promises that nothing was changed.
 
-**Only reads.** The helper always runs `smartctl` with the same options. None of them starts a test or changes a setting, and a disk that reports it is asleep is not woken up.
+**Only reads.** The helper always runs `smartctl` with the same options. None of them starts a test or changes a setting. Tuxly asks `smartctl` not to wake a sleeping disk, but some disks, above all over USB, may still wake up.
+
+**The same disk.** The question can wait for minutes, and another disk can get the same name in that time. So Tuxly compares the model and size with what the user saw, before and after reading. It can't tell two disks of the same model and size apart.
 
 **No serial numbers.** The helper passes on a fixed list of values, and nothing that identifies the disk. Serial numbers never leave it.
 
@@ -311,12 +314,13 @@ Disks keep a report about themselves, called SMART. Only root may read it, so `d
 
 | Result | When | Advice |
 |---|---|---|
-| Unknown | The disk was not opened, is asleep, has no report, or gave no overall result | Nothing is known, neither good nor bad |
-| Failing | The disk says so itself | Back up now, and plan to replace it |
-| Warning signs | Damaged or unreadable places, a value at its limit, a self-test with errors, or an SSD past its expected life | Back up soon, and check again |
-| No warning signs | Everything else. If only a part could be read, Tuxly says so. | Keep a backup in any case, because some disks fail without a warning |
+| Unknown | The disk was not opened or is asleep. Or it gave no overall result, and nothing else in its answer is a bad sign. | Nothing is known, neither good nor bad |
+| Failing | The disk says so itself, or a value that warns of a failure is at its limit now | Back up now, and plan to replace it |
+| Warning signs | Damaged or unreadable places, a value that was at its limit before, a self-test with errors, or an SSD past its expected life | Back up soon, and check again |
+| Too hot or too cold | Only the temperature is not right | Clean the vents, let it cool down, and check again |
+| No warning signs | Everything else. If a part could not be read, or a count is too large to be one, Tuxly says so. | Keep a backup in any case, because some disks fail without a warning |
 
-Errors in the disk's log and on the cable are mentioned, but alone they are not called a sign of a failing disk.
+Bad signs come first: they also count when the disk gave no overall result. Errors in the disk's log and on the cable are mentioned, but alone they are not called a sign of a failing disk. Errors of SCSI disks that couldn't be corrected, and the wear of SATA SSDs, are not read yet.
 
 ## Plans
 
