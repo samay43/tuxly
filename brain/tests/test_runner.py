@@ -20,6 +20,7 @@ OTHERS = {
     "list_folder",
     "read_config_file",
     "find_software",
+    "read_project",
 }
 COMMAND_TOOLS = sorted(
     name for name, tool in TOOLS.items() if name not in OTHERS and not isinstance(tool, ChangeTool)

@@ -34,6 +34,7 @@ from tuxly_brain.tools import (
     config_files,
     download,
     machine_profile,
+    python_environment,
     system_packages,
     vendor_repositories,
     web,
@@ -409,6 +410,10 @@ class Computer:
         return Reply("Done.")
 
 
+# The links to Python that a made-up environment can have, and where they lead.
+INTERPRETERS = {"/usr/bin/python3": "/usr/bin/python3.14"}
+
+
 def _no_network(*_: Any) -> Any:
     raise web.ToolFailed("There is no internet connection.")
 
@@ -474,6 +479,7 @@ def made_up_computer(replies: dict[str, str]) -> Iterator[None]:
         mock.patch.object(config_files, "_read", read),
         mock.patch.object(config_files, "_back_up", back_up),
         mock.patch.object(machine_profile, "DMI", Path(dmi)),
+        mock.patch.object(python_environment, "find_interpreter", INTERPRETERS.get),
     ):
         for name, text in DMI.items():
             (Path(dmi) / name).write_text(text)
