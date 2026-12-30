@@ -20,7 +20,7 @@ export const UNKNOWN: SettingsState = { mode: null, problem: null };
 export class Settings {
   private state = UNKNOWN;
   private choices = 0;
-  /** The choice couldn't be saved. It then holds as long as the window is open. */
+  /** The choice couldn't be saved. It then counts until the brain is started again. */
   private unsaved = false;
   /** One request after the other, so that the last choice is also saved last. */
   private queue: Promise<void> = Promise.resolve();
@@ -53,7 +53,7 @@ export class Settings {
         this.update({ ...this.state, problem: null });
       } catch (error) {
         this.unsaved = true;
-        const problem = `Your choice holds until you close Tuxly, but couldn’t be saved. ${messageOf(error)}`;
+        const problem = `Your choice counts for now, but couldn’t be saved. ${messageOf(error)}`;
         this.update({ ...this.state, problem });
       }
     });
