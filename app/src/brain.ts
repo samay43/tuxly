@@ -27,7 +27,7 @@ export interface SystemInfo {
 }
 
 /** Why there is no answer. */
-export type ErrorKind = "offline" | "login" | "internal" | "other";
+export type ErrorKind = "offline" | "login" | "key" | "internal" | "other";
 
 export type Risk = "low" | "medium" | "high";
 
@@ -128,10 +128,16 @@ export function startBrain(restart: boolean): Promise<Connection> {
   return invoke<Connection>("start_brain", { restart });
 }
 
-async function get<T>(connection: Connection, path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(`http://${connection.host}:${connection.port}${path}`, {
-    headers: { Authorization: `Bearer ${connection.token}` },
-    signal,
+async function request<T>(
+  { host, port, token }: Connection,
+  path: string,
+  timeoutMs: number,
+  method: "GET" | "POST" = "GET",
+): Promise<T> {
+  const response = await fetch(`http://${host}:${port}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error(`${path} answered with status ${response.status}`);
   return (await response.json()) as T;
@@ -139,15 +145,33 @@ async function get<T>(connection: Connection, path: string, signal: AbortSignal)
 
 export async function isHealthy(connection: Connection): Promise<boolean> {
   try {
-    const health = await get<{ status: string }>(connection, "/health", AbortSignal.timeout(5000));
+    const health = await request<{ status: string }>(connection, "/health", 5000);
     return health.status === "ok";
   } catch {
     return false;
   }
 }
 
+/** What the user has to know before the first question. The brain answers none until then. */
+export interface Notice {
+  id: string;
+  title: string;
+  facts: { label: string; text: string }[];
+}
+
+/** Null if there is nothing to confirm, or nothing any more. */
+export async function fetchNotice(connection: Connection): Promise<Notice | null> {
+  return (await request<{ notice: Notice | null }>(connection, "/notice", 5000)).notice;
+}
+
+/** Returns what is still open, which is another notice if this one was no longer the right one. */
+export async function confirmNotice(connection: Connection, id: string): Promise<Notice | null> {
+  const path = `/notice/${encodeURIComponent(id)}`;
+  return (await request<{ notice: Notice | null }>(connection, path, 5000, "POST")).notice;
+}
+
 export function fetchSystem(connection: Connection): Promise<SystemInfo> {
-  return get(connection, "/system", AbortSignal.timeout(20_000));
+  return request(connection, "/system", 20_000);
 }
 
 export interface Answer {
