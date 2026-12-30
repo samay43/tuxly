@@ -7,7 +7,6 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 ### Added
 
 - "Coming from Windows", a guide with five short chapters for programmers who are new to Linux: files, the terminal, installing software, permissions and dev tools. Its commands are run on Fedora and Ubuntu for every change, and its [sources](docs/guide/SOURCES.md) are listed with their licences. **Guide** in the window shows it, also without internet.
-- "Coming from Windows", a guide with five short chapters for programmers who are new to Linux: files, the terminal, installing software, permissions and dev tools. Its commands are run on Fedora and Ubuntu for every change, and its [sources](docs/guide/SOURCES.md) are listed with their licences.
 - Name a Windows app, and Tuxly says what to use instead on Linux, how it differs, and installs the one you choose after you approve it. The suggestions come from a reviewed list of 70 common apps, and Tuxly says so when an app is not on it.
 - Read a project folder that you name in your question: Tuxly sees what kind of project it is, and whether its Python virtual environment is broken. It reads only manifest files such as `package.json` and `pyproject.toml`, never files with secrets, follows no links, and lists every file it read below the answer.
 - A reviewed list of 70 common Windows apps with Linux alternatives, how each one differs, and its exact package names. Tuxly doesn't use it in answers yet.
