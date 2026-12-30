@@ -127,7 +127,7 @@ Passwords, keys and the contents of files are not meant to be stored. Notes are 
 ANTHROPIC_API_KEY=your-key
 ```
 
-`chmod 600 .env` keeps other users of the computer from reading it. If there is a key, Tuxly uses it instead of the login, and says so in the terminal before it sends anything. **Every answer is charged to your API account**, and one question can take several requests. There is no spending cap in Tuxly yet, so set a limit at [platform.claude.com](https://platform.claude.com). The key is only sent to the Claude API. It isn't shown, logged or saved by Tuxly, and never reaches the window.
+`chmod 600 .env` keeps other users of the computer from reading it, and Tuxly warns you in the terminal if they could. If there is a key, Tuxly uses it instead of the login, and says so before it sends anything: in the terminal, and in the window, where you have to confirm it once each time Tuxly starts. **Every answer is charged to your API account**, and one question can take several requests. There is no spending cap in Tuxly yet, so set a limit at [platform.claude.com](https://platform.claude.com). The key is only sent to the Claude API. It isn't shown, logged or saved by Tuxly, and never reaches the window.
 
 The model is `claude-opus-5-6`, which costs about $4 per million tokens read and $20 per million written (December 2026, see [the price list](https://platform.claude.com/docs/en/about-claude/pricing)). It is one of the models for which Anthropic requires that what is sent is kept for 30 days. To use a cheaper or another model, set `TUXLY_API_MODEL`, for example to `claude-haiku-5-5`.
 
