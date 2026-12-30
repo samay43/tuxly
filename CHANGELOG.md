@@ -7,6 +7,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 ### Added
 
 - Saved chats: the window lists your earlier chats, and you can read them again, continue or delete them. They are kept in a file on your computer that only you can read. Deleting a chat also removes its text from that file.
+- Name a Windows app, and Tuxly says what to use instead on Linux, how it differs, and installs the one you choose after you approve it. The suggestions come from a reviewed list of 70 common apps, and Tuxly says so when an app is not on it.
 - Read a project folder that you name in your question: Tuxly sees what kind of project it is, and whether its Python virtual environment is broken. It reads only manifest files such as `package.json` and `pyproject.toml`, never files with secrets, follows no links, and lists every file it read below the answer.
 - A reviewed list of 70 common Windows apps with Linux alternatives, how each one differs, and its exact package names. Tuxly doesn't use it in answers yet.
 - Offline answers: with `--offline` or `TUXLY_OFFLINE=1`, `tuxly ask`, `tuxly chat` and `tuxly serve` use a model on your computer through Ollama. Nothing is sent to an online model. [Offline use](docs/offline.md) says which model, why, and what your computer needs.

@@ -74,6 +74,8 @@ def test_a_good_entry_is_read():
         ({"verified": None}, "flathub and verified belong together"),
         ({"flathub": None}, "flathub and verified belong together"),
         ({"verified": "yes"}, "verified must be true or false"),
+        ({"vendor": "https://example.com"}, "vendor must be one of: vscode, chrome"),
+        ({"vendor": ["chrome"]}, "vendor must be one of: vscode, chrome"),
         ({"snap": "okular"}, r"unknown settings \['snap'\]"),
     ],
 )
@@ -94,6 +96,7 @@ def test_a_bad_alternative_is_named(change, message):
         ),
         ({"alternatives": []}, r"Office, app 1 \(Acrobat\): alternatives must be a list"),
         ({"alternatives": [{}]}, r"Office, app 1 \(Acrobat\), alternative 1: name must be"),
+        ({"alternatives": [GOOD, GOOD]}, r"Office, app 1 \(Acrobat\): Okular is there twice"),
         ({"aliases": "Reader"}, r"Office, app 1 \(Acrobat\): aliases must be a list"),
         ({"aliases": ["ACROBAT"]}, r"Office \(Acrobat\): ACROBAT is already used by Acrobat"),
         ({"note": ""}, r"Office, app 1 \(Acrobat\): note must be a line of text"),
@@ -118,6 +121,11 @@ def test_a_list_without_apps_is_refused(text):
 def test_a_syntax_error_says_where_it_is():
     with pytest.raises(ValueError, match=r"not valid YAML(.|\n)*line 2"):
         parse_alternatives("Office:\n  - app: Word: Excel")
+
+
+def test_a_list_with_too_many_levels_is_refused():
+    with pytest.raises(ValueError, match="too many levels"):
+        parse_alternatives("[" * 100_000)
 
 
 def test_nothing_is_dropped_because_a_key_is_there_twice():
