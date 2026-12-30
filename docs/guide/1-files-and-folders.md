@@ -19,22 +19,26 @@ There is no registry. Most settings are files that you can read, copy and back u
 
 ## What is different about names
 
-- **Upper and lower case matter.** `Notes.txt` and `notes.txt` are two different files. Code that says `import Utils` for a file called `utils` may work on Windows and fail here.
+- **Upper and lower case matter.** `Notes.txt` and `notes.txt` are two different files. `#include "Utils.h"` finds a file called `utils.h` on Windows, but not here.
 - **Paths use `/`**, not `\`.
 - **A name that starts with a dot is hidden**, for example `.config`. In the file manager of Fedora and Ubuntu, Ctrl+H shows hidden files.
 - **An ending such as `.exe` doesn't make a file a program.** A permission does, as chapter 4 explains.
 
 ## Try it
 
-Open a terminal and make a folder to practise in. `echo` prints text, and `>` puts it into a file.
+Open a terminal and make a folder to practise in. If `mkdir` says that the folder exists, stop and choose another name in all the commands below. Otherwise you would change and delete your own files.
+
+`echo` prints text, and `>` puts it into a file.
 
 ```bash
-mkdir practice
-cd practice
+mkdir tuxly-practice
+cd tuxly-practice
 echo "Buy milk" > notes.txt
 ```
 
 PowerShell already knows many of these names, but there they are other names for its own commands. The options are different.
+
+> **Careful:** `cp` and `mv` replace a file that has the new name already, without asking. With `-i` they ask first.
 
 | What you want | In PowerShell | Linux command |
 |---|---|---|
@@ -48,7 +52,7 @@ PowerShell already knows many of these names, but there they are other names for
 | Copy a folder with everything in it | `Copy-Item -Recurse archive backup` | `cp -r archive backup` |
 | Open this folder in the file manager | `explorer .` | `xdg-open .` |
 
-> **Careful:** `cp` and `mv` replace a file that has the new name already, without asking. With `-i` they ask first.
+There is an `old.txt` now, so this command asks before it replaces it:
 
 ```bash
 cp -i notes.txt old.txt
@@ -74,12 +78,12 @@ Go back to your home folder and remove the practice folder. The `-I` option asks
 
 ```bash
 cd ~
-rm -r -I practice
+rm -r -I tuxly-practice
 ```
 
 ## How full is the disk?
 
-The first command shows the free space on the disk that holds your home folder. The second shows how much each folder in your home folder uses.
+The first command shows the free space on the disk that holds your home folder. The second shows how much each folder in your home folder uses. It leaves out hidden folders such as `.cache`, which can be large too.
 
 ```bash
 df -h ~

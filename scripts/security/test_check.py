@@ -245,6 +245,17 @@ class Secrets(InTemporaryFolder):
         found = {id_ for finding in check.secret_findings(self.folder) for id_ in finding.ids}
         self.assertEqual(found, {"private-key", "github-pat"})
 
+    def test_the_exception_for_curl_only_covers_the_placeholder(self):
+        name = "brain/tests/test_project_folder.py"
+        # Put together here, for the same reason as the token above.
+        accepted = f"RUN x && {'curl'} {'-u'} me:{{SECRET}} https://x.org"
+        self.commit(name, accepted)
+        self.assertEqual(self.found(), set())
+        self.commit(name, accepted.replace("{SECRET}", secrets.token_urlsafe(20)))
+        self.assertEqual(self.found(), {name})
+        self.commit("other.py", accepted)
+        self.assertEqual(self.found(), {name, "other.py"})
+
     def test_other_branches_are_scanned_when_asked(self):
         self.git("switch", "--quiet", "--create=side")
         self.commit("side.txt", f"token = {self.token()}")
