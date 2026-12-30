@@ -735,13 +735,38 @@ def test_export_from_the_window(client, home, tool):
         assert "touch a" in file.read_text() and stat.S_IMODE(file.stat().st_mode) == 0o600
 
 
-def test_the_window_can_not_replace_a_file(client, home, monkeypatch):
+def test_the_window_can_not_replace_a_file(client, home, tmp_path, monkeypatch):
+    monkeypatch.setattr(activity, "_new_name", lambda: "mine.txt")
     mine = home / "mine.txt"
     mine.write_text("mine")
-    monkeypatch.setattr(activity, "_new_file", lambda folder: str(mine))
-    response = client.post("/activity/export", json={"folder": "home", "replace": True})
-    assert response.status_code == 400 and "exists already" in response.json()["error"]
-    assert mine.read_text() == "mine"
+    elsewhere = tmp_path / "elsewhere"
+    for _ in range(2):
+        response = client.post("/activity/export", json={"folder": "home", "replace": True})
+        assert response.status_code == 400 and "exists already" in response.json()["error"]
+        # The second time with a link that leads to a file that isn't there.
+        assert mine.is_symlink() or mine.read_text() == "mine"
+        mine.unlink()
+        mine.symlink_to(elsewhere)
+    assert not elsewhere.exists()
+
+
+def test_the_window_does_not_follow_a_link_to_a_folder(client, home, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (home / "Documents").symlink_to(outside)
+    response = client.post("/activity/export", json={"folder": "documents"})
+    assert response.status_code == 400 and "is a link" in response.json()["error"]
+    assert list(outside.iterdir()) == []
+
+
+def test_a_broken_export_from_the_window_leaves_no_half_file(client, home, monkeypatch):
+    def full(*_):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", full)
+    response = client.post("/activity/export", json={"folder": "home"})
+    assert response.status_code == 400 and "No space left" in response.json()["error"]
+    assert list(home.iterdir()) == []
 
 
 @pytest.mark.parametrize("folder", ["", "/etc", "~/x", "../x", None, ["home"]])

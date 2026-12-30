@@ -24,7 +24,7 @@ RECENT = 30
 NOT_SENT = {"tool", "plan", "process", "status", "details", "lines_left_out"}
 
 # Where the window can export to. The terminal can write anywhere.
-FOLDERS = {"home": "~", "documents": "~/Documents", "downloads": "~/Downloads"}
+FOLDERS = {"home": "", "documents": "Documents", "downloads": "Downloads"}
 
 
 class ExportError(Exception):
@@ -150,6 +150,17 @@ def _write(file: int, text: str) -> None:
         os.fsync(stream.fileno())
 
 
+def _create(target: str, text: str, folder: int | None = None) -> None:
+    """Write a new file. Fails if anything is there, also a link, so nothing is overwritten."""
+    file = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=folder)
+    try:
+        _write(file, text)
+    except BaseException:
+        # Tuxly has just made it, and half a log could be taken for all of it.
+        os.unlink(target, dir_fd=folder)
+        raise
+
+
 def write_export(target: str, replace: bool = False) -> None:
     """Write the log to this file, which only the user can read. `target` is an absolute path."""
     text = export_text(load())
@@ -158,14 +169,7 @@ def write_export(target: str, replace: bool = False) -> None:
         raise ExportError(f"{target} is a folder. Add a name for the file.")
     try:
         if not replace:
-            # Fails if anything is there, also a link, so nothing can be overwritten.
-            file = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            try:
-                _write(file, text)
-            except BaseException:
-                # Tuxly has just made it, and half a log could be taken for all of it.
-                os.unlink(target)
-                raise
+            _create(target, text)
             return
         if os.path.lexists(target) and not stat.S_ISREG(os.lstat(target).st_mode):
             raise ExportError(f"{target} is not an ordinary file, so it is not replaced.")
@@ -183,6 +187,40 @@ def write_export(target: str, replace: bool = False) -> None:
         raise ExportError(f"The folder {folder} doesn't exist.") from None
     except OSError as error:
         raise ExportError(f"{target} can't be written: {error.strerror}.") from None
+
+
+def export_to(choice: str) -> str:
+    """Write the log to a new file in one of FOLDERS, and return its path.
+
+    Tuxly makes up the name, and the folder stays open while the file is made. So nothing that is
+    put in its place in the meantime can send the file somewhere else.
+    """
+    text = export_text(load())
+    folder = os.path.join(os.path.realpath(os.path.expanduser("~")), FOLDERS[choice])
+    target = os.path.join(folder, _new_name())
+    try:
+        opened = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        raise ExportError(f"The folder {folder} doesn't exist.") from None
+    except NotADirectoryError:
+        raise ExportError(
+            f"{folder} is a link or a file. `tuxly activity export FILE` can write anywhere."
+        ) from None
+    except OSError as error:
+        raise ExportError(f"{folder} can't be opened: {error.strerror}.") from None
+    try:
+        _create(os.path.basename(target), text, opened)
+    except FileExistsError:
+        raise FileExists(f"{target} exists already.") from None
+    except OSError as error:
+        raise ExportError(f"{target} can't be written: {error.strerror}.") from None
+    finally:
+        os.close(opened)
+    return target
+
+
+def _new_name() -> str:
+    return f"tuxly-activity-{datetime.now():%Y-%m-%d-%H%M%S}.txt"
 
 
 # For the window
@@ -207,12 +245,6 @@ class ExportRequest(BaseModel):
     folder: Literal["home", "documents", "downloads"]
 
 
-def _new_file(folder: str) -> str:
-    """A name that Tuxly makes up. If there is such a file after all, it isn't replaced."""
-    name = f"tuxly-activity-{datetime.now():%Y-%m-%d-%H%M%S}.txt"
-    return os.path.join(os.path.expanduser(FOLDERS[folder]), name)
-
-
 def add_routes(app: FastAPI) -> None:
     @app.exception_handler(ActivityLogError)
     async def problem(request: Request, error: ActivityLogError) -> JSONResponse:
@@ -225,12 +257,10 @@ def add_routes(app: FastAPI) -> None:
 
     @app.post("/activity/export")
     def export(request: ExportRequest) -> JSONResponse:
-        target = _new_file(request.folder)
         try:
-            write_export(target)
+            return JSONResponse({"path": export_to(request.folder)})
         except ExportError as error:
             return JSONResponse({"error": str(error)}, status_code=400)
-        return JSONResponse({"path": target})
 
 
 # For the terminal
