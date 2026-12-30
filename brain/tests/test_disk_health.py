@@ -441,6 +441,8 @@ def test_counts_of_sata_disks(number, name, raw, is_warning):
 def test_values_at_their_limit():
     now = explain(SHOWN, 16, attribute(3, "Spin_Up_Time", "1", "now"))
     assert "- Spin_Up_Time is at its limit now" in now and BACKUP_NOW in now
+    # The name says it already.
+    assert "a value that warns of a failure" not in now
     # Without that bit, it is a value that says how old the disk is.
     used = explain(SHOWN, 32, attribute(9, "Power_On_Hours", "1", "now"))
     assert "- Power_On_Hours is at its limit now" in used and BACKUP_SOON in used
