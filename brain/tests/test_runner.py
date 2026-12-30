@@ -29,13 +29,13 @@ COMMAND_TOOLS = sorted(
 
 
 # Put together here, so that no scanner takes it for a real one.
-SECRET = "-".join(["made", "up", "0123456789abcdef"])
+MADE_UP = "-".join(["made", "up", "0123456789abcdef"])
 
 
 @pytest.fixture
 def secrets(monkeypatch):
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"):
-        monkeypatch.setenv(name, SECRET)
+        monkeypatch.setenv(name, MADE_UP)
     monkeypatch.setenv("LANGUAGE", "de")
 
 
@@ -44,7 +44,7 @@ def test_no_command_gets_the_keys_of_the_online_model(secrets, user_path):
     # A real program, because what it gets is what counts.
     result = run_command(["env"], user_path=user_path)
     assert "LANGUAGE=de" in result.stdout
-    assert SECRET not in result.stdout
+    assert MADE_UP not in result.stdout
 
 
 def test_the_root_helper_does_not_get_them_either(secrets, monkeypatch, tmp_path):
@@ -57,7 +57,7 @@ def test_the_root_helper_does_not_get_them_either(secrets, monkeypatch, tmp_path
         root_helper.ask_helper("nothing")
     seen = (tmp_path / "seen").read_text()
     assert "LANGUAGE=de" in seen
-    assert SECRET not in seen
+    assert MADE_UP not in seen
 
 
 def test_command_missing(commands):
