@@ -151,6 +151,23 @@ python3 scripts/security/check.py codeql /tmp/tuxly-results
 
 `python3 scripts/security/test_check.py` shows that the scans still catch something. It makes up a secret and vulnerable packages in a temporary folder. Each job runs its part of it first.
 
+## App alternatives
+
+[`alternatives.yaml`](brain/src/tuxly_brain/tools/alternatives.yaml) lists what to use on Linux instead of common Windows apps. The rules for an entry are at its top. When the list changes, and once a week, [`alternatives.yml`](.github/workflows/alternatives.yml) looks up every ID on Flathub, in the newest stable Fedora and in the newest Ubuntu LTS. To run the same, with the brain's virtual environment active:
+
+```bash
+python scripts/alternatives/check.py
+```
+
+| Result | What it means |
+|---|---|
+| `WRONG` | The named entry has a package that doesn't exist, that Flathub no longer updates, that only fetches a snap, or that has the wrong `verified`. Look up the right one, or remove it. Don't take a similar name without checking what it is. |
+| `NO ANSWER` | A website didn't answer, or not in a way that makes sense. This says nothing about the packages, but the check fails, because they weren't all looked up. Run it again later. |
+
+Don't make this a required check: it doesn't run on pull requests that leave the list alone, and those could then never be merged.
+
+It can't tell whether an ID belongs to the app that the entry means. Check that yourself. For Fedora, it also finds packages that are only in the testing repository.
+
 ## Ground rules for code
 
 - **Nothing changes without approval.** A tool that changes something must be a `ChangeTool`, so that the user sees the exact change and says yes first.

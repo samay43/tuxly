@@ -4,6 +4,7 @@ import json
 import sqlite3
 import threading
 from contextlib import closing
+from typing import get_args, get_type_hints
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,8 +12,9 @@ from test_plans import ALIAS, FOLDER, SECRET, step, system  # noqa: F401
 from test_server_approvals import CHAT, TOKEN, WAIT, ask, decide
 from test_server_plans import Planning, plan_of, read
 
-from tuxly_brain import chat_store, server
+from tuxly_brain import chat_events, chat_store, server
 from tuxly_brain.backends import Backend, BackendError, Done, TextChunk, ToolEnded, ToolStarted
+from tuxly_brain.tools import PlanStep
 
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
@@ -53,9 +55,10 @@ def client(backend):
         yield client
 
 
-def answer(client, question, chat="a"):
+def answer(client, question, chat="a", saved=False):
+    """`saved`: the window shows the chat as a saved one."""
     with client.websocket_connect(CHAT) as websocket:
-        websocket.send_json({"type": "ask", "question": question, "chat": chat})
+        websocket.send_json({"type": "ask", "question": question, "chat": chat, "saved": saved})
         return read(websocket, "done", "error")
 
 
@@ -119,12 +122,16 @@ def test_the_model_knows_what_was_said_before_a_restart(client):
 
 
 def test_a_note_from_tuxly_is_not_remembered_as_the_models_words(client):
-    answer(client, "one")
-    backend = Scripted()
-    backend.remembered = lambda text: text.replace("Answer", "Words")
-    with window(backend) as restarted:
+    """Also not if another backend goes on with the chat, which can't recognise the note."""
+    offline = Scripted()
+    offline.remembered = lambda text: text.removesuffix(" to one")
+    with window(offline) as first:
+        shown = answer(first, "one")[-1]["answer"]
+        assert turns(first)[0]["events"][-1]["answer"] == shown == "Answer to one"
+    online = Scripted()
+    with window(online) as restarted:
         answer(restarted, "two")
-    assert history(backend.prompts[0])[0]["you"] == "Words to one"
+    assert history(online.prompts[0])[0]["you"] == "Answer"
 
 
 def test_a_chat_that_is_open_in_two_windows(client, backend):
@@ -358,6 +365,41 @@ def test_a_chat_that_was_deleted_in_another_window(client, backend):
     assert chats(client) == []
 
 
+@pytest.mark.parametrize("reopened", [True, False])
+def test_a_chat_that_was_deleted_after_it_was_only_opened(client, reopened):
+    """This brain never answered in it: it was just opened, or Tuxly was started again."""
+    answer(client, "one")
+    backend = Scripted()
+    with window(backend) as second:
+        if reopened:
+            assert len(turns(second)) == 1
+        client.delete("/chats/a")
+        for _ in range(2):
+            [error] = answer(second, "two", saved=True)
+            assert error["type"] == "error" and "deleted" in error["message"]
+        assert chats(second) == []
+    assert backend.prompts == []
+
+
+def test_a_chat_that_dropped_out_of_the_last_ones(client, backend):
+    answer(client, "one")
+    for number in range(server.MAX_CHATS):
+        answer(client, "x", f"other-{number}")
+    with window(Scripted()) as second:
+        second.delete("/chats/a")
+    [error] = answer(client, "two", saved=True)
+    assert "deleted" in error["message"]
+    assert "a" not in [chat["id"] for chat in chats(client)]
+
+
+@pytest.mark.parametrize("saved", [1, "true", None, []])
+def test_saved_must_be_true_or_false(client, saved):
+    message = {"type": "ask", "question": "x", "chat": "a", "saved": saved}
+    with client.websocket_connect(CHAT) as websocket:
+        websocket.send_json(message)
+        assert websocket.receive_json()["type"] == "rejected"
+
+
 @pytest.mark.parametrize("same_window", [True, False])
 def test_deleting_a_chat_while_it_is_answering(client, home, memory_folder, same_window):
     with client.websocket_connect(CHAT) as websocket, window(Scripted()) as second:
@@ -436,6 +478,72 @@ def test_tuxly_answers_when_the_file_can_not_be_used(client, memory_folder, newe
         assert response.status_code == 503
         assert "chats.db" in response.json()["error"]
     assert path.read_bytes() == before
+
+
+def test_no_answer_without_what_the_window_shows(client, monkeypatch):
+    """The file is locked for a moment, just when a reopened chat goes on."""
+    answer(client, "one")
+    monkeypatch.setattr(chat_store, "BUSY_TIMEOUT_S", 0.05)
+    backend = Scripted()
+    with window(backend) as restarted:
+        with closing(sqlite3.connect(chat_store.ChatStore().path)) as other:
+            other.execute("BEGIN EXCLUSIVE")
+            [error] = answer(restarted, "two", saved=True)
+            assert error["type"] == "error"
+            assert "can't read what was said before" in error["message"]
+            assert "locked" in error["message"]
+            # A new chat has nothing that could be missing.
+            assert answer(restarted, "new", "b")[-1]["type"] == "done"
+        assert answer(restarted, "two", saved=True)[-1]["type"] == "done"
+        answer(restarted, "three", saved=True)
+    assert [turn["person"] for turn in history(backend.prompts[-1])] == ["one", "two"]
+
+
+APPROVAL = {"type": "approval", "id": "r", "timeout_s": 600, "kind": "change",
+            "command": "mkdir x", "explanation": "", "risk": "low", "needs_root": False,
+            "reason": "", "details": ""}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "{}",
+        "[]",
+        "not json",
+        "[" * 100_000,
+        '{"type": "done"}',
+        '{"type": "done", "answer": 5}',
+        '{"type": "new"}',
+        '{"type": ["done"]}',
+        '{"type": "approval_end", "id": "r", "outcome": "maybe"}',
+        '{"type": "approval_end", "id": "r", "outcome": []}',
+        '{"type": "approval", "id": "r", "timeout_s": 1, "kind": "plan", "goal": "", "steps": [1]}',
+        json.dumps({**APPROVAL, "step": {}}),
+        json.dumps({**APPROVAL, "kind": []}),
+    ],
+)
+def test_an_event_that_can_not_be_read_cuts_the_turn_off(client, bad):
+    answer(client, "one")
+    store = chat_store.ChatStore()
+    [turn] = turns(client)
+    with closing(sqlite3.connect(store.path)) as database, database:
+        database.execute("DELETE FROM events")
+        for event in (json.dumps(APPROVAL), bad, '{"type": "stopped"}'):
+            database.execute("INSERT INTO events (turn, event) VALUES (?, ?)", (turn["id"], event))
+    assert turns(client)[0]["events"] == [APPROVAL]
+    backend = Scripted()
+    with window(backend) as restarted:
+        assert answer(restarted, "two", saved=True)[-1]["type"] == "done"
+    [card] = history(backend.prompts[0])[0]["tools"]
+    # The decision may be what can't be read.
+    assert card["result"] == "It is not known whether it was made."
+
+
+def test_every_value_that_is_sent_can_be_read_again():
+    events = chat_events.EVENTS
+    assert events["approval_end"]["outcome"] == set(get_args(server.Outcome))
+    assert events["plan_step"]["status"] == set(get_args(get_type_hints(PlanStep)["status"]))
+    assert events["error"]["kind"] >= {"offline", "other"}
 
 
 # Protection

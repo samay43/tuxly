@@ -226,12 +226,15 @@ export interface Answer {
 
 /**
  * Asks one question on its own WebSocket. The brain remembers what was said before with the same
- * `chat`, which can be any ID. Without a `mode`, the brain uses the saved one. `onEvent` always ends with exactly one `done`, `error`
+ * `chat`, which can be any ID. `saved` says that this chat was saved before, so that the brain
+ * refuses if it was deleted, instead of starting it again without what is on screen. Without a
+ * `mode`, the brain uses the saved one. `onEvent` always ends with exactly one `done`, `error`
  * or `stopped`, unless the answer is abandoned.
  */
 export function ask(
   connection: Connection,
   chat: string,
+  saved: boolean,
   question: string,
   mode: Mode | null,
   onEvent: (event: BrainEvent) => void,
@@ -248,7 +251,8 @@ export function ask(
     socket.close();
   }
 
-  socket.onopen = () => socket.send(JSON.stringify({ type: "ask", question, chat, mode }));
+  socket.onopen = () =>
+    socket.send(JSON.stringify({ type: "ask", question, chat, saved, mode }));
   socket.onmessage = (message: MessageEvent<string>) => {
     if (over) return;
     const event = JSON.parse(message.data) as BrainEvent;

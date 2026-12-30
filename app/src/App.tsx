@@ -48,9 +48,10 @@ export function App() {
   async function deleteChat(id: string) {
     setProblem(null);
     try {
-      const problem = await history.remove(id);
-      if (id === chat.id) newChat();
-      setProblem(problem);
+      const { result, cleared } = await chat.remove(id, () => history.remove(id));
+      if (cleared) setChatKey((key) => key + 1);
+      // Only if there is one, because something else can have gone wrong during the wait.
+      if (result) setProblem(result);
     } catch (error) {
       setProblem(`The chat couldn’t be deleted. ${messageOf(error)}`);
     }
