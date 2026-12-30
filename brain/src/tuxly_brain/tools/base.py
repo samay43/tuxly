@@ -33,11 +33,20 @@ class Label:
 
 
 @dataclass(frozen=True)
+class ToolResult:
+    """`files_read` are files whose content is in `text`. The answer lists them for the person."""
+
+    text: str
+    is_error: bool = False
+    files_read: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Tool:
     """A read-only check that a model can ask for.
 
-    `func` takes the arguments described by `input_schema` and returns text. It must validate
-    them itself, because not every backend enforces the schema.
+    `func` takes the arguments described by `input_schema` and returns text, or a ToolResult to
+    say more. It must validate them itself, because not every backend enforces the schema.
 
     `progress` tells the user what is happening, and `finished` what was done, once it worked.
     `detail` can replace both for one request. It sees the arguments before they are checked, so
@@ -49,7 +58,7 @@ class Tool:
     progress: str
     finished: str
     input_schema: dict[str, Any]
-    func: Callable[..., str]
+    func: Callable[..., str | ToolResult]
     detail: Callable[[dict[str, Any]], Label | None] = lambda arguments: None
 
 
@@ -176,12 +185,6 @@ class PlanStep:
     status: Literal["running", "done", "unconfirmed", "failed", "declined"]
     message: str = ""
     undo: str = ""
-
-
-@dataclass(frozen=True)
-class ToolResult:
-    text: str
-    is_error: bool = False
 
 
 @dataclass(frozen=True)
