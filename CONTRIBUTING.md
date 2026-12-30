@@ -176,6 +176,8 @@ python scripts/alternatives/check.py
 | `WRONG` | The named entry has a package that doesn't exist, that Flathub no longer updates, that only fetches a snap, or that has the wrong `verified`. Look up the right one, or remove it. Don't take a similar name without checking what it is. |
 | `NO ANSWER` | A website didn't answer, or not in a way that makes sense. This says nothing about the packages, but the check fails, because they weren't all looked up. Run it again later. |
 
+Don't make this a required check: it doesn't run on pull requests that leave the list alone, and those could then never be merged.
+
 It can't tell whether an ID belongs to the app that the entry means. Check that yourself. For Fedora, it also finds packages that are only in the testing repository.
 
 ## Ground rules for code
