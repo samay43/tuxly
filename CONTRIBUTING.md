@@ -80,6 +80,7 @@ When you add something to Tuxly:
 - **A new command:** add its package for both distributions to `scripts/distro-tests.sh`.
 - **A new read-only tool:** add what to ask it to `CASES` in `test_commands.py`. New entries in `allowlist.yaml` are covered by themselves.
 - **A new tool that changes something:** add an example to `CHANGE_TOOLS` in `test_changes.py`, together with the test that runs what it looks up before asking. If it uses a new command, add how to get that command's help to `CHANGE_HELP` in `expectations.py`. If it can be a step of a plan, also add it to `PLANNED` in `test_effects.py`, which runs what `effect`, `check` and `undo_now` look up.
+- **A new fix for hardware:** add an example to `FIXES` in `tests/fake_hardware.py`. `test_hardware_fixes.py` looks up its words. It also makes the fixes for sound and displays for real, with a sound server and a GNOME desktop without a screen that are started only for the test.
 - **A command that can't work in a container**, for example because it needs systemd or hardware: add exactly how it fails, and why, to `EXPECTED` in `expectations.py`. It still runs, and any other error fails the job. Nothing is skipped.
 
 A test fails if you forget one of these.
@@ -175,6 +176,8 @@ python scripts/alternatives/check.py
 |---|---|
 | `WRONG` | The named entry has a package that doesn't exist, that Flathub no longer updates, that only fetches a snap, or that has the wrong `verified`. Look up the right one, or remove it. Don't take a similar name without checking what it is. |
 | `NO ANSWER` | A website didn't answer, or not in a way that makes sense. This says nothing about the packages, but the check fails, because they weren't all looked up. Run it again later. |
+
+Don't make this a required check: it doesn't run on pull requests that leave the list alone, and those could then never be merged.
 
 It can't tell whether an ID belongs to the app that the entry means. Check that yourself. For Fedora, it also finds packages that are only in the testing repository.
 

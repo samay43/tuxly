@@ -8,6 +8,7 @@ import yaml
 
 from .flathub import APP_ID
 from .system_packages import PACKAGE
+from .vendor_repositories import REPOSITORIES
 
 # The longest line that is still easy to read, and leaves room in the context of a small model.
 MAX_LINE = 120
@@ -23,6 +24,7 @@ class Alternative:
     verified: bool = False
     dnf: str = ""
     apt: str = ""
+    vendor: str = ""
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,8 @@ def _alternative(where: str, entry: Any) -> Alternative:
             raise ValueError(f"{where}: {key} is not a valid ID: {entry[key]!r}")
     if not any(key in entry for key in IDS):
         raise ValueError(f"{where}: needs an ID in at least one of: {', '.join(IDS)}")
+    if "vendor" in entry and entry["vendor"] not in list(REPOSITORIES):
+        raise ValueError(f"{where}: vendor must be one of: {', '.join(REPOSITORIES)}")
     for key in ("same_app", "verified"):
         if key in entry and not isinstance(entry[key], bool):
             raise ValueError(f"{where}: {key} must be true or false")
@@ -111,12 +115,16 @@ def _app(category: str, number: int, entry: Any) -> WindowsApp:
             _text(where, {"an alias": alias}, "an alias", required=True)
         entry["aliases"] = tuple(entry["aliases"])
     if "alternatives" in entry:
-        entry["alternatives"] = tuple(
+        alternatives = tuple(
             _alternative(f"{where}, alternative {position}", alternative)
             for position, alternative in enumerate(
                 _list(f"{where}: alternatives", entry["alternatives"]), 1
             )
         )
+        names = [plain(alternative.name) for alternative in alternatives]
+        if twice := [item.name for item in alternatives if names.count(plain(item.name)) > 1]:
+            raise ValueError(f"{where}: {twice[0]} is there twice")
+        entry["alternatives"] = alternatives
     elif not ("browser" in entry or "note" in entry):
         raise ValueError(f"{where}: needs alternatives, or a browser or note line")
     return WindowsApp(category=category, **entry)
@@ -128,6 +136,8 @@ def parse_alternatives(text: str) -> tuple[WindowsApp, ...]:
         data = yaml.load(text, _Loader)
     except yaml.YAMLError as error:
         raise ValueError(f"the list is not valid YAML: {error}") from None
+    except RecursionError:
+        raise ValueError("the list has too many levels") from None
     if not isinstance(data, dict) or not data:
         raise ValueError("the list must have categories with apps in them")
     apps = tuple(
