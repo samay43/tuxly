@@ -106,7 +106,7 @@ Every message is a JSON object with a `type`. The window sends three kinds:
 
 | Type | Fields | Meaning |
 |---|---|---|
-| `ask` | `question`, `chat` (optional) | Ask a question. Questions with the same `chat` belong to one conversation. |
+| `ask` | `question`, `chat` and `saved` (both optional) | Ask a question. Questions with the same `chat` belong to one conversation. |
 | `stop` | | Cancel the current answer. Ignored if there is none. |
 | `decision` | `id`, `approved` | Answer the `approval` with this `id`. Only `true` is a yes. |
 
@@ -231,10 +231,11 @@ The brain saves each question with a `chat`, and then every message about it as 
 
 - **Secrets** are hidden in everything before it is saved, also in the details of a card. These have the lines of a config file that change, as the card showed them.
 - **Only a record.** A decision needs the ID of an open request, and nothing in a saved chat is open. A turn without a `done`, `error` or `stopped` was cut off, or is still being answered in another window. The window then says that it doesn't know what came of a request, instead of that nothing was changed.
-- **Going on with a chat.** The model gets the questions, the answers, which tools ran and what was decided, within the [usual limits](#the-parts). It is told that the results of the tools are missing, so that it checks again.
+- **Going on with a chat.** The model gets the questions, the answers, which tools ran and what was decided, within the [usual limits](#the-parts). It is told that the results of the tools are missing, so that it checks again. If Tuxly added a note to an answer, such as that results were cut to fit the offline model, the saved `done` also has `own_words`, without the note. Only those are given to a model as its own words.
 - **Deleting** removes the rows and then writes the whole file again (`VACUUM`). SQLite's `secure_delete` alone is not enough: when it moves rows, parts of old ones can stay. If the file can't be written again, because the disk is full or another window is reading, Tuxly tries again when it deletes another chat and at its next start. What a disk or a backup keeps of old versions of a file is out of reach.
-- **Several windows.** Each has its own brain, and they share the file. Before each question, the brain adds what was said in the same chat elsewhere. A chat that was deleted doesn't come back: an answer that is still running isn't saved any more, and the next question in it is refused.
-- **Problems never stop an answer.** Everything is written by a thread of its own. After the first problem, such as a full disk, nothing more of that answer is saved, so that it is cut off and not missing something in the middle.
+- **Several windows.** Each has its own brain, and they share the file. Before each question, the brain adds what was said in the same chat elsewhere. A chat that was deleted doesn't come back: an answer that is still running isn't saved any more, and the next question in it is refused. For that, the window sends `"saved": true` with a question in a chat that was saved before.
+- **Problems with saving never stop an answer.** Everything is written by a thread of its own. After the first problem, such as a full disk, nothing more of that answer is saved, so that it is cut off and not missing something in the middle. The same goes for reading: an event that can't be read cuts its turn off. There is one exception. If the window shows earlier messages that the brain doesn't have and can't read, for example because the file is locked, it doesn't answer. The model would not know what the question is about, so the window asks the user to try again or to start a new chat.
+- **No end date.** Chats stay until the user deletes them.
 - **Versions.** The file has a version number, and `MIGRATIONS` in `chat_store.py` has the steps from each version to the next. All of them are made, or none. A file from a newer version of Tuxly is not touched, and Tuxly works without saving.
 
 ### Protection

@@ -14,6 +14,7 @@ export function useHistory(connection: Connection | null, version: string) {
   const [chats, setChats] = useState<ChatSummary[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [visits, setVisits] = useState(0);
+  const [removals, setRemovals] = useState(0);
 
   useEffect(() => {
     const onFocus = () => setVisits((count) => count + 1);
@@ -37,7 +38,7 @@ export function useHistory(connection: Connection | null, version: string) {
     return () => {
       cancelled = true;
     };
-  }, [connection, version, visits]);
+  }, [connection, version, visits, removals]);
 
   /** Throws if the chat is still there. Returns what else the user should know. */
   const remove = useCallback(
@@ -45,6 +46,8 @@ export function useHistory(connection: Connection | null, version: string) {
       if (!connection) throw new Error("Tuxly isn’t running.");
       const problem = await deleteChat(connection, id);
       setChats((chats) => chats?.filter((chat) => chat.id !== id) ?? null);
+      // Also drops a list that was asked for before, and could still have the chat.
+      setRemovals((count) => count + 1);
       return problem;
     },
     [connection],
