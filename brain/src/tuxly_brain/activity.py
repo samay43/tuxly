@@ -8,10 +8,10 @@ import tempfile
 from collections.abc import Iterable, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -22,6 +22,9 @@ from .tools.redact import redact
 RECENT = 30
 # Left out for the window: what only Tuxly needs, and what can be long.
 NOT_SENT = {"tool", "plan", "process", "status", "details", "lines_left_out"}
+
+# Where the window can export to. The terminal can write anywhere.
+FOLDERS = {"home": "~", "documents": "~/Documents", "downloads": "~/Downloads"}
 
 
 class ExportError(Exception):
@@ -199,24 +202,15 @@ def _as_json(action: Action) -> dict[str, Any]:
 
 
 class ExportRequest(BaseModel):
-    path: str
-    replace: StrictBool = False
+    """A folder from a short list and no path, so a request can't choose what is written where."""
+
+    folder: Literal["home", "documents", "downloads"]
 
 
-def _in_home(path: str) -> str:
-    """The real path of a file in the home folder. The window can't write anywhere else."""
-    home = os.path.realpath(os.path.expanduser("~"))
-    if path.startswith("~/"):
-        path = os.path.join(home, path[2:])
-    if not path.startswith("/") or not path.isprintable() or path.endswith("/"):
-        raise ExportError("Write a path such as ~/Documents/tuxly-activity.txt.")
-    # The folder's real path, but not that of the file, so that a link in its place is noticed.
-    target = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
-    if not target.startswith(home + os.sep):
-        raise ExportError(
-            "Choose a place in your home folder. `tuxly activity export` can write anywhere else."
-        )
-    return target
+def _new_file(folder: str) -> str:
+    """A name that Tuxly makes up. If there is such a file after all, it isn't replaced."""
+    name = f"tuxly-activity-{datetime.now():%Y-%m-%d-%H%M%S}.txt"
+    return os.path.join(os.path.expanduser(FOLDERS[folder]), name)
 
 
 def add_routes(app: FastAPI) -> None:
@@ -231,14 +225,11 @@ def add_routes(app: FastAPI) -> None:
 
     @app.post("/activity/export")
     def export(request: ExportRequest) -> JSONResponse:
+        target = _new_file(request.folder)
         try:
-            target = _in_home(request.path)
-            write_export(target, request.replace)
+            write_export(target)
         except ExportError as error:
-            exists = isinstance(error, FileExists)
-            return JSONResponse(
-                {"error": str(error), "exists": exists}, status_code=409 if exists else 400
-            )
+            return JSONResponse({"error": str(error)}, status_code=400)
         return JSONResponse({"path": target})
 
 

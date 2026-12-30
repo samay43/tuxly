@@ -120,7 +120,7 @@ A detail that can't be read is `null`. `used_percent` is the number `df` shows. 
 | `asked_at`, `decided_at`, `ended_at` | Times in UTC, or `null` |
 | `step`, `steps` | The number of a step, and the steps of a plan |
 
-`POST /activity/export` takes `{"path": "~/tuxly-activity.txt", "replace": false}` and answers with the full `path`. The file has to be in the home folder. If there is a file already, the answer has status 409 and `"exists": true`, and nothing is written. Only a second request with `"replace": true` replaces it. Every other problem is a text in `error`.
+`POST /activity/export` takes `{"folder": "home"}`, or `documents` or `downloads`, and answers with the `path` of the new file. Tuxly makes up its name from the time, and never replaces a file. A request can't name a path, so it can't choose what is written where. `tuxly activity export` can write anywhere, and asks before it replaces a file. A problem is a text in `error`.
 
 ### Chat messages
 

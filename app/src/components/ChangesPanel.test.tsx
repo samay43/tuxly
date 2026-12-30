@@ -142,17 +142,19 @@ test("the reason why the log can’t be read reaches the user", async () => {
   await expect(fetchActivity(CONNECTION)).rejects.toThrow("refresh button");
 });
 
-test("an export replaces a file only when that was asked for", async () => {
-  let fetch = answer(409, { error: "It exists already.", exists: true });
-  expect(await exportLog(CONNECTION, "~/a", false)).toEqual({
-    error: "It exists already.",
-    exists: true,
-  });
-  expect(JSON.parse(fetch.mock.calls[0]![1].body as string)).toEqual({ path: "~/a", replace: false });
-  fetch = answer(200, { path: "/home/me/a" });
-  expect(await exportLog(CONNECTION, "~/a", true)).toEqual({ path: "/home/me/a" });
+test("an export sends a folder and no path", async () => {
+  const fetch = answer(200, { path: "/home/me/a.txt" });
+  expect(await exportLog(CONNECTION, "documents")).toBe("/home/me/a.txt");
+  expect(JSON.parse(fetch.mock.calls[0]![1].body as string)).toEqual({ folder: "documents" });
   expect(fetch.mock.calls[0]![1]).toMatchObject({
     method: "POST",
     headers: { Authorization: "Bearer t", "Content-Type": "application/json" },
   });
+});
+
+test("the reason why an export failed reaches the user", async () => {
+  answer(400, { error: "The folder doesn’t exist." });
+  await expect(exportLog(CONNECTION, "documents")).rejects.toThrow("The folder doesn’t exist.");
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("refused")));
+  await expect(exportLog(CONNECTION, "home")).rejects.toThrow("look whether the file is there");
 });

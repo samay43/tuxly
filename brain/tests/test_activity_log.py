@@ -683,12 +683,12 @@ def client(home):
 @pytest.mark.parametrize("path", ["/activity", "/activity/export"])
 def test_the_endpoints_need_the_token_and_a_known_origin(client, home, path):
     method = "GET" if path == "/activity" else "POST"
-    body = {"path": "~/log.txt"}
+    body = {"folder": "home"}
     wrong = {"Authorization": "Bearer wrong"}
     evil = {**AUTH, "Origin": "https://evil.example"}
     assert client.request(method, path, json=body, headers=wrong).status_code == 401
     assert client.request(method, path, json=body, headers=evil).status_code == 403
-    assert not (home / "log.txt").exists()
+    assert list(home.iterdir()) == []
 
 
 def test_the_window_may_send_an_export(client):
@@ -725,29 +725,29 @@ def test_a_broken_log_is_told(client):
 
 def test_export_from_the_window(client, home, tool):
     tool.use()
-    request = {"path": "~/log.txt"}
-    response = client.post("/activity/export", json=request)
-    assert response.json() == {"path": str(home / "log.txt")}
-    assert "touch a" in (home / "log.txt").read_text()
-
-    (home / "log.txt").write_text("mine")
-    response = client.post("/activity/export", json=request)
-    assert response.status_code == 409 and response.json()["exists"] is True
-    assert client.post("/activity/export", json={**request, "replace": "yes"}).status_code == 422
-    assert (home / "log.txt").read_text() == "mine"
-    assert client.post("/activity/export", json={**request, "replace": True}).status_code == 200
-    assert "touch a" in (home / "log.txt").read_text()
+    for folder in ("documents", "downloads"):
+        response = client.post("/activity/export", json={"folder": folder})
+        assert response.status_code == 400 and "doesn't exist" in response.json()["error"]
+    (home / "Documents").mkdir()
+    for folder, place in (("home", home), ("documents", home / "Documents")):
+        file = Path(client.post("/activity/export", json={"folder": folder}).json()["path"])
+        assert file.parent == place and file.name.startswith("tuxly-activity-2")
+        assert "touch a" in file.read_text() and stat.S_IMODE(file.stat().st_mode) == 0o600
 
 
-def test_the_window_only_writes_in_the_home_folder(client, home, tmp_path):
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (home / "link").symlink_to(outside)
-    paths = [f"{outside}/a", "~/../outside/a", "~/link/a", "a", "", "~", "~/", "~/a\nb", "~/x\0"]
-    for path in paths:
-        response = client.post("/activity/export", json={"path": path})
-        assert response.status_code == 400 and response.json()["exists"] is False, path
-    assert list(outside.iterdir()) == []
+def test_the_window_can_not_replace_a_file(client, home, monkeypatch):
+    mine = home / "mine.txt"
+    mine.write_text("mine")
+    monkeypatch.setattr(activity, "_new_file", lambda folder: str(mine))
+    response = client.post("/activity/export", json={"folder": "home", "replace": True})
+    assert response.status_code == 400 and "exists already" in response.json()["error"]
+    assert mine.read_text() == "mine"
+
+
+@pytest.mark.parametrize("folder", ["", "/etc", "~/x", "../x", None, ["home"]])
+def test_the_window_can_not_choose_another_place(client, home, folder):
+    assert client.post("/activity/export", json={"folder": folder}).status_code == 422
+    assert list(home.iterdir()) == []
 
 
 def test_the_window_hears_that_a_change_is_not_logged(home, tool):

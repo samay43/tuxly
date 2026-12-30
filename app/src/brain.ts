@@ -216,21 +216,25 @@ export async function fetchActivity(connection: Connection): Promise<LoggedActio
   return body.actions;
 }
 
-/** Writes the whole log to a file. Without `replace`, a file that is there stays as it is. */
-export async function exportLog(
-  connection: Connection,
-  path: string,
-  replace: boolean,
-): Promise<{ path: string } | { error: string; exists: boolean }> {
-  const response = await send(connection, "/activity/export", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path, replace }),
-    signal: AbortSignal.timeout(20_000),
-  });
-  const body = (await response.json()) as { path?: string; error?: string; exists?: boolean };
-  if (response.ok && body.path) return { path: body.path };
-  return { error: body.error ?? "The file was not written.", exists: body.exists ?? false };
+/** Where the window can export to. */
+export type ExportFolder = "home" | "documents" | "downloads";
+
+/** Writes the whole log to a new file, and returns its path. Rejects with a text for the user. */
+export async function exportLog(connection: Connection, folder: ExportFolder): Promise<string> {
+  let response: Response;
+  try {
+    response = await send(connection, "/activity/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder }),
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    throw new Error("Tuxly didn’t answer, so look whether the file is there before you try again.");
+  }
+  const body = (await response.json()) as { path?: string; error?: string };
+  if (!body.path) throw new Error(body.error ?? "The file was not written.");
+  return body.path;
 }
 
 export interface Answer {

@@ -1,5 +1,11 @@
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { type Connection, exportLog, fetchActivity, type LoggedAction } from "../brain";
+import { type FormEvent, useEffect, useId, useState } from "react";
+import {
+  type Connection,
+  type ExportFolder,
+  exportLog,
+  fetchActivity,
+  type LoggedAction,
+} from "../brain";
 import { isOpen, markOf, titleOf } from "../changes";
 import { formatTime, revealHidden } from "../format";
 import { Icon } from "./Icon";
@@ -75,54 +81,50 @@ export function ChangeList({ actions }: { actions: LoggedAction[] }) {
   );
 }
 
-type Export = { state: "idle" | "writing" | "exists" | "written" | "failed"; text: string };
+const FOLDERS: Record<ExportFolder, string> = {
+  home: "Home folder",
+  documents: "Documents",
+  downloads: "Downloads",
+};
 
 function ExportForm({ connection }: { connection: Connection }) {
-  const [path, setPath] = useState("~/tuxly-activity.txt");
-  const [result, setResult] = useState<Export>({ state: "idle", text: "" });
-  const field = useRef<HTMLInputElement>(null);
+  const [folder, setFolder] = useState<ExportFolder>("home");
+  const [writing, setWriting] = useState(false);
+  const [result, setResult] = useState("");
   const id = useId();
-
-  async function write(replace: boolean) {
-    if (result.state === "writing") return;
-    // The button that was pressed can be gone afterwards, and the focus with it.
-    if (replace) field.current?.focus();
-    setResult({ state: "writing", text: "" });
-    try {
-      const answer = await exportLog(connection, path, replace);
-      if ("path" in answer) setResult({ state: "written", text: `Written to ${answer.path}` });
-      else setResult({ state: answer.exists ? "exists" : "failed", text: answer.error });
-    } catch {
-      setResult({
-        state: "failed",
-        text: "Tuxly didn’t answer, so look whether the file is there before you try again.",
-      });
-    }
-  }
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    void write(false);
+    if (writing) return;
+    setWriting(true);
+    setResult("");
+    exportLog(connection, folder)
+      .then(
+        (path) => setResult(`Written to ${path}`),
+        (error: Error) => setResult(error.message),
+      )
+      .finally(() => setWriting(false));
   }
 
   return (
     <details className="change-export">
       <summary>Export</summary>
       <form onSubmit={submit}>
-        <label htmlFor={id}>Text file in your home folder</label>
-        <input
+        <label htmlFor={id}>New text file in</label>
+        <select
           id={id}
-          ref={field}
-          className="mono"
-          value={path}
-          spellCheck={false}
-          autoComplete="off"
+          value={folder}
           onChange={(event) => {
-            setPath(event.target.value);
-            // A yes to replacing is for the file that was asked about, and no other.
-            setResult({ state: "idle", text: "" });
+            setFolder(event.target.value as ExportFolder);
+            setResult("");
           }}
-        />
+        >
+          {Object.entries(FOLDERS).map(([value, name]) => (
+            <option key={value} value={value}>
+              {name}
+            </option>
+          ))}
+        </select>
         <p className="card-note">
           It holds everything in the log. Passwords and keys that Tuxly recognises are hidden, but
           read it before you share it.
@@ -130,13 +132,8 @@ function ExportForm({ connection }: { connection: Connection }) {
         <button type="submit" className="change-button">
           Export
         </button>
-        {result.state === "exists" && (
-          <button type="button" className="change-button" onClick={() => void write(true)}>
-            Replace the File
-          </button>
-        )}
         <p className="change-result" aria-live="polite">
-          {revealHidden(result.text)}
+          {revealHidden(result)}
         </p>
       </form>
     </details>
