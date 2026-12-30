@@ -71,6 +71,11 @@ function Outcome({ approval, needsRoot, onlyReads }: OutcomeProps) {
           {needsRoot && " If the system is still asking for your password, cancel that to prevent it."}
         </p>
       )}
+      {status === "unknown" && onlyReads && needsRoot && (
+        <p className="approval-note">
+          If the system is still asking for your password, you can cancel that.
+        </p>
+      )}
       {result && status === "failed" && <Output label="What went wrong" text={result} />}
       {result && status === "done" && (
         <details>

@@ -99,3 +99,9 @@ test.each<[ApprovalStatus, string]>([
   expect(html).not.toMatch(/make a change|Making the change|change was made|Change to your system/);
   expect(html).not.toContain("may still finish");
 });
+
+test("a reading that was cut off can leave a password prompt open", () => {
+  const hint = "If the system is still asking for your password, you can cancel that";
+  expect(render("unknown", { only_reads: true, needs_root: true })).toContain(hint);
+  expect(render("done", { only_reads: true, needs_root: true })).not.toContain(hint);
+});

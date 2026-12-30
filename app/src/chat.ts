@@ -93,9 +93,12 @@ function newTurn(id: number, question: string): Turn {
   return { id, question, before: "", text: "", tools: [], approvals: [], status: "answering" };
 }
 
-/** Was a change cut off, so that nobody knows whether it was made? */
+/** Was a change cut off, so that nobody knows whether it was made? Reading can simply be repeated. */
 export function hasUnknownChange(turn: Turn): boolean {
-  return turn.approvals.some(({ status }) => status === "unknown");
+  return turn.approvals.some(
+    ({ status, request }) =>
+      status === "unknown" && !(request.kind === "change" && request.only_reads),
+  );
 }
 
 /** The request that the user has to decide about now, if there is one. */
