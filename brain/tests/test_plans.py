@@ -95,12 +95,12 @@ class System:
                 if operation == "install" and set(names) <= self.packages:
                     return 0, "Nothing to do."
                 title = "Installing:" if operation == "install" else "Removing:"
-                lines = "\n".join(f" {name} x86_64 1 fedora 1 MiB" for name in names)
+                lines = "\n".join(f" {name} x86_64 0:1-1.fc45 fedora 1 MiB" for name in names)
                 table = f"Package Arch Version\n{title}\n{lines}"
                 return 1, f"{table}\n\nTransaction Summary:\n Installing: 1"
             case ["rpm", "-qa", *_]:
                 versions = {name: 2 if name in self.updated else 1 for name in self.packages}
-                return 0, "\n".join(f"{name} 0:{v}-1.fc45" for name, v in versions.items())
+                return 0, "\n".join(f"{name} 0:{v}-1.fc45.x86_64" for name, v in versions.items())
             case ["rpm", "-q", *_, name]:
                 return int(name not in self.packages), name
             case ["/usr/bin/python3", "-c", "import ensurepip, venv"]:
@@ -407,7 +407,8 @@ def test_what_can_not_be_backed_up_can_not_be_planned(system, monkeypatch):
         assert result.is_error and "backup" in result.text
         assert user.shown == []
     # An installation can remove something too.
-    monkeypatch.setattr(system_packages, "preview", lambda *a: ("a table", ["old-player"], []))
+    plan = system_packages.Preview("a table", [system_packages.Removed("old-player", "")], [])
+    monkeypatch.setattr(system_packages, "preview", lambda *a: plan)
     result, user = carry_out(PIP, LAST)
     assert result.is_error and "backup" in result.text
     assert user.shown == []
@@ -1292,6 +1293,31 @@ def test_undoing_brings_back_the_version_from_before(system, home):
     assert "nothing to undo, because Tuxly sees no difference" in result.text
 
 
+def test_an_update_in_a_plan_that_changed_nothing_is_not_done(system, monkeypatch):
+    """The check of the step finds vlc. Only the tool itself knows which version was planned."""
+    system.packages.add("vlc")
+    incoming = [system_packages.Incoming("vlc", "0:2-1.fc45.x86_64", "updates")]
+    update = system_packages.Preview("a table", [], incoming)
+    monkeypatch.setattr(system_packages, "preview", lambda *a: update)
+    vlc = step("system_packages", operation="install", packages=["vlc"])
+    system.ignored.append("install_packages")
+    result, user = carry_out(vlc, LAST)
+    assert result.is_error and "Made, but the check failed" in result.text
+    assert "vlc is 0:1-1.fc45.x86_64 and not 0:2-1.fc45.x86_64" in result.text
+    assert "Done and checked" not in result.text
+    assert (1, "unconfirmed") in user.progress and (1, "done") not in user.progress
+
+
+def test_what_a_name_stands_for_is_checked_in_a_plan_too(system, monkeypatch):
+    system.packages.add("vim-enhanced")
+    monkeypatch.setattr(system_packages, "_names_of", lambda name: {"vim-enhanced"})
+    effect = system_packages.TOOL.effect(operation="remove", packages=["vim"])
+    with pytest.raises(ToolFailed, match="still installed: vim-enhanced"):
+        effect.check("")
+    system.packages.remove("vim-enhanced")
+    effect.check("")
+
+
 def test_packages_are_checked_with_apt_too(system, monkeypatch):
     system.programs = {"apt-get"}
     installed = ["bash"]
@@ -1300,9 +1326,12 @@ def test_packages_are_checked_with_apt_too(system, monkeypatch):
 
     def answer(argv):
         if argv[0] == "apt-get":
-            return 0, f"The following NEW packages\nInst {argv[-1]} (1)\n"
+            source = "Ubuntu:26.04/resolute [amd64]"
+            return 0, f"The following NEW packages\nInst {argv[-1]} (1.0 {source})\n"
         if argv[0] == "dpkg-query":
-            return 0, listed([*(f"ii \t{name}\t1.0" for name in installed), "rc \tvlc\t1.0"])
+            return 0, listed(
+                [*(f"ii \t{name}\t1.0\tall" for name in installed), "rc \tvlc\t1.0\tall"]
+            )
         return real(argv)
 
     monkeypatch.setattr(system, "answer", answer)

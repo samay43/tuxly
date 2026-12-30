@@ -79,13 +79,15 @@ def test_the_source_and_size_are_shown(ran, manager, distribution):
 def test_what_a_removal_would_do(ran, manager, distribution):
     library = LIBRARY[distribution]
     plan, removed, _ = preview(manager, "remove", [library])
-    assert {library, PROGRAM} <= set(removed)
+    assert {library, PROGRAM} <= {package.name for package in removed}
     assert not NOISE.search(plan), plan
     # The package manager counts them too.
     [count] = re.findall(r"^ Removing: +(\d+) packages|(\d+) to remove", plan, re.M)
     assert len(removed) == int("".join(count))
-    # A wrongly read line would hardly be the name of an installed package.
-    assert all(map(_installed, removed))
+    # The list that is looked at afterwards has the same names, with the same versions. If it wrote
+    # them in another way, a removal that did nothing would look like a success.
+    installed = system_packages.installed_packages()
+    assert [each for each in removed if each.version not in installed.get(each.name, ())] == []
 
 
 def test_every_package_is_in_the_plan(ran, distribution):

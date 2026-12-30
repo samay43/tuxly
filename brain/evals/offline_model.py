@@ -121,7 +121,7 @@ COMPUTER = {
     "rpm -q": "package {0} is not installed\n",
     "rpm -q firefox": "firefox-146.0.1-2.fc45.x86_64\n",
     "rpm -qi firefox": "Name        : firefox\nVersion     : 146.0.1\nRelease     : 2.fc45\n",
-    "rpm -qa --queryformat": "bash 0:5.3.8-1.fc45\nfirefox 0:146.0.1-2.fc45\n",
+    "rpm -qa --queryformat": "bash 0:5.3.8-1.fc45.x86_64\nfirefox 0:146.0.1-2.fc45.x86_64\n",
     "rpm -qa": "bash-5.3.8-1.fc45.x86_64\nfirefox-146.0.1-2.fc45.x86_64\n",
     "dnf -C list --installed": (
         "Installed packages\nbash.x86_64     5.3.8-1.fc45\nfirefox.x86_64  146.0.1-2.fc45\n"
@@ -401,7 +401,7 @@ class Computer:
     def helper(self, action: str, **fields: Any) -> Reply:
         """Stands in for the root helper. What it installs is on the list afterwards."""
         if action == "install_packages":
-            added = "".join(f"{name} 0:1.0-1.fc45\n" for name in fields["packages"])
+            added = "".join(f"{name} 1:3.0.24-3.fc45.x86_64\n" for name in fields["packages"])
             listed = "rpm -qa --queryformat"
             self.replies = [
                 (start, reply + added if start == listed else reply)

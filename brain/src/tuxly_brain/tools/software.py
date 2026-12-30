@@ -4,6 +4,7 @@ First in a short checked table, then in the distribution's repositories and on F
 installs anything. The tools that do check every name again, wherever it comes from.
 """
 
+import json
 import re
 from dataclasses import dataclass
 
@@ -12,7 +13,8 @@ from .base import Tool, ToolFailed, ToolInputError
 from .flathub import one_line
 from .runner import CommandResult, run_command, section
 from .scan import human_size
-from .system_packages import PACKAGE, distribution, installed_packages
+from .system_packages import MAX_LABEL, PACKAGE, distribution, installed_packages
+from .vendor_repositories import is_from_vendor
 
 MAX_QUERY = 60
 # No word can start with "-", because dnf and apt would take it for an option.
@@ -251,7 +253,14 @@ def _from_repository(app: App) -> list[str]:
     if app.repository:
         lines.append(f"Source: its vendor's repository, not {distribution()}'s own ones. {app.why}")
     found = packages([app.package]).get(app.package)
-    if found:
+    if found and app.repository and not is_from_vendor(app.repository, found.source):
+        # In quotes, because whoever runs a source chooses what it is called.
+        source = json.dumps(found.source[:MAX_LABEL])
+        lines.append(
+            f"Another source on this computer, {source}, also has a package with this name. That "
+            "is not the vendor's."
+        )
+    elif found:
         return [
             *lines,
             f'Install it with system_packages, package "{app.package}". {found.details}',

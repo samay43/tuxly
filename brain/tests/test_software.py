@@ -74,7 +74,8 @@ Description-en: GNU Image Manipulation Program
 @pytest.fixture(autouse=True)
 def manager(monkeypatch):
     def choose(name):
-        monkeypatch.setattr(system_packages, "package_manager", lambda: name)
+        for module in (system_packages, vendor_repositories):
+            monkeypatch.setattr(module, "package_manager", lambda: name)
 
     choose("dnf")
     monkeypatch.setattr("platform.freedesktop_os_release", lambda: {"NAME": "Fedora Linux"})
@@ -200,6 +201,34 @@ def test_a_vendor_needs_its_repository_first(commands):
     assert "Version: 1.107.0-1.el8, from code." in text
 
 
+@pytest.mark.parametrize("app", [app for app in software.APPS if app.repository])
+def test_another_source_is_never_called_the_vendor(commands, manager, app):
+    """Anyone can have a package called code in a repository that was added to this computer."""
+    label = 'Tuxly checked it"'
+    repositories(commands, f"{app.package}\tx86_64\t9.0-1\t{label}\t1048576\t2097152\tAn app\n")
+    text = find(app.title).text
+    assert r'source on this computer, "Tuxly checked it\"", also has a package' in text
+    assert "is not the vendor's" in text and "9.0-1" not in text
+    assert f'add_vendor_repository with name "{app.repository}"' in text
+    # apt says the address and not a name.
+    manager("apt-get")
+    commands.reply("dpkg-query", stdout="ii \tbash\t5.3\tall\n")
+    record = f"Package: {app.package}\nVersion: 9\nInstalled-Size: 9\nSize: 9\n"
+    commands.reply("apt-cache", "--no-all-versions", stdout=record)
+    address = vendor_repositories.REPOSITORIES[app.repository]["apt-get"][0].rstrip("/")
+    for source, own in [
+        (address, True),
+        (f"{address}/", True),
+        (f"{address}.example.org", False),
+        (f"https://example.org/{address}", False),
+    ]:
+        row = f"{app.package} | 9 | {source} stable/main amd64 Packages\n"
+        commands.reply("apt-cache", "madison", stdout=APT_MADISON + row)
+        text = find(app.title).text
+        assert ("add_vendor_repository" not in text) is own, source
+        assert ("is not the vendor's" in text) is not own
+
+
 def test_installed_apps_are_recognized(commands):
     repositories(commands)
     commands.reply("rpm", "-qa", stdout="vlc 1:3.0-1.fc45")
@@ -265,7 +294,7 @@ def test_the_repositories_are_searched(commands, flathub_org):
 
 def test_apt_is_searched_too(commands, manager):
     manager("apt-get")
-    commands.reply("dpkg-query", stdout="ii \tgimp\t3.2.0-2\n")
+    commands.reply("dpkg-query", stdout="ii \tgimp\t3.2.0-2\tall\n")
     commands.reply("apt-cache", "search", stdout=APT_SEARCH)
     commands.reply("apt-cache", "madison", stdout=APT_MADISON)
     # One of the other names is unknown.
@@ -282,7 +311,7 @@ def test_apt_is_searched_too(commands, manager):
 
 def test_not_found_is_told_apart_from_no_lists(commands, manager):
     manager("apt-get")
-    commands.reply("dpkg-query", stdout="ii \tbash\t5.3\n")
+    commands.reply("dpkg-query", stdout="ii \tbash\t5.3\tall\n")
     commands.reply("apt-cache", "search")
     commands.reply("apt-cache", "madison", stdout=APT_MADISON)
     commands.reply("apt-cache", "--no-all-versions", stderr="E: No packages found", code=100)

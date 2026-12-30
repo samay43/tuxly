@@ -407,9 +407,9 @@ def _recorded(change: Change, tool: ChangeTool, run: _Run, record: _Record) -> C
         record.save()
         try:
             result = change.make()
-        except NotConfirmed:
-            # It was made. The check of the plan says what is wrong with it.
-            run.state = "made"
+        except NotConfirmed as error:
+            # It was made, but the tool saw already that the result is not what was planned.
+            run.state, run.problem = "made", explain(error)
             record.save()
             raise
         except (ToolInputError, ToolRefused, ToolFailed) as error:
@@ -430,7 +430,7 @@ def _look(run: _Run) -> None:
     if run.effect is None or run.did_nothing:
         return
     worked = False
-    if run.state == "made":
+    if run.state == "made" and not run.problem:
         checked = call(run.effect.check, run.result)
         worked = not isinstance(checked, ToolResult)
         if isinstance(checked, ToolResult):

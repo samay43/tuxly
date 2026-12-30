@@ -50,6 +50,16 @@ APT_REMOVE = f"""\
 Remv ubuntu-desktop [1.5]
 Remv firefox [1.0]
 """
+APT_AWK = f"""\
+{APT_PROGRESS}Note, selecting 'mawk' instead of 'awk'
+The following NEW packages will be installed:
+  mawk
+0 upgraded, 1 newly installed, 0 to remove and 4 not upgraded.
+Inst mawk (1.3.4 Ubuntu:26.04/resolute [amd64])
+"""
+# What DNF_INSTALL brings.
+VLC = "vlc 1:3.0.24-3.fc45.x86_64"
+VLC_LIBS = "vlc-libs 1:3.0.24-3.fc45.x86_64"
 
 
 @pytest.fixture(autouse=True)
@@ -75,20 +85,25 @@ def distro(monkeypatch):
 def after_helper(monkeypatch, commands):
     """Say what is on the list of installed packages, before and after the root helper ran."""
 
-    def listed(*names):
-        rows = "".join(f"{name} 0:1.0-1.fc45\n" for name in names)
-        commands.reply("rpm", "-qa", stdout=f"bash 0:5.3-1.fc45\n{rows}")
-        records = "".join(f"ii \t{name}\t1.0\n" for name in names)
-        commands.reply("dpkg-query", stdout=f"ii \tbash\t5.3\n{records}")
+    def listed(names, provided):
+        """Each is a name, or a name with its version, and for apt also the kind of processor."""
+        usual = ["", "0:1.0-1.fc45.x86_64", "amd64"]
+        packages = [[*name.split(), *usual[len(name.split()) :]] for name in names]
+        rows = "".join(f"{name} {version}\n" for name, version, _ in packages)
+        commands.reply("rpm", "-qa", stdout=f"bash 0:5.3-1.fc45.x86_64\n{rows}")
+        records = "".join("ii \t" + "\t".join(package) + "\n" for package in packages)
+        commands.reply("dpkg-query", stdout=f"ii \tdpkg\t1.23\tamd64\n{records}")
+        columns = r"--showformat=${db:Status-Abbrev}\t${Package}\t${Provides}\n"
+        commands.reply("dpkg-query", "--show", columns, stdout=provided)
 
-    def use(before, after):
+    def use(before, after, provided=""):
         requests = []
         commands.reply("rpm", "-q", code=1)
-        listed(*before)
+        listed(before, "")
 
         def ask_helper(action, **fields):
             requests.append({"action": action, **fields})
-            listed(*after)
+            listed(after, provided)
             return Reply("Complete!")
 
         monkeypatch.setattr(system_packages, "ask_helper", ask_helper)
@@ -101,7 +116,7 @@ def after_helper(monkeypatch, commands):
 
 
 def test_dnf_install_shows_the_plan_and_goes_through_the_helper(act, commands, after_helper):
-    helper_requests = after_helper([], ["vlc", "vlc-libs"])
+    helper_requests = after_helper([], [VLC, VLC_LIBS])
     commands.reply("dnf", stdout=DNF_INSTALL, code=1)
     result, [change] = act("system_packages", operation="install", packages=["vlc"])
     assert not result.is_error
@@ -110,7 +125,7 @@ def test_dnf_install_shows_the_plan_and_goes_through_the_helper(act, commands, a
     assert "vlc-libs" in change.details and "aborted" not in change.details
     assert (change.risk, change.needs_root) == ("low", True)
     assert helper_requests == [{"action": "install_packages", "packages": ["vlc"]}]
-    assert result.text.startswith("Checked: installed now: vlc 0:1.0-1.fc45.\nComplete!")
+    assert result.text.startswith("Checked: installed now: vlc 1:3.0.24-3.fc45.x86_64.\nComplete!")
 
 
 @pytest.mark.parametrize("name", ["dnf", "apt-get"])
@@ -128,21 +143,103 @@ def test_success_is_only_reported_when_the_package_list_agrees(
     assert "Checked" not in result.text
     commands.reply("dnf", stdout=DNF_REMOVE.format("x"), code=1)
     commands.reply("apt-get", stdout=APT_REMOVE)
-    after_helper(["firefox"], ["firefox"])
+    firefox = "firefox 0:162.0-1.fc45.x86_64" if name == "dnf" else "firefox 1.0"
+    after_helper([firefox], [firefox])
     result, _ = act("system_packages", operation="remove", packages=["firefox"])
     assert result.is_error and "still installed: firefox" in result.text
 
 
 def test_what_was_there_before_is_said(act, commands, after_helper):
     commands.reply("dnf", stdout=DNF_INSTALL, code=1)
-    after_helper(["git"], ["git", "vlc"])
+    after_helper(["git"], ["git", VLC, VLC_LIBS])
     result, _ = act("system_packages", operation="install", packages=["vlc", "git"])
-    assert "vlc 0:1.0-1.fc45; git 0:1.0-1.fc45, as before." in result.text
+    assert "vlc 1:3.0.24-3.fc45.x86_64; git 0:1.0-1.fc45.x86_64, as before." in result.text
+
+
+def test_what_a_name_stands_for_has_to_be_gone(act, commands, after_helper):
+    """dnf removes vim-enhanced when it is asked for vim, which is only what that provides."""
+    vim = "vim-enhanced 2:9.1-1.fc45.x86_64"
+    table = "Removing:\n vim-enhanced x86_64 2:9.1-1.fc45 updates 4 MiB\n\nTransaction Summary:"
+    commands.reply("dnf", stdout=table, code=1)
+    after_helper([vim], [vim])
+    result, _ = act("system_packages", operation="remove", packages=["vim"])
+    assert result.is_error and "still installed: vim-enhanced" in result.text
+    after_helper([vim], [])
+    result, _ = act("system_packages", operation="remove", packages=["vim"])
+    assert result.text.startswith("Checked: no longer installed: vim-enhanced.")
+
+
+def test_what_apt_takes_instead_is_what_counts(act, commands, manager, after_helper):
+    """No package is called awk. Some provide it, and apt takes one of them."""
+    manager("apt-get")
+    commands.reply("apt-get", stdout=APT_AWK)
+    commands.reply("apt-cache", code=100)
+    after_helper([], [])
+    result, _ = act("system_packages", operation="install", packages=["awk"])
+    assert result.is_error and "not installed: mawk" in result.text
+    provided = "ii \tmawk\tpager, awk (= 1)\nrc \tgawk\tawk\nii \tdpkg\t\n"
+    after_helper([], ["mawk 1.3.4"], provided)
+    result, _ = act("system_packages", operation="install", packages=["awk"])
+    assert not result.is_error
+    assert result.text.startswith("Checked: installed now: mawk 1.3.4.")
+
+
+@pytest.mark.parametrize("name", ["dnf", "apt-get"])
+def test_an_update_that_changed_nothing_is_no_success(act, commands, manager, after_helper, name):
+    manager(name)
+    table = (
+        "Upgrading:\n vlc x86_64 1:3.1-1.fc45 updates 1 MiB\n"
+        "   replacing vlc x86_64 1:3.0-1.fc45 fedora 1 MiB\n\nTransaction Summary:"
+    )
+    commands.reply("dnf", stdout=table, code=1)
+    commands.reply("apt-get", stdout="Inst vlc [3.0] (3.1 Ubuntu:26.04/resolute [amd64])")
+    commands.reply("apt-cache", code=100)
+    old, new = "vlc 3.0", "vlc 3.1"
+    if name == "dnf":
+        old, new = "vlc 1:3.0-1.fc45.x86_64", "vlc 1:3.1-1.fc45.x86_64"
+    after_helper([old], [old])
+    result, _ = act("system_packages", operation="install", packages=["vlc"])
+    assert result.is_error and "not the planned version: vlc is " in result.text
+    assert "Checked" not in result.text
+    after_helper([old], [new])
+    result, _ = act("system_packages", operation="install", packages=["vlc"])
+    assert result.text.startswith(f"Checked: installed now: {new}.")
+
+
+@pytest.mark.parametrize("name", ["dnf", "apt-get"])
+def test_the_other_version_of_a_library_can_stay(act, commands, manager, after_helper, name):
+    """The 32-bit version of a library is often next to the usual one, and has the same name."""
+    manager(name)
+    table = "Removing:\n zlib i686 0:1.3-1.fc45 fedora 1 MiB\n\nTransaction Summary:"
+    commands.reply("dnf", stdout=table, code=1)
+    commands.reply("apt-get", stdout="Remv zlib:i386 [1.3]")
+    packages = ["zlib.i686" if name == "dnf" else "wine"]
+    both = ["zlib 0:1.3-1.fc45.x86_64", "zlib 0:1.3-1.fc45.i686"]
+    if name == "apt-get":
+        both = ["zlib 1.3 amd64", "zlib 1.3 i386"]
+    after_helper(both, both[:1])
+    result, _ = act("system_packages", operation="remove", packages=packages)
+    assert not result.is_error, result.text
+    after_helper(both, both)
+    result, _ = act("system_packages", operation="remove", packages=packages)
+    assert result.is_error and "still installed: zlib" in result.text
+
+
+def test_a_package_that_another_one_replaces_is_removed(act, commands, helper_requests):
+    table = (
+        "Installing:\n newnet x86_64 0:1-1.fc45 fedora 1 MiB\n"
+        "   replacing NetworkManager x86_64 1:1.54-1.fc45 updates 6 MiB\n\nTransaction Summary:"
+    )
+    commands.reply("dnf", stdout=table, code=1)
+    _, [change] = act("system_packages", False, operation="install", packages=["newnet"])
+    assert change.risk == "high" and change.needs_backup
+    assert "REMOVES 1 packages" in change.explanation
+    assert "The system depends on NetworkManager." in change.explanation
 
 
 def test_a_list_that_can_not_be_read_is_no_success(act, commands, after_helper, monkeypatch):
     commands.reply("dnf", stdout=DNF_INSTALL, code=1)
-    requests = after_helper([], ["vlc"])
+    requests = after_helper([], [VLC, VLC_LIBS])
     ask = system_packages.ask_helper
 
     def ask_helper(action, **fields):
@@ -389,6 +486,7 @@ def test_the_helper_has_the_same_list():
             assert real[theirs][:2] == (path, key_path)
             assert url in real[theirs][2]
             assert key_path in real[theirs][2]
+        assert f"[{vendor_repositories.DNF_IDS[name]}]\n" in real["dnf"][2]
 
 
 # Flathub
