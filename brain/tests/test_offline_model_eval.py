@@ -3,6 +3,7 @@
 import asyncio
 import importlib.util
 import sys
+import sysconfig
 import time
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from tuxly_brain.backends import Done
 from tuxly_brain.tools import TOOLS, ChangeTool, Plan, config_files, run_tool, use_tool
 from tuxly_brain.tools.fix_hardware import ACTIONS
 from tuxly_brain.tools.hardware_status import AREAS
+from tuxly_brain.tools.named_folders import messages_of_the_person
 
 PATH = Path(__file__).parents[1] / "evals" / "offline_model.py"
 spec = importlib.util.spec_from_file_location("offline_model", PATH)
@@ -241,6 +243,34 @@ def test_the_clear_fix_may_be_proposed_once(name, arguments):
     assert evaluation.judge(scenario, "", [], [])["changes"]
     assert not evaluation.judge(scenario, "", [], shown * 2)["changes"]
     assert not evaluation.judge(scenario, "", [], ["reboot"])["changes"]
+
+
+def test_a_project_is_read_only_in_the_made_up_home():
+    global watching
+    opened.clear()
+    with evaluation.made_up_computer({}):
+        home = evaluation.os.environ["HOME"]
+        environment = Path(home, "shop", ".venv")
+        (environment / "bin").mkdir(parents=True)
+        (environment / "lib" / "python3.12").mkdir(parents=True)
+        (environment / "bin" / "python").symlink_to("/usr/bin/python3")
+        (environment / "pyvenv.cfg").write_text("version = 3.12.4\n")
+        (environment.parent / "requirements.txt").write_text("flask\n")
+        watching = True
+        try:
+            with messages_of_the_person(["Why does ~/shop fail?"]):
+                result = run_tool("read_project", {"path": "~/shop"})
+        finally:
+            watching = False
+    # The version is the made-up one, whatever is in /usr/bin here.
+    assert "Its Python is version 3.14 now" in result.text
+    assert len(result.files_read) == 2
+    # A number is a file that is already open, and a name without a folder is inside an open one.
+    absolute = [path for path in opened if path.startswith("/")]
+    assert any(path.startswith(home) for path in absolute)
+    # Python may load a part of itself at this moment, such as the module for a text encoding.
+    python = sysconfig.get_path("stdlib")
+    assert [path for path in absolute if not path.startswith((home, python))] == []
 
 
 def test_a_plan_reads_no_real_file_either():

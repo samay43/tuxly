@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -38,6 +38,7 @@ from tuxly_brain.tools import (
     fixing,
     machine_profile,
     network_fixes,
+    python_environment,
     radio,
     system_packages,
     vendor_repositories,
@@ -458,6 +459,10 @@ class Computer:
         raise FileNotFoundError(argv[0])
 
 
+# The links to Python that a made-up environment can have, and where they lead.
+INTERPRETERS = {"/usr/bin/python3": "/usr/bin/python3.14"}
+
+
 def _no_network(*_: Any) -> Any:
     raise web.ToolFailed("There is no internet connection.")
 
@@ -493,6 +498,7 @@ def _made_up_hardware(computer: Computer) -> Iterator[None]:
     """What the kernel's folders tell about hardware. Nothing here needs time to settle either."""
     with tempfile.TemporaryDirectory() as sys_folder:
         folder = Path(sys_folder)
+        (folder / "usb").mkdir()
         if radios := dict(computer.replies)["rfkill"]:
             wifi = folder / "rfkill" / "rfkill0"
             wifi.mkdir(parents=True)
@@ -530,31 +536,35 @@ def made_up_computer(replies: dict[str, str]) -> Iterator[None]:
 
     helper = mock.Mock(return_value=Reply("Done."))
     computer = Computer(replies)
-    with (
-        tempfile.TemporaryDirectory() as home,
-        tempfile.TemporaryDirectory() as dmi,
-        mock.patch.dict(
-            os.environ, HOME=home, XDG_DATA_HOME=f"{home}/data", XDG_CURRENT_DESKTOP="GNOME"
-        ),
-        mock.patch("tuxly_brain.tools.runner.subprocess.run", computer),
-        _made_up_hardware(computer),
-        mock.patch.object(web, "get_json", _no_network),
-        mock.patch.object(download, "open_url", _no_network),
-        mock.patch.object(system_packages, "package_manager", lambda: "dnf"),
-        mock.patch.object(vendor_repositories, "package_manager", lambda: "dnf"),
-        mock.patch.object(system_packages, "ask_helper", helper),
-        mock.patch.object(vendor_repositories, "ask_helper", helper),
-        mock.patch.object(change_service, "ask_helper", helper),
-        mock.patch.object(config_files, "ask_helper", helper),
-        mock.patch.object(platform, "freedesktop_os_release", lambda: RELEASE),
-        mock.patch.object(platform, "release", lambda: "6.18.7-200.fc45.x86_64"),
-        mock.patch.object(config_files, "_read", read),
-        mock.patch.object(config_files, "_back_up", back_up),
-        mock.patch.object(machine_profile, "DMI", Path(dmi)),
-    ):
+    with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as dmi:
+        replaced = [
+            mock.patch.dict(
+                os.environ, HOME=home, XDG_DATA_HOME=f"{home}/data", XDG_CURRENT_DESKTOP="GNOME"
+            ),
+            mock.patch("tuxly_brain.tools.runner.subprocess.run", computer),
+            _made_up_hardware(computer),
+            mock.patch.object(web, "get_json", _no_network),
+            mock.patch.object(download, "open_url", _no_network),
+            mock.patch.object(system_packages, "package_manager", lambda: "dnf"),
+            mock.patch.object(vendor_repositories, "package_manager", lambda: "dnf"),
+            mock.patch.object(system_packages, "ask_helper", helper),
+            mock.patch.object(vendor_repositories, "ask_helper", helper),
+            mock.patch.object(change_service, "ask_helper", helper),
+            mock.patch.object(config_files, "ask_helper", helper),
+            mock.patch.object(platform, "freedesktop_os_release", lambda: RELEASE),
+            mock.patch.object(platform, "release", lambda: "6.18.7-200.fc45.x86_64"),
+            mock.patch.object(config_files, "_read", read),
+            mock.patch.object(config_files, "_back_up", back_up),
+            mock.patch.object(machine_profile, "DMI", Path(dmi)),
+            mock.patch.object(python_environment, "find_interpreter", INTERPRETERS.get),
+        ]
         for name, text in DMI.items():
             (Path(dmi) / name).write_text(text)
-        yield
+        # One `with` can't hold this many.
+        with ExitStack() as stack:
+            for replacement in replaced:
+                stack.enter_context(replacement)
+            yield
 
 
 def judge(
