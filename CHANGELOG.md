@@ -6,6 +6,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Added
 
+- "Coming from Windows", a guide with five short chapters for programmers who are new to Linux: files, the terminal, installing software, permissions and dev tools. Its commands are run on Fedora and Ubuntu for every change.
 - Fix common hardware problems, each time after approval: turn Wi-Fi or Bluetooth on, reconnect the network or a paired Bluetooth device, restart the sound, network or Bluetooth service, choose the sound device, unmute, and use a monitor's recommended resolution (GNOME only). Tuxly checks afterwards whether it helped, and says beforehand when a fix interrupts the network.
 - Checks for sound, displays, Bluetooth and drivers. They name devices without a driver, and the package of your distribution that has missing firmware.
 - Name a Windows app, and Tuxly says what to use instead on Linux, how it differs, and installs the one you choose after you approve it. The suggestions come from a reviewed list of 70 common apps, and Tuxly says so when an app is not on it.

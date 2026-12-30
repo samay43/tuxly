@@ -42,6 +42,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - 🚧 **Beginner and expert modes** for plain explanations or exact commands
 - ✅ **System overview** of your distribution, hardware and disks, next to the chat
 - 🚧 **Chat history** saved on your machine
+- ✅ **[Coming from Windows](docs/guide/README.md)**, a short guide for programmers who are new to Linux
 
 ## How it works
 

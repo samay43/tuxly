@@ -53,10 +53,11 @@ docs: explain backend interface
 
 ## Tests on Fedora and Ubuntu
 
-The ordinary tests use sample output, so they can't show that a command works the same everywhere. On every pull request, the `distro-tests` jobs therefore start a Fedora and an Ubuntu container and run two things in each:
+The ordinary tests use sample output, so they can't show that a command works the same everywhere. On every pull request, the `distro-tests` jobs therefore start a Fedora and an Ubuntu container and run three things in each:
 
 1. All the ordinary tests, with the distribution's own Python.
 2. The checks in `brain/distro_tests/`, which run Tuxly's real read-only commands: every form in `allowlist.yaml`, every read-only tool, and the previews of `dnf` and `apt-get`. They fail if a program or an option is missing. Commands that would change something don't run: their options are looked up in the command's help. At the end, the list of packages and the files in `/boot`, `/etc`, `/opt`, `/usr` and the package managers' folders in `/var/lib` must be the same as before. Services, `/home` and the rest of `/var` are not compared.
+3. The commands in [`docs/guide/`](docs/guide/README.md), with `scripts/guide_commands.py`. These come last, because they really install and remove small packages.
 
 | Container | What `latest` means | In December 2026 |
 |---|---|---|
@@ -83,6 +84,17 @@ When you add something to Tuxly:
 - **A command that can't work in a container**, for example because it needs systemd or hardware: add exactly how it fails, and why, to `EXPECTED` in `expectations.py`. It still runs, and any other error fails the job. Nothing is skipped.
 
 A test fails if you forget one of these.
+
+### Commands in the guide
+
+`scripts/guide_commands.py` takes the commands out of the chapters and runs them from top to bottom, one shell for each chapter. It finds them in two places:
+
+- every line of a ` ```bash ` block
+- in tables, every cell that is only `code`, in the columns **Fedora**, **Ubuntu and Debian** and **Linux command**
+
+So put each command on one line, and use ` ```text ` for everything that is not a command. Blocks and tables must start at the left edge, and a new column name has to be added to the script. Anything else stops it, so that no command is skipped silently. A command that is only mentioned in a sentence isn't run. A test looks for those, but only finds programs that the guide also uses in a block or table. If one can't run in a container, add it to `NOT_RUN` with the reason. If it only works a little differently there, or would download a lot, add it to `RUN_INSTEAD`. The log lists both. The Debian side is only run on Ubuntu.
+
+**Review a change to a chapter like a change to a script.** Its commands really run, and in the container `sudo` gives them root without a password.
 
 ## Security scans
 
