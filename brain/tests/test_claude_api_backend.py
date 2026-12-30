@@ -19,6 +19,7 @@ from tuxly_brain.backends import (
     ToolEnded,
     ToolStarted,
     Usage,
+    base,
     claude_api,
     claude_key,
     event_to_dict,
@@ -183,9 +184,16 @@ def fake(monkeypatch):
     server.close()
 
 
+def confirmed(key=KEY):
+    """A backend whose user has read what is sent and what it costs."""
+    backend = ClaudeApiBackend(key)
+    backend.confirm(backend.notice.id)
+    return backend
+
+
 def ask(question="q", chat=None, approve=None, key=KEY):
     async def collect():
-        backend = ClaudeApiBackend(key)
+        backend = confirmed(key)
         return [event async for event in backend.ask(question, approve, chat)]
 
     return asyncio.run(asyncio.wait_for(collect(), 20))
@@ -571,7 +579,7 @@ def test_stop_ends_the_request(fake):
         got_text = asyncio.Event()
 
         async def run():
-            async for event in ClaudeApiBackend(KEY).ask("q", conversation=chat):
+            async for event in confirmed().ask("q", conversation=chat):
                 if isinstance(event, TextChunk):
                     got_text.set()
 
@@ -587,6 +595,47 @@ def test_stop_ends_the_request(fake):
     # What was used until then is charged, so it counts.
     [used] = chat.turns[0].usage
     assert (used.input_tokens, used.complete) == (10, False)
+
+
+# What the user has to know first
+
+
+def test_nothing_is_sent_before_the_notice_is_confirmed(fake):
+    backend = ClaudeApiBackend(KEY)
+    chat = Conversation()
+
+    async def questions():
+        return [event async for event in backend.ask("q", conversation=chat)]
+
+    for wrong in ("", "another", ClaudeApiBackend(KEY).notice.id):
+        backend.confirm(wrong)
+        [refused] = asyncio.run(questions())
+        assert refused == Failed(base.NOTICE_OPEN)
+    assert fake.requests == []
+    assert chat.turns == []
+
+    backend.confirm(backend.notice.id)
+    fake.replies = [text("ok"), text("ok")]
+    # Once is enough.
+    assert asyncio.run(questions())[-1] == asyncio.run(questions())[-1] == Done("ok")
+
+
+def test_the_notice_says_what_matters(monkeypatch):
+    monkeypatch.setenv("TUXLY_API_MODEL", "claude-haiku-5-5")
+    notice = ClaudeApiBackend(KEY).notice
+    said = " ".join([notice.title, *(fact.text for fact in notice.facts)])
+    for part in ("charged to your Claude API account", "claude-haiku-5-5", "Your questions", "log"):
+        assert part in said
+
+
+@pytest.mark.parametrize("key", [KEY, "made.up.key"])
+def test_the_key_is_not_in_the_notice(monkeypatch, key):
+    # The notice names the model, and someone can mix up the two variables.
+    monkeypatch.setenv("TUXLY_API_MODEL", key)
+    notice = str(ClaudeApiBackend(key).notice)
+    assert key not in notice
+    assert key[-8:] not in notice
+    assert "[hidden], an online model" in notice
 
 
 # Counting

@@ -1,10 +1,11 @@
 """The interface every model backend implements."""
 
 import asyncio
+import secrets
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing, nullcontext
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, ClassVar, Literal
 
 from ..prompts import load_system_prompt
@@ -19,6 +20,12 @@ ErrorKind = Literal["offline", "login", "internal", "other"]
 OFFLINE_HINT = (
     "Could not reach the online model, which needs an internet connection. "
     "If the offline model is set up on this computer, start Tuxly with --offline to use it."
+)
+
+NOTICE_OPEN = (
+    "Nothing was sent. First, Tuxly has to tell you what is sent to the online model, and what "
+    "that costs. Confirm this in the window, then ask again. If you don't see it, close Tuxly and "
+    "open it again."
 )
 
 
@@ -78,6 +85,24 @@ class Failed:
     type: ClassVar[str] = "error"
     message: str
     kind: ErrorKind = "other"
+
+
+@dataclass(frozen=True)
+class Fact:
+    label: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Notice:
+    """What the user has to know before anything is sent, such as that it costs money.
+
+    The ID makes sure that they confirm this text, and not an older one.
+    """
+
+    title: str
+    facts: tuple[Fact, ...]
+    id: str = field(default_factory=lambda: secrets.token_urlsafe(16))
 
 
 Event = TextChunk | ToolStarted | ToolEnded | Done | Failed
@@ -167,6 +192,15 @@ class Backend(ABC):
     `request.run_tool`. It contains no tool logic of its own, and remembers nothing.
     """
 
+    # Until this is None, no question gets to the model. It is never stored, so the user is told
+    # again after each start, and with that also whenever the key or the model is another one.
+    notice: Notice | None = None
+
+    def confirm(self, notice_id: str) -> None:
+        """The user has understood the notice with this ID."""
+        if self.notice is not None and self.notice.id == notice_id:
+            self.notice = None
+
     def history_limit(self, question: str) -> int:
         """How many characters of the earlier conversation fit in front of this question."""
         return MAX_HISTORY
@@ -190,6 +224,9 @@ class Backend(ABC):
         events, because a step has to be shown before the question about it, and events can arrive
         after that.
         """
+        if self.notice is not None:
+            yield Failed(NOTICE_OPEN)
+            return
         if conversation is None:
             turn, prompt = Turn(question), question
         else:

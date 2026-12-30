@@ -9,7 +9,7 @@ import socket
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
 import uvicorn
@@ -467,7 +467,7 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     app.add_middleware(
         CORSMiddleware,
         allow_origins=ALLOWED_ORIGINS,
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST"],
         allow_headers=["Authorization"],
     )
 
@@ -479,6 +479,16 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     @app.get("/system")
     def system() -> dict[str, Any]:
         return system_info()
+
+    @app.get("/notice")
+    async def notice() -> dict[str, Any]:
+        return {"notice": asdict(backend.notice) if backend.notice else None}
+
+    @app.post("/notice/{notice_id}")
+    async def confirm_notice(notice_id: str) -> dict[str, Any]:
+        """Answers with the notice that is still open, if the ID was not the right one."""
+        backend.confirm(notice_id)
+        return await notice()
 
     @app.websocket("/chat")
     async def chat(websocket: WebSocket) -> None:

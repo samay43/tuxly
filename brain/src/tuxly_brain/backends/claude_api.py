@@ -18,6 +18,8 @@ from .base import (
     BackendError,
     Done,
     Event,
+    Fact,
+    Notice,
     Request,
     TextChunk,
     ToolEnded,
@@ -95,6 +97,36 @@ TOO_MANY_STEPS = (
 )
 
 
+def _notice(model: str) -> Notice:
+    return Notice(
+        "Every answer is charged to your Claude API account",
+        (
+            Fact(
+                "Which model answers",
+                f"{model}, an online model from Anthropic. Tuxly uses it because it found your "
+                "API key.",
+            ),
+            Fact(
+                "What is sent to Anthropic",
+                "Your questions, the earlier messages of the chat, and what the checks find, "
+                "which can include log lines, IP addresses and file names.",
+            ),
+            Fact(
+                "What it costs",
+                "Anthropic charges your API account for each request, and one question can take "
+                "several. Tuxly has no spending limit, but you can set one at "
+                "platform.claude.com.",
+            ),
+            Fact(
+                "If you don't want that",
+                "To use your Claude login instead, remove the key from ANTHROPIC_API_KEY and from "
+                "Tuxly's .env file. To send nothing, set TUXLY_OFFLINE=1, which uses the offline "
+                "model. Then start Tuxly again.",
+            ),
+        ),
+    )
+
+
 def _tools() -> list[dict[str, Any]]:
     return [
         {"name": tool.name, "description": tool.description, "input_schema": tool.input_schema}
@@ -151,6 +183,8 @@ class ClaudeApiBackend(Backend):
     def __init__(self, key: str) -> None:
         self._key = key
         self.model = os.environ.get(MODEL_VARIABLE, "").strip() or DEFAULT_MODEL
+        # In case the key was put into the wrong variable.
+        self.notice = _notice(redact(self.model.replace(key, HIDDEN)))
 
     async def _events(self, request: Request) -> AsyncGenerator[Event, None]:
         if not SENDABLE.fullmatch(self._key):

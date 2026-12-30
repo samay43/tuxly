@@ -5,6 +5,7 @@ from tuxly_brain.backends import (
     Backend,
     BackendError,
     Done,
+    Notice,
     TextChunk,
     ToolEnded,
     ToolStarted,
@@ -104,6 +105,22 @@ def test_without_a_key_the_login_is_used_and_nothing_is_said(capsys, monkeypatch
     monkeypatch.setattr(claude_api, "ClaudeApiBackend", None)
     assert cli.main(["ask", "hello"]) == 0
     assert "API" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv, open_", [(["ask", "q"], False), (["chat"], False), (["serve"], True)]
+)
+def test_only_the_window_still_has_to_confirm_the_cost(chosen, monkeypatch, argv, open_):
+    class Costly(FakeBackend):
+        def __init__(self, key):
+            self.notice = Notice("It costs money", ())
+            backends.append(self)
+
+    backends = []
+    monkeypatch.setattr(claude_api, "ClaudeApiBackend", Costly)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "made-up")
+    assert cli.main(argv) == 0
+    assert (backends[0].notice is not None) == open_
 
 
 # Online or offline

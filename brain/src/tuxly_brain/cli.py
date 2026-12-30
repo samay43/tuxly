@@ -221,6 +221,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         backend = create_backend(offline)
+        if args.command in ("ask", "chat"):
+            # It was just said in the terminal. The window has to show it, and ask.
+            backend.notice = None
         if args.command == "ask":
             return asyncio.run(ask(backend, args.question))
         if args.command == "chat":
