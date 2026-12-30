@@ -91,7 +91,9 @@ A test fails if you forget one of these.
 - every line of a ` ```bash ` block
 - in tables, every cell that is only `code`, in the columns **Fedora**, **Ubuntu and Debian** and **Linux command**
 
-So put each command on one line, and use ` ```text ` for everything that is not a command. A command that is only mentioned in a sentence isn't run, and a test notices that. If one can't run in a container, add it to `NOT_RUN` with the reason. If it only works a little differently there, or would download a lot, add it to `RUN_INSTEAD`. The log lists both. The Debian side is only run on Ubuntu.
+So put each command on one line, and use ` ```text ` for everything that is not a command. Blocks and tables must start at the left edge, and a new column name has to be added to the script. Anything else stops it, so that no command is skipped silently. A command that is only mentioned in a sentence isn't run. A test looks for those, but only finds programs that the guide also uses in a block or table. If one can't run in a container, add it to `NOT_RUN` with the reason. If it only works a little differently there, or would download a lot, add it to `RUN_INSTEAD`. The log lists both. The Debian side is only run on Ubuntu.
+
+**Review a change to a chapter like a change to a script.** Its commands really run, and in the container `sudo` gives them root without a password.
 
 ## Security scans
 
@@ -160,6 +162,21 @@ python3 scripts/security/check.py codeql /tmp/tuxly-results
 ```
 
 `python3 scripts/security/test_check.py` shows that the scans still catch something. It makes up a secret and vulnerable packages in a temporary folder. Each job runs its part of it first.
+
+## App alternatives
+
+[`alternatives.yaml`](brain/src/tuxly_brain/tools/alternatives.yaml) lists what to use on Linux instead of common Windows apps. The rules for an entry are at its top. When the list changes, and once a week, [`alternatives.yml`](.github/workflows/alternatives.yml) looks up every ID on Flathub, in the newest stable Fedora and in the newest Ubuntu LTS. To run the same, with the brain's virtual environment active:
+
+```bash
+python scripts/alternatives/check.py
+```
+
+| Result | What it means |
+|---|---|
+| `WRONG` | The named entry has a package that doesn't exist, that Flathub no longer updates, that only fetches a snap, or that has the wrong `verified`. Look up the right one, or remove it. Don't take a similar name without checking what it is. |
+| `NO ANSWER` | A website didn't answer, or not in a way that makes sense. This says nothing about the packages, but the check fails, because they weren't all looked up. Run it again later. |
+
+It can't tell whether an ID belongs to the app that the entry means. Check that yourself. For Fedora, it also finds packages that are only in the testing repository.
 
 ## Ground rules for code
 

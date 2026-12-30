@@ -47,6 +47,8 @@ flowchart TD
 
 **Tools.** Functions that inspect the system, and some that change it after approval. Most do one job. `run_readonly` runs any command from `allowlist.yaml`, a reviewed list that says exactly which arguments each command may have.
 
+**App alternatives.** `alternatives.yaml` is a reviewed list of common Windows apps and what to use instead on Linux, with the exact IDs on Flathub, in Fedora and in Ubuntu. The rules for an entry are at its top. A list, because a model can remember a name that is wrong or belongs to other software. Nothing uses it yet.
+
 **Model backends.** Ollama runs a local model with no internet. The Claude backends provide a stronger model when the machine is online. The user chooses with `--offline` or `TUXLY_OFFLINE=1` when Tuxly starts, and `create_backend` in `cli.py` is the only place that decides. Tuxly never changes to another model by itself. [Offline use](offline.md) says how the offline model was chosen.
 
 **Memory.** Tuxly's own SQLite file, `~/.local/share/tuxly/memory.db`, readable only by the user. It holds a profile of the computer, notes about past problems, and preferences. The model reads and adds to it through tools, but can't delete anything. The profile only has facts that rarely change, and is checked again after a distribution upgrade or 30 days. Current state is never remembered.
@@ -217,6 +219,33 @@ A change that has started can't be undone halfway. After a `stop`, there is no `
 - **Origin.** Browsers say which page a request comes from. Only the Tauri window's origins are accepted: `tauri://localhost`, and `http://localhost:1420` in development. Programs that send no origin only need the token.
 
 Other programs running as the same user are not kept out, because they could read the token from the process that started the server.
+
+## Reading a project folder
+
+The `read_project` tool shows a model what kind of project is in a folder. The model asks for the folder, but Tuxly decides whether it may be read.
+
+**Only when the person pointed there.** The path or the name of the folder must be in a message that the person wrote in this chat. What the model says, or what a log or file says, doesn't count. "Look at `~/Projects/shop`" allows exactly that folder: not `~/Projects`, and not another folder called `shop` somewhere else. Paths are compared exactly, also capital letters. "My shop project" allows any folder called `shop`. The home folder itself, hidden folders and anything outside the home folder are always refused.
+
+This check has limits. Tuxly compares words and doesn't understand them, so "don't look at `~/Projects/shop`" also names the folder, and so does a path in a log that the person pastes. A folder whose name is an ordinary word, such as `work`, is named by any message with that word. The tool `list_folder`, which shows only names and sizes, doesn't have this check.
+
+**Only manifest files.** `manifests.py` lists the files that are read, such as `package.json`, `pyproject.toml`, `requirements.txt` and `Dockerfile`. Nothing else is opened, so `.env`, keys and credentials can't be read, whatever they are called. If the folder is a project, meaning that it has such a file or `.git`, the same files directly in its subfolders are read too. At most 12 manifest files of up to 64 KiB each are read, and the `pyvenv.cfg` of up to 5 virtual environments. Of other files, only the names are shown.
+
+**No way out of the folder.** Each file and folder is opened relative to the one it is in, which is already open, and never through a link. Exchanging one for a link in between doesn't help. Pipes, devices, and files that also have a name elsewhere are left out.
+
+**Secrets in manifests.** Tuxly shows what is useful, instead of looking for what is secret:
+
+- Of `package.json`, `pyproject.toml` and similar files, only the fields that say what the project is and needs.
+- Of a `Dockerfile`, the image, the folders and the user. Of `ENV`, `ARG` and `LABEL` lines, only the names, with the value of an `ENV` or `ARG` only if it is a version. Of commands, only which well-known programs they start, such as `apt-get, pip`. Scripts inside the Dockerfile are left out.
+- Of the scripts in `package.json`, the command. If it has a word such as `pass`, `key`, `token`, `auth`, `login` or `secret` in it, also only its programs. What follows `-a`, `-p`, `-P`, `-u` and `-H` is always hidden.
+- Everywhere, sign-ins in web addresses are hidden, and paths too unless the address is on GitHub, GitLab or Codeberg. So are values in `NAME=value` with capital letters, and long keys.
+
+What is left is a secret in an ordinary place, for example in a script like `./deploy hunter2`. That one is shown.
+
+**Text from the folder is data.** Every line with a name or a text from the folder is marked. Tuxly's own lines never have any in them.
+
+**Virtual environments.** Tuxly looks where the link `bin/python` leads, and compares its version with the one the packages were installed for. This finds an interpreter that was removed or replaced by a new release. For that it looks whether the interpreter exists outside of the folder, but doesn't open it, and only in the usual places. If it can't see that, it says so instead of calling the environment broken. Nothing is run, so a package that is missing or damaged is not noticed.
+
+**The list below the answer.** The tool returns which files it read, as `files_read` in its `ToolResult`. `Backend.ask` adds the list to the end of the answer itself, so it doesn't depend on the model. An answer that fails or is stopped has no list, but the check still shows which folder was read.
 
 ## The offline backend
 

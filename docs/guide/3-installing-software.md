@@ -20,15 +20,21 @@ This example installs `tree`, a small program that shows folders as a tree. Go t
 | Get the newest list of packages | `dnf` does it by itself | `sudo apt update` |
 | Search | `dnf search tree` | `apt search tree` |
 | Read about a package | `dnf info tree` | `apt show tree` |
+| See what would be installed | `dnf` shows it before it asks | `sudo apt install --simulate tree` |
 | Install | `sudo dnf install tree` | `sudo apt install tree` |
 | See if it is installed | `dnf list --installed tree` | `apt list --installed tree` |
 | Remove | `sudo dnf remove tree` | `sudo apt remove tree` |
 
 `sudo` runs the command as administrator and asks for your password. Chapter 4 explains it.
 
-Before anything changes, both show a plan and ask. Read it, then answer `y` or `n`.
+Both show what they are going to do. But they don't ask in the same way:
 
-> **Careful:** if a command wants to remove packages you didn't expect, answer `n`. Removing one package also removes everything that needs it. That can be a large part of your desktop.
+- `dnf` always asks. If you only press Enter, that means **no**.
+- `apt` only asks if it would change more than what you named. Otherwise it starts at once. If you only press Enter, that means **yes**.
+
+So on Ubuntu and Debian, use `--simulate` first when you aren't sure. It changes nothing.
+
+> **Careful:** read the plan. If it removes packages you didn't expect, answer `n`. Removing one package also removes everything that needs it. That can be a large part of your desktop.
 
 ## Updates
 
@@ -68,7 +74,7 @@ flatpak update
 flatpak uninstall org.videolan.VLC
 ```
 
-`sudo dnf upgrade` and `sudo apt upgrade` don't update Flatpaks. `flatpak update` does, and so does the **Software** app.
+`sudo dnf upgrade` and `sudo apt upgrade` don't update Flatpaks. `flatpak update` does. On Fedora, the **Software** app does it too.
 
 Ubuntu has a third kind of package, snaps. App Center shows them first, and they update themselves.
 
