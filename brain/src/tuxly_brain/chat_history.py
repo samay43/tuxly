@@ -9,10 +9,12 @@ import asyncio
 import logging
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import replace
 from typing import Any, TypeVar
 
 from .backends.conversation import MAX_TURNS, Conversation, Turn
-from .chat_store import ChatDeletedError, ChatStore, HistoryError, SavedTurn
+from .chat_events import readable
+from .chat_store import ChatDeletedError, ChatStore, HistoryError, SavedChat, SavedTurn
 from .tools import ToolResult
 from .tools.redact import redact
 
@@ -20,6 +22,10 @@ ENDS = {"done", "error", "stopped"}
 # IDs that connect events with each other.
 NOT_REDACTED = {"type", "id", "plan"}
 MAX_TITLE = 80
+NOT_READ = (
+    "Tuxly can't read what was said before in this chat, so it didn't answer. Try again, or start "
+    "a new chat."
+)
 UNEXPECTED = "Something went wrong inside Tuxly while saving this chat."
 
 logger = logging.getLogger(__name__)
@@ -71,13 +77,16 @@ class Recording:
     holds up an answer or a decision, and a problem with it never ends one.
     """
 
-    def __init__(self, history: "ChatHistory", chat: str, question: str, state: ChatState) -> None:
+    def __init__(
+        self, history: "ChatHistory", chat: str, question: str, state: ChatState, known: bool
+    ) -> None:
         self._worker = history.worker
         self._store = history.store
         self._remembered = history.remembered
         self._chat = chat
         self._question = question
         self._state = state
+        self._known = known
         self._text = ""
         self._ended = False
         self._told = False
@@ -90,8 +99,9 @@ class Recording:
     async def start(self) -> None:
         """Save the question, and add to the conversation what is saved but not in it yet.
 
-        That is what was said before Tuxly was started, or in another window. Raises
-        ChatDeletedError if the chat was deleted.
+        That is what was said before Tuxly was started, or in another window. Raises HistoryError
+        if there should be no answer: the chat was deleted, or the window shows earlier messages
+        that can't be read, so that the model would answer without them.
         """
 
         def start() -> None:
@@ -102,15 +112,19 @@ class Recording:
                     _clean(self._question),
                     self._state.last_turn,
                     MAX_TURNS,
+                    self._known,
                 )
             except ChatDeletedError:
                 raise
             except Exception as error:
                 self._fail(error)
+                if self._known and self._state.last_turn is None:
+                    problem, self._problem = self._problem, None
+                    raise HistoryError(f"{NOT_READ} {problem}") from error
                 return
             self._turn = self._state.last_turn = turn
             # Here and not after waiting, which a stop would cut off.
-            self._state.conversation.turns += [recall(turn, self._remembered) for turn in others]
+            self._state.conversation.turns += [recall(turn) for turn in others]
 
         await _finished(self._worker.submit(start))
 
@@ -128,6 +142,11 @@ class Recording:
             self._write({"type": "text", "text": self._text})
         self._text = ""
         self._ended = kind in ENDS
+        if kind == "done":
+            own_words = self._remembered(message["answer"])
+            if own_words != message["answer"]:
+                # Another backend may read this later, and couldn't tell them apart.
+                message = {**message, "own_words": own_words}
         self._write(message)
 
     def close(self) -> None:
@@ -181,8 +200,13 @@ class ChatHistory:
     async def run(self, function: Callable[..., Result], *args: Any) -> Result:
         return await _finished(self.worker.submit(function, *args))
 
-    def record(self, chat: str, question: str, state: ChatState) -> Recording:
-        return Recording(self, chat, question, state)
+    async def load(self, chat: str) -> SavedChat | None:
+        saved = await self.run(self.store.load_chat, chat)
+        return saved and replace(saved, turns=[_readable(turn) for turn in saved.turns])
+
+    def record(self, chat: str, question: str, state: ChatState, known: bool) -> Recording:
+        """`known`: the window shows the chat as a saved one."""
+        return Recording(self, chat, question, state, known)
 
 
 NOT_SAVED = "What it returned was not saved. Check again if it matters."
@@ -196,12 +220,16 @@ DECISIONS = {
 RESULTS = {"done": "Approved and made.", "failed": "Approved, but it failed.", "unknown": NOT_KNOWN}
 
 
-def recall(saved: SavedTurn, remembered: Callable[[str], str]) -> Turn:
+def _readable(turn: SavedTurn) -> SavedTurn:
+    return replace(turn, events=readable(turn.events))
+
+
+def recall(saved: SavedTurn) -> Turn:
     """What the model is told about a turn of a reopened chat.
 
-    It has less than during the chat, because the results of the tools are not saved. `remembered`
-    is that of the backend.
+    It has less than during the chat, because the results of the tools are not saved.
     """
+    saved = _readable(saved)
     turn = Turn(saved.question)
     ended = any(event["type"] in ENDS for event in saved.events)
     of_type: dict[str, dict[str, dict[str, Any]]] = {"approval_end": {}, "approval_result": {}}
@@ -231,7 +259,7 @@ def recall(saved: SavedTurn, remembered: Callable[[str], str]) -> Turn:
                     asked = {"command": event["command"]}
                 turn.record(f"asked about a {event['kind']}", asked, ToolResult(text))
             case {"type": "done"}:
-                turn.answer = remembered(event["answer"])
+                turn.answer = event.get("own_words", event["answer"])
     return turn
 
 

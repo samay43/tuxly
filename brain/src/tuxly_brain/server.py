@@ -120,6 +120,8 @@ class Conversations:
 class Ask:
     question: str
     chat_id: str | None
+    # The window shows this chat as a saved one.
+    saved: bool
 
 
 @dataclass(frozen=True)
@@ -155,7 +157,10 @@ def _parse(text: str | None) -> Ask | Stop | Decision:
                 isinstance(chat_id, str) and CHAT_ID.fullmatch(chat_id)
             ):
                 raise ValueError("The chat ID may only have letters, digits and dashes.")
-            return Ask(question.strip(), chat_id)
+            saved = message.get("saved", False)
+            if not isinstance(saved, bool):
+                raise ValueError("saved must be true or false.")
+            return Ask(question.strip(), chat_id, saved)
     raise ValueError("The message must be a question, a decision or a stop message.")
 
 
@@ -428,7 +433,7 @@ class Chat:
             chat, recording = self.own_chat, None
         else:
             chat = self.conversations.get(message.chat_id)
-            recording = self.history.record(message.chat_id, message.question, chat)
+            recording = self.history.record(message.chat_id, message.question, chat, message.saved)
 
         async def tell(event: dict[str, Any]) -> None:
             await self.websocket.send_json(event)
@@ -495,7 +500,8 @@ class Chat:
                     await self._send(event)
         except WebSocketDisconnect:
             pass
-        except ChatDeletedError as error:
+        except HistoryError as error:
+            # Deleted, or its earlier messages can't be read.
             await self._send(Failed(str(error)))
         except Exception:
             logger.exception("The answer failed")
@@ -562,7 +568,7 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
 
     @app.get("/chats/{chat_id}")
     async def open_chat(chat_id: str) -> JSONResponse:
-        saved = await history.run(history.store.load_chat, chat_id)
+        saved = await history.load(chat_id)
         if saved is None:
             return JSONResponse({"error": "This chat was deleted."}, status_code=404)
         return JSONResponse(asdict(saved))

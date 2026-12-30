@@ -6,7 +6,7 @@ for each use and closed again. Several windows can share it, each with its own b
 
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -83,6 +83,17 @@ def _transaction(database: sqlite3.Connection) -> Iterator[None]:
         raise
 
 
+def _read_events(texts: Iterable[str]) -> list[Any]:
+    """Up to the first one that can't be read. The turn is then simply cut off there."""
+    events = []
+    for text in texts:
+        try:
+            events.append(json.loads(text))
+        except (ValueError, RecursionError):
+            break
+    return events
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
@@ -156,12 +167,12 @@ class ChatStore:
             SavedTurn(
                 turn,
                 question,
-                [
-                    json.loads(event)
+                _read_events(
+                    event
                     for (event,) in database.execute(
                         "SELECT event FROM events WHERE turn = ? ORDER BY id", (turn,)
                     )
-                ],
+                ),
             )
             for turn, question in reversed(rows)
         ]
@@ -172,19 +183,26 @@ class ChatStore:
             return SavedChat(chat, row[0], self._turns(database, chat, 0, -1)) if row else None
 
     def start_turn(
-        self, chat: str, title: str, question: str, last_turn: int | None, limit: int
+        self,
+        chat: str,
+        title: str,
+        question: str,
+        last_turn: int | None,
+        limit: int,
+        known: bool = False,
     ) -> tuple[int, list[SavedTurn]]:
         """Save a question. Returns its ID, and the turns after `last_turn`, at most `limit`.
 
-        `last_turn` is the last one that the caller knows, or None if it never saw the chat saved.
-        Raises ChatDeletedError if it did, and the chat is gone.
+        `last_turn` is the last one that the caller knows, or None if it knows none of them.
+        `known` means that the chat was saved before, even so. Raises ChatDeletedError if it was,
+        and is gone.
         """
         with self._open() as database, _transaction(database):
             updated = database.execute(
                 "UPDATE chats SET updated_at = ? WHERE id = ?", (_now(), chat)
             )
             if not updated.rowcount:
-                if last_turn is not None:
+                if known or last_turn is not None:
                     raise ChatDeletedError("This chat was deleted. Start a new chat to go on.")
                 database.execute("INSERT INTO chats VALUES (?, ?, ?)", (chat, title, _now()))
             others = self._turns(database, chat, last_turn or 0, limit)
