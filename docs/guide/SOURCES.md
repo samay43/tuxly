@@ -14,7 +14,7 @@ Each licence was looked up in December 2026 at the place that the third column l
 |---|---|---|
 | [Linux File System Hierarchy](https://uapi-group.org/specifications/) | UAPI Group | [CC BY 4.0](https://github.com/uapi-group/specifications#license) |
 | [GNU Coreutils manual](https://www.gnu.org/software/coreutils/manual/) | Free Software Foundation | [GNU FDL 1.3 or later](https://www.gnu.org/software/coreutils/manual/html_node/index.html), share alike |
-| [Bash manual](https://www.gnu.org/software/bash/manual/) | Free Software Foundation | [GNU FDL 1.3 or later](https://www.gnu.org/software/bash/manual/html_node/index.html), share alike |
+| [Bash manual](https://www.gnu.org/software/bash/manual/) | Free Software Foundation | [GNU FDL 1.3 or later](https://tiswww.case.edu/php/chet/bash/bashref.html#GNU-Free-Documentation-License), share alike |
 | [GNOME Help](https://help.gnome.org/users/gnome-help/) | Phil Bull, Michael Hill and David King for the page on [hidden files](https://help.gnome.org/users/gnome-help/stable/files-hidden.html.en). Cristopher Thomas, Shaun McCance, Jim Campbell, Michael Hill and David King for the page on [deleting files](https://help.gnome.org/users/gnome-help/stable/files-delete.html.en). | [CC BY-SA 3.0](https://help.gnome.org/users/gnome-help/stable/files-hidden.html.en), share alike |
 | [Windows Subsystem for Linux](https://learn.microsoft.com/en-us/windows/wsl/) documentation | Microsoft | [CC BY 4.0](https://github.com/MicrosoftDocs/WSL/blob/main/LICENSE) |
 | [PowerShell](https://learn.microsoft.com/en-us/powershell/) documentation | Microsoft | [CC BY 4.0](https://github.com/MicrosoftDocs/PowerShell-Docs/blob/main/LICENSE.md) |
