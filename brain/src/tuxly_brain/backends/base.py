@@ -4,11 +4,12 @@ import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing, nullcontext
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, ClassVar, Literal
 
 from ..prompts import load_system_prompt
 from ..tools import TOOLS, Approve, ChangeTool, Label, Report, ToolResult, use_tool
+from ..tools.named_folders import messages_of_the_person
 from .conversation import MAX_HISTORY, Conversation, Turn
 
 # Why there is no answer: the model can't be reached, the user has to log in, something is wrong
@@ -114,7 +115,21 @@ class Request:
     run_tool: RunTool
 
 
-def _remembering(turn: Turn, approve: Approve | None, report: Report | None) -> RunTool:
+def _files_read(files: list[str]) -> str:
+    """What Tuxly itself adds to an answer. The model could forget a file, or make one up."""
+    if not files:
+        return ""
+    lines = "\n".join(f"- `{file}`" for file in dict.fromkeys(files))
+    return f"\n\nFiles that Tuxly read for this answer:\n\n{lines}"
+
+
+def _remembering(
+    turn: Turn,
+    approve: Approve | None,
+    report: Report | None,
+    messages: list[str],
+    files_read: list[str],
+) -> RunTool:
     # The model can ask for several changes at once. Each one is prepared only after the one before
     # it is over, because that can change what it would do, and what the user should be shown.
     # A plan counts as one change here, with all of its steps.
@@ -126,7 +141,9 @@ def _remembering(turn: Turn, approve: Approve | None, report: Report | None) -> 
         try:
             async with alone:
                 started = True
-                result = await use_tool(name, arguments, approve, report)
+                with messages_of_the_person(messages):
+                    result = await use_tool(name, arguments, approve, report)
+            files_read.extend(result.files_read)
             turn.record(name, arguments, result)
         except asyncio.CancelledError:
             turn.record(name, arguments, None if started else NOT_STARTED)
@@ -170,16 +187,23 @@ class Backend(ABC):
             turn, prompt = Turn(question), question
         else:
             turn, prompt = conversation.start_turn(question, self.history_limit(question))
+        turns = [turn] if conversation is None else conversation.turns
+        files_read: list[str] = []
         request = Request(
             prompt=prompt,
             system_prompt=load_system_prompt(chat=conversation is not None),
-            run_tool=_remembering(turn, approve, report),
+            run_tool=_remembering(
+                turn, approve, report, [turn.question for turn in turns], files_read
+            ),
         )
         try:
             async with aclosing(self._events(request)) as events:
                 async for event in events:
                     if isinstance(event, Done):
                         turn.answer = self.remembered(event.answer)
+                        if added := _files_read(files_read):
+                            yield TextChunk(added)
+                            event = replace(event, answer=event.answer + added)
                     yield event
         except BackendError as error:
             yield Failed(str(error), error.kind)
