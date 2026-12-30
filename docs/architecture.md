@@ -294,11 +294,11 @@ Everything else runs as the user, without the helper:
 | Create a folder | In the home folder |
 | Download a file | `https://` from the same websites, into `~/Downloads`. Never overwrites, opens or runs anything. |
 
-For system packages, the user also sees what else would be installed or removed, as worked out by dnf or apt, with versions, sizes and sources. Packages that don't come from the distribution itself are named. Afterwards, Tuxly looks at the list of installed packages, or of Flatpak apps, instead of trusting that no error was reported. A change that turns out not to have worked raises `NotConfirmed`. The path of each config file backup is saved as a note in Tuxly's memory.
+For system packages, the user also sees what else would be installed or removed, as worked out by dnf or apt, with versions, sizes and sources. Packages that don't come from the distribution itself are named. Afterwards, Tuxly looks at the list of installed packages, or of Flatpak apps, instead of trusting that no error was reported. For system packages it compares that list with the plan of dnf or apt: every package in it must be there in the planned version, and everything that it removes must be gone. A package that another one replaces counts as removed. If something is different, the tool raises `NotConfirmed`. The path of each config file backup is saved as a note in Tuxly's memory.
 
 ### Finding software
 
-`find_software` changes nothing. It first looks in a short checked table in `tools/software.py`, which knows the everyday names of ten common apps and the best source for each. For any other name, it searches the repositories of dnf or apt, and Flathub. It says where each result comes from, and which tool installs it.
+`find_software` changes nothing. It first looks in a short checked table in `tools/software.py`, which knows the everyday names of ten common apps and the best source for each. For VS Code and Chrome, it only says "its vendor's repository" if the package really comes from there. For any other name, it searches the repositories of dnf or apt, and Flathub. It says where each result comes from, and which tool installs it.
 
 The best source is the distribution's own repositories. When the table names another one, it also says why: VS Code and Chrome come from their vendors' repositories, and Discord, Spotify, Zoom and Steam from Flathub.
 
