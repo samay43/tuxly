@@ -36,6 +36,11 @@ WARNINGS = {
     r"(sshd?)": "This can cut off remote access to this computer.",
 }
 
+BLUETOOTH = (
+    "Connected Bluetooth devices are interrupted, also a keyboard or mouse, and may not come back "
+    "by themselves."
+)
+
 
 def _unit(operation: str, service: str) -> str:
     if not isinstance(operation, str) or operation not in OPERATIONS:
@@ -54,6 +59,8 @@ def change_service(operation: str, service: str, reason: str) -> Change:
     for pattern, warning in WARNINGS.items():
         if re.fullmatch(pattern, ENDING.sub("", unit)):
             explanation, risk = f"{explanation} {warning}", "high"
+    if unit == "bluetooth.service" and operation in ("restart", "stop"):
+        explanation, risk = f"{explanation} {BLUETOOTH}", "medium"
     return Change(
         command=f"systemctl {operation} {unit}",
         explanation=explanation,

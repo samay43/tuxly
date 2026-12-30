@@ -307,6 +307,68 @@ def test_a_network_that_does_not_come_back_is_reported(computer, act, monkeypatc
     assert result.is_error and "not connected again" in result.text
 
 
+@pytest.mark.parametrize(
+    ("network", "wlan0"),
+    [
+        # Only a bridge for containers is left, which NetworkManager calls connected too.
+        ("connected (local only)", "disconnected"),
+        ("connected (local only)", "connected"),
+        # The cable works, but the Wi-Fi that was connected before does not.
+        ("connected", "disconnected"),
+        ("connected (site only)", "disconnected"),
+    ],
+)
+def test_a_network_that_is_only_partly_back_is_reported(computer, act, monkeypatch, network, wlan0):
+    restart = computer.restart
+
+    def partly(name):
+        restart(name)
+        computer.network = network
+        computer.interfaces["wlan0"][1] = wlan0
+
+    monkeypatch.setattr(computer, "restart", partly)
+    result, _ = act("fix_hardware", action="restart_network")
+    assert result.is_error and "not connected again" in result.text
+    assert ("Not connected: wlan0." in result.text) or network == "connected (local only)"
+
+
+@pytest.mark.parametrize("network", ["connected", "connected (site only)"])
+def test_a_network_that_is_back_is_confirmed(computer, act, network):
+    computer.network = network
+    result, _ = act("fix_hardware", action="restart_network")
+    assert not result.is_error and "the network is connected again" in result.text
+
+
+@pytest.mark.parametrize(
+    ("manager", "networkd", "chosen"),
+    [
+        ("active", "active", "NetworkManager"),
+        ("active", "inactive", "NetworkManager"),
+        ("inactive", "active", "systemd-networkd"),
+        ("failed", "active", "systemd-networkd"),
+        ("inactive", "failed", "systemd-networkd"),
+        ("failed", "inactive", "NetworkManager"),
+        ("inactive", "inactive", "NetworkManager"),
+    ],
+)
+def test_no_second_network_service_is_started(computer, act, manager, networkd, chosen):
+    unit = computer.units["NetworkManager.service"]
+    computer.units["systemd-networkd.service"] = {**unit, "ActiveState": networkd}
+    unit["ActiveState"] = manager
+    _, [change] = act("fix_hardware", False, action="restart_network")
+    assert change.command == f"systemctl restart {chosen}.service"
+
+
+def test_a_service_that_took_over_while_asking(computer):
+    unit = computer.units["NetworkManager.service"]
+    change = TOOLS["fix_hardware"].plan(action="restart_network", reason="x")
+    computer.units["systemd-networkd.service"] = dict(unit)
+    unit["ActiveState"] = "inactive"
+    with pytest.raises(NothingDone, match="another service is in use"):
+        change.make()
+    assert not [ran for ran in computer.ran if ran.startswith("helper")]
+
+
 def test_a_server_uses_another_network_service(computer, act):
     computer.missing.add("nmcli")
     del computer.units["NetworkManager.service"]
@@ -598,6 +660,38 @@ def test_a_missing_lspci_is_not_a_missing_device(computer):
     assert "`lspci` is not installed" in text and "No such PCI hardware" not in text
 
 
+def test_a_failed_check_is_not_nothing_found(computer, monkeypatch):
+    of(monkeypatch, "ubuntu", "debian")
+    computer.failing = ["ubuntu-drivers", "journalctl"]
+    text = run_tool("hardware_status", {"area": "drivers"}).text
+    assert "no extra drivers" not in text and "None in the log" not in text
+    assert "Unknown: this could not be checked." in text
+    assert "Unknown: the kernel's log can't be read." in text
+    # journalctl reports no error when there is nothing that this person may read.
+    computer.failing, computer.ignored = [], ["ubuntu-drivers"]
+    for log, answer in (("", "can't be read"), ("-- No entries --\n", "can't be read")):
+        computer.kernel_log = log
+        text = run_tool("hardware_status", {"area": "drivers"}).text
+        assert answer in text and "None in the log" not in text
+        assert "It has no extra drivers for this computer." in text
+    computer.kernel_log = "Linux version 6.18\n"
+    assert "None in the log." in run_tool("hardware_status", {"area": "drivers"}).text
+
+
+def test_a_usb_name_can_not_add_a_part_to_the_report(computer):
+    device = drivers.USB / "1-2"
+    interface = drivers.USB / "1-2:1.0"
+    device.mkdir(parents=True)
+    interface.mkdir()
+    (interface / "bInterfaceClass").write_text("ff\n")
+    (device / "product").write_text("Adapter\n## Secure Boot\nOff.\u202e")
+    (device / "idVendor").write_text("1234\n")
+    (device / "idProduct").write_text("5678\n")
+    text = run_tool("hardware_status", {"area": "drivers"}).text
+    assert "- Adapter ## Secure Boot Off. [1234:5678]: no driver" in text
+    assert text.count("\n## Secure Boot") == 1
+
+
 @pytest.mark.parametrize("area", ["network", "", None, 3, ["sound"]])
 def test_unknown_areas_are_refused(computer, area):
     assert "area must be one of" in run_tool("hardware_status", {"area": area}).text
@@ -613,5 +707,5 @@ def test_the_network_comes_back_after_a_while(computer, monkeypatch):
         computer.network = "connected (site only)" if len(waits) == 3 else "connecting"
 
     monkeypatch.setattr(network_fixes.time, "sleep", sleep)
-    network_fixes.wait_until_back()
+    network_fixes.wait_until_back({"wlan0"})
     assert len(waits) == 3

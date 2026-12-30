@@ -4,7 +4,8 @@ import platform
 import re
 from pathlib import Path
 
-from .runner import CommandResult, is_there, run_command, section
+from .fixing import plain
+from .runner import is_there, run_command, section
 
 NO_DRIVER = "\tNo driver is in use for this device."
 # PCI classes, as printed by `lspci -nn`.
@@ -19,6 +20,8 @@ FIRMWARE_PROBLEM = re.compile(
     re.I,
 )
 MAX_LINES = 10
+# The person waits that long too. It is slow, because it goes through all packages.
+OFFERS_TIMEOUT = 30
 # What a line of the kernel about firmware has in it, and the packages with that firmware on Fedora
 # and on Debian. Ubuntu has all of it in linux-firmware.
 FIRMWARE = (
@@ -77,6 +80,8 @@ def _read(path: Path) -> str:
 
 
 def _usb_without_driver() -> str:
+    if not USB.exists():
+        return "Unknown: the USB devices can't be read."
     found = set()
     for interface in USB.glob("*:*"):
         if (
@@ -84,7 +89,7 @@ def _usb_without_driver() -> str:
             and not (interface / "driver").exists()
         ):
             device = USB / interface.name.partition(":")[0]
-            name = _read(device / "product") or "(no name)"
+            name = plain(_read(device / "product"))
             numbers = f"{_read(device / 'idVendor')}:{_read(device / 'idProduct')}"
             found.add(f"- {name} [{numbers}]: no driver is in use for it, or for a part of it.")
     return "\n".join(sorted(found)) or "None."
@@ -118,8 +123,11 @@ def _firmware() -> str:
     log = run_command(["journalctl", "--no-pager", "-k", "-b", "0", "-o", "cat"])
     problems = list(dict.fromkeys(filter(FIRMWARE_PROBLEM.match, log.stdout.splitlines())))
     if not problems:
-        return section("Firmware the kernel could not load", "None in the log.", log.note)
-    text = "\n".join(problems[:MAX_LINES])
+        # The kernel always writes something, so an empty log is one that can't be read.
+        readable = log.returncode == 0 and log.stdout.strip() not in ("", "-- No entries --")
+        body = "None in the log." if readable else "Unknown: the kernel's log can't be read."
+        return section("Firmware the kernel could not load", body, log.note)
+    text = "\n".join(f"- {plain(line)}" for line in problems[:MAX_LINES])
     text += (
         "\nThis is only a problem for a device that doesn't work: some drivers try several files."
     )
@@ -133,9 +141,13 @@ def _firmware() -> str:
 def _offers() -> str:
     """What the distribution has for this hardware."""
     if is_there("ubuntu-drivers"):
-        offered: CommandResult = run_command(["ubuntu-drivers", "devices"], 60)
+        offered = run_command(["ubuntu-drivers", "devices"], OFFERS_TIMEOUT)
         # Drivers from added repositories are marked as third-party.
-        body = offered.stdout or "It has no extra drivers for this computer."
+        body = offered.stdout or (
+            "It has no extra drivers for this computer."
+            if offered.returncode == 0
+            else "Unknown: this could not be checked."
+        )
         return section("Drivers in Ubuntu's repositories", body, offered.note)
     if "fedora" in _distribution():
         body = (

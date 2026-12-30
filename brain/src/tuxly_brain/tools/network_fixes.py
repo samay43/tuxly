@@ -160,27 +160,50 @@ def reconnect(target: str) -> Fix:
 
 
 def service() -> str:
-    """The service that manages the network here."""
+    """The service that manages the network here.
+
+    Several can be installed. Starting one that isn't in use could cut the connection, so the
+    running one comes first, then one that failed, and only then one that was never started.
+    """
+    states = {}
     for unit in ("NetworkManager.service", "systemd-networkd.service"):
         state = change_service.state_of(unit)
-        if state.get("LoadState") == "loaded" and (
-            unit.startswith("NetworkManager") or state["ActiveState"] == "active"
-        ):
+        if state.get("LoadState") == "loaded":
+            states[unit] = state["ActiveState"]
+    for unit, active in states.items():
+        if active not in ("inactive", "failed"):
             return unit
+    for unit, active in states.items():
+        if active == "failed":
+            return unit
+    if "NetworkManager.service" in states:
+        return "NetworkManager.service"
     raise ToolFailed("Nothing was changed: no network service that Tuxly knows is in use here.")
 
 
 def is_connected() -> bool | None:
     """Whether there is a network, or None if NetworkManager doesn't say."""
     try:
-        return _ask("-t", "-f", "STATE", "general").startswith("connected")
+        state = _ask("-t", "-f", "STATE", "general").strip()
     except ToolFailed:
         return None
+    # "connected (local only)" is also said when only a bridge for containers is left.
+    return state in ("connected", "connected (site only)")
 
 
-def wait_until_back() -> None:
+def connected_interfaces() -> set[str]:
+    return {one.name for one in _interfaces() if one.connected}
+
+
+def wait_until_back(before: set[str]) -> None:
+    """Wait until there is a network, and the interfaces that were connected before are again."""
+    missing = before
     for _ in range(BACK_WITHIN // 2):
+        # The service may not answer yet.
         if is_connected():
-            return
+            missing = before - connected_interfaces()
+            if not missing:
+                return
         time.sleep(2)
-    raise ToolFailed(f"The network was not connected again within {BACK_WITHIN} seconds.")
+    names = f" Not connected: {', '.join(sorted(missing))}." if missing else ""
+    raise ToolFailed(f"The network was not connected again within {BACK_WITHIN} seconds.{names}")

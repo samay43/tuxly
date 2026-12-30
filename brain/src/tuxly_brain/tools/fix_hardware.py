@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from . import bluetooth, change_service, displays, network_fixes, sound
-from .base import Change, ChangeTool, Effect, ToolFailed, ToolInputError
+from .base import Change, ChangeTool, Effect, NothingDone, ToolFailed, ToolInputError
 from .changing import REASON
 from .fixing import Fix, as_change, as_effect, confirm
 
@@ -48,9 +48,11 @@ def _restarted(action: str, unit: str) -> Effect:
     if action != "restart_network" or not network_fixes.is_connected():
         return effect
 
+    before = network_fixes.connected_interfaces()
+
     def check(result: str) -> None:
         effect.check(result)
-        network_fixes.wait_until_back()
+        network_fixes.wait_until_back(before)
 
     return replace(
         effect, check=check, expected=f"{effect.expected}, and the network is connected again"
@@ -64,6 +66,8 @@ def _restart(action: str, reason: str) -> Change:
     _restarted(action, unit)
 
     def make() -> str:
+        if SERVICES[action]() != unit:
+            raise NothingDone("Nothing was changed: another service is in use now.")
         effect = _restarted(action, unit)
         return confirm(effect, change.make())
 
