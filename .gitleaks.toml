@@ -17,3 +17,15 @@ regexTarget = "match"
 regexes = [
   '''^-----BEGIN OPENSSH PRIVATE KEY-----\\n\{SECRET\}\\n-----END OPENSSH PRIVATE KEY-----",\s+f"-----BEGIN PRIVATE KEY-----$''',
 ]
+
+[[allowlists]]
+description = """
+Not a password: a test for hiding secrets had a curl command that signs in with a placeholder. The
+test puts it together while it runs now, but the first version stays in the history (748249f). Only
+this exact text is allowed, so a real password in the same file is still found.
+"""
+condition = "AND"
+targetRules = ["curl-auth-user"]
+paths = ['''^brain/tests/test_project_folder\.py$''']
+regexTarget = "match"
+regexes = ['''^curl -u me:\{SECRET\}\s?$''']

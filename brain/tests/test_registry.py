@@ -27,6 +27,7 @@ def test_exactly_these_tools_are_registered():
         "machine_profile",
         "network_status",
         "read_config_file",
+        "read_project",
         "recall_memory",
         "recent_logs",
         "run_plan",

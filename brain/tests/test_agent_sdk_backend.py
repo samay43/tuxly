@@ -44,6 +44,7 @@ EXPECTED_TOOLS = {
     "mcp__tuxly__machine_profile",
     "mcp__tuxly__network_status",
     "mcp__tuxly__read_config_file",
+    "mcp__tuxly__read_project",
     "mcp__tuxly__recall_memory",
     "mcp__tuxly__recent_logs",
     "mcp__tuxly__run_plan",
