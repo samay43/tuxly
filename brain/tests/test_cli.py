@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from tuxly_brain import cli, server
@@ -93,11 +95,58 @@ def test_an_api_key_is_used_and_the_cost_is_said_before_anything_is_sent(
         monkeypatch.setenv("ANTHROPIC_API_KEY", "made-up")
     else:
         no_real_key.write_text("ANTHROPIC_API_KEY=made-up\n")
+        no_real_key.chmod(0o600)
     assert cli.main(["ask", "hello"]) == 0
     assert KeyBackend.key == "made-up"
     assert seen == [f"{cli.CHARGE_WARNING}\n"]
     assert "charged to your API account" in seen[0]
     assert "made-up" not in seen[0]
+
+
+def test_a_warning_about_the_env_file_is_shown(capsys, monkeypatch, no_real_key):
+    monkeypatch.setattr(claude_api, "ClaudeApiBackend", KeyBackend)
+    no_real_key.write_text("ANTHROPIC_API_KEY=made-up\n")
+    no_real_key.chmod(0o644)
+    assert cli.main(["ask", "hello"]) == 0
+    assert "Warning: The permissions of" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("mode", ["offline", "key", "login"])
+def test_no_command_gets_a_key_whatever_model_answers(monkeypatch, commands, mode):
+    # Put together here, so that no scanner takes it for a real one.
+    secret = "-".join(["made", "up", "0123456789abcdef"])
+    used = []
+
+    class Checking(FakeBackend):
+        model = "small"
+
+        def __init__(self, key=""):
+            used.append(type(self).__name__)
+
+        async def _events(self, request):
+            await request.run_tool("services", {})
+            yield Done("ok")
+
+    for module, name in (
+        (ollama, "OllamaBackend"),
+        (claude_api, "ClaudeApiBackend"),
+        (agent_sdk, "AgentSdkBackend"),
+    ):
+        monkeypatch.setattr(module, name, type(name, (Checking,), {}))
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", secret)
+    if mode != "login":
+        monkeypatch.setenv("ANTHROPIC_API_KEY", secret)
+    monkeypatch.setenv("TUXLY_OFFLINE", str(int(mode == "offline")))
+
+    assert cli.main(["ask", "hello"]) == 0
+    expected = {"offline": "OllamaBackend", "key": "ClaudeApiBackend", "login": "AgentSdkBackend"}
+    assert used == [expected[mode]]
+    assert commands.calls
+    for _, options in commands.calls:
+        assert secret not in options["env"].values()
+    assert "ANTHROPIC_API_KEY" not in os.environ
+    # The login can come from here, so its backend still needs it.
+    assert os.environ["CLAUDE_CODE_OAUTH_TOKEN"] == secret
 
 
 def test_without_a_key_the_login_is_used_and_nothing_is_said(capsys, monkeypatch):

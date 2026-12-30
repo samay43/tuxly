@@ -47,15 +47,21 @@ def create_backend(offline: bool) -> Backend:
     """The one place that chooses the model. It never changes by itself while Tuxly runs."""
     # Imported late so that --help and usage errors stay fast, and so that the code for the online
     # model is not even loaded for the offline one.
+    from .backends.claude_key import key_from_file, take_key
+
+    # Also for the offline model, which has no use for it.
+    key = take_key()
     if offline:
         from .backends.ollama import OllamaBackend
 
         backend = OllamaBackend()
         print(OFFLINE_NOTE.format(model=backend.model), file=sys.stderr)
         return backend
-    from .backends.claude_key import find_key
-
-    if key := find_key():
+    if not key:
+        key, warning = key_from_file()
+        if warning:
+            print(f"Warning: {warning}", file=sys.stderr)
+    if key:
         from .backends.claude_api import ClaudeApiBackend
 
         print(CHARGE_WARNING, file=sys.stderr)

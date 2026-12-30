@@ -445,7 +445,7 @@ def test_a_tool_call_that_is_not_json(fake, commands):
 @pytest.mark.parametrize(
     "reply, expected, kind",
     [
-        (problem(401, "authentication_error"), claude_api.NOT_ACCEPTED, "login"),
+        (problem(401, "authentication_error"), claude_api.NOT_ACCEPTED, "key"),
         (problem(402, "billing_error"), claude_api.NO_CREDIT, "other"),
         (problem(403, "permission_error"), claude_api.NOT_ALLOWED, "other"),
         (problem(404, "not_found_error"), "Your Claude API account can't use the model", "other"),
@@ -687,11 +687,17 @@ def test_a_key_of_an_unknown_kind_is_hidden_too(fake):
     assert failure(key="made.up.key").message.endswith("Details: [hidden] is wrong")
 
 
+def test_other_secrets_in_an_error_are_hidden(fake):
+    other = "_".join(["ghp", "0123456789abcdefghij"])
+    fake.replies = [problem(400, "invalid_request_error", f"{other} is wrong")]
+    assert failure().message.endswith("Details: [hidden] is wrong")
+
+
 @pytest.mark.parametrize("key", [f"{KEY}\nX-Other: 1", f"{KEY} {KEY}", f"{KEY}é", "“key”"])
 def test_a_key_that_can_not_be_sent(fake, key):
     # The HTTP library would repeat the key in its error.
     failed = failure(key=key)
-    assert failed == Failed(claude_api.UNUSABLE, "login")
+    assert failed == Failed(claude_api.UNUSABLE, "key")
     assert fake.requests == []
 
 
@@ -742,21 +748,40 @@ print(cli.main(["ask", "hello"]))
 )
 def test_the_key_in_the_env_file(no_real_key, content, expected):
     no_real_key.write_text(content)
-    assert claude_key.find_key() == expected
+    no_real_key.chmod(0o600)
+    assert claude_key.key_from_file() == (expected, "")
 
 
-def test_the_environment_comes_first_and_is_not_passed_on(no_real_key, monkeypatch):
-    no_real_key.write_text("ANTHROPIC_API_KEY=from-file")
+def test_the_key_is_taken_out_of_the_environment(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", " from-environment ")
-    assert claude_key.find_key() == "from-environment"
-    # Every program that Tuxly starts gets its environment.
-    assert "ANTHROPIC_API_KEY" not in os.environ
+    assert claude_key.take_key() == "from-environment"
+    assert claude_key.take_key() == ""
 
 
 def test_an_env_file_that_can_not_be_read(no_real_key):
-    assert claude_key.find_key() == ""
+    assert claude_key.key_from_file() == ("", "")
     no_real_key.write_bytes(b"\xff\xfe")
-    assert claude_key.find_key() == ""
+    key, warning = claude_key.key_from_file()
+    assert key == ""
+    assert "isn't a text file" in warning
+    no_real_key.unlink()
+    no_real_key.mkdir()
+    key, warning = claude_key.key_from_file()
+    assert key == ""
+    assert "can't be read" in warning
+
+
+@pytest.mark.parametrize("mode", [0o644, 0o640, 0o604, 0o620])
+def test_an_env_file_that_others_can_read(no_real_key, mode):
+    no_real_key.write_text("ANTHROPIC_API_KEY=abc")
+    no_real_key.chmod(mode)
+    key, warning = claude_key.key_from_file()
+    assert key == "abc"
+    assert f"chmod 600 {no_real_key}" in warning
+    assert "abc" not in warning.replace(str(no_real_key), "")
+    # Without a key in it, it is none of Tuxly's business.
+    no_real_key.write_text("OTHER=1")
+    assert claude_key.key_from_file() == ("", "")
 
 
 def test_the_env_file_of_another_project_is_not_used(tmp_path, monkeypatch):
@@ -764,7 +789,7 @@ def test_the_env_file_of_another_project_is_not_used(tmp_path, monkeypatch):
     other.mkdir()
     (other / ".env").write_text("ANTHROPIC_API_KEY=not-yours")
     monkeypatch.chdir(other)
-    assert claude_key.find_key() == ""
+    assert claude_key.key_from_file() == ("", "")
 
 
 def test_git_ignores_the_env_file():

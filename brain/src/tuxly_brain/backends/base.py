@@ -13,9 +13,9 @@ from ..tools import TOOLS, Approve, ChangeTool, Label, Report, ToolResult, use_t
 from ..tools.named_folders import messages_of_the_person
 from .conversation import MAX_HISTORY, Conversation, Turn, Usage
 
-# Why there is no answer: the model can't be reached, the user has to log in, something is wrong
-# inside Tuxly, or anything else.
-ErrorKind = Literal["offline", "login", "internal", "other"]
+# Why there is no answer: the model can't be reached, the user has to log in, their API key doesn't
+# work, something is wrong inside Tuxly, or anything else.
+ErrorKind = Literal["offline", "login", "key", "internal", "other"]
 
 OFFLINE_HINT = (
     "Could not reach the online model, which needs an internet connection. "

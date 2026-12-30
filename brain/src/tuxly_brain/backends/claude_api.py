@@ -188,7 +188,7 @@ class ClaudeApiBackend(Backend):
 
     async def _events(self, request: Request) -> AsyncGenerator[Event, None]:
         if not SENDABLE.fullmatch(self._key):
-            raise BackendError(UNUSABLE, "login")
+            raise BackendError(UNUSABLE, "key")
         # The API checks that nothing before a reply was changed, so this list only ever grows.
         messages: list[dict[str, Any]] = [{"role": "user", "content": request.prompt}]
         async with anthropic.AsyncAnthropic(
@@ -315,7 +315,7 @@ class ClaudeApiBackend(Backend):
         # An error in the middle of an answer has the status 200, and only its type says more.
         status, kind = error.status_code, error.type
         if status == 401 or kind == "authentication_error":
-            return BackendError(self._with_details(NOT_ACCEPTED, error.api_message), "login")
+            return BackendError(self._with_details(NOT_ACCEPTED, error.api_message), "key")
         if status == 402 or kind == "billing_error":
             text = NO_CREDIT
         elif error.error_code in SPENDING_LIMITS:
