@@ -174,7 +174,8 @@ class Check(unittest.TestCase):
         error = urllib.error.HTTPError("", 503, "", {}, BytesIO())
         page = b"<html>Down for maintenance</html>"
         for name, address in (("Flathub", "flathub"), ("Fedora", "mdapi"), ("Ubuntu", "launchpad")):
-            for problem in (down, slow, error, page, b"{}", b"[]", b'""'):
+            nested = b"[" * 100_000
+            for problem in (down, slow, error, page, nested, b"{}", b"[]", b'""'):
                 with self.subTest(name, problem=problem):
                     self.setUp()
                     self.sources.broken = {address: problem}
@@ -229,6 +230,23 @@ class Check(unittest.TestCase):
 
         with mock.patch("urllib.request.urlopen", once):
             self.assertEqual(run(LIST)[0], 0)
+
+    def test_it_waits_as_long_as_a_source_asks_for(self):
+        for seconds, code, waits in (("40", 0, [40]), ("3600", 2, []), ("soon", 0, [2])):
+            with self.subTest(seconds):
+                self.setUp()
+                first = iter([True] if code == 0 else [True] * 99)
+
+                def busy(request, timeout, first=first, seconds=seconds):
+                    if "f45/pkg/vlc" in request.full_url and next(first, False):
+                        headers = {"Retry-After": seconds}
+                        raise urllib.error.HTTPError("", 429, "", headers, BytesIO())
+                    return self.sources(request, timeout)
+
+                with mock.patch("urllib.request.urlopen", busy):
+                    self.assertEqual(run(LIST)[0], code)
+                slept = [call.args[0] for call in check.time.sleep.call_args_list]
+                self.assertEqual([pause for pause in slept if pause], waits)
 
     def test_a_single_wrong_answer_is_not_believed(self):
         first = iter([True])

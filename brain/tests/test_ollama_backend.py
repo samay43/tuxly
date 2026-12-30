@@ -301,10 +301,10 @@ def test_the_context_is_set_and_nothing_is_cut_silently(fake):
 
 
 def test_a_model_that_reads_less_gets_a_smaller_context(fake):
-    fake.show["model_info"] = {"x.context_length": 14_000, "x.embedding_length": 5}
+    fake.show["model_info"] = {"x.context_length": 15_000, "x.embedding_length": 5}
     fake.replies = [text("ok")]
     ask()
-    assert fake.chats[0]["options"]["num_ctx"] == 14_000
+    assert fake.chats[0]["options"]["num_ctx"] == 15_000
     fake.show["model_info"] = {"x.context_length": 4_096}
     assert "only read 4096 tokens" in failure().message
     assert len(fake.chats) == 1
