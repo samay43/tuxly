@@ -20,6 +20,7 @@ OTHERS = {
     "list_folder",
     "read_config_file",
     "find_software",
+    "find_alternative",
     "read_project",
 }
 COMMAND_TOOLS = sorted(

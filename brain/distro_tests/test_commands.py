@@ -52,6 +52,7 @@ NO_COMMANDS = {
     "list_folder": "only uses Python",
     "read_config_file": "only uses Python",
     "read_project": "only uses Python, and never runs anything from the folder",
+    "find_alternative": "only reads its own list",
 }
 # The list allows no options for these, so there is nothing that could be missing.
 NO_OPTIONS = ("lscpu", "lsmem", "uptime", "which")
