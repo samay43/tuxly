@@ -15,6 +15,8 @@
 #   verified       with `flathub`: whether Flathub says that its own developer publishes it there
 #   dnf            its package in Fedora's own repositories
 #   apt            its package in Ubuntu's own repositories
+#   vendor         its name for the tool add_vendor_repository, if its vendor's own repository is a
+#                  better source. Comes in addition to an ID.
 #
 # Look up every ID, because a similar name can be other software:
 #   Flathub   https://flathub.org/api/v2/appstream/<id> and .../verification/<id>/status
@@ -28,13 +30,14 @@
 
 Web browsers:
   - app: Google Chrome
-    aliases: [Chrome]
+    aliases: [Chrome, Chrome browser]
     alternatives:
       - name: Google Chrome
         same_app: true
         difference: The same browser. Google's own repository is a safer source than Flathub.
         flathub: com.google.Chrome
         verified: false
+        vendor: chrome
       - name: Chromium
         difference: The open-source base of Chrome, without Google's sync and automatic updater.
         flathub: org.chromium.Chromium
@@ -49,7 +52,7 @@ Web browsers:
         flathub: com.microsoft.Edge
         verified: false
       - name: Firefox
-        difference: Not based on Chrome, so it has its own add-ons. It can import your bookmarks.
+        difference: Not based on Chrome, so it has its own add-ons. Fedora and Ubuntu usually come with it.
         flathub: org.mozilla.firefox
         verified: true
         dnf: firefox
@@ -65,7 +68,7 @@ Web browsers:
 
 Office and documents:
   - app: Microsoft Office
-    aliases: [Microsoft 365, Office 365, Microsoft Word, Word, Microsoft Excel, Excel, Microsoft PowerPoint, PowerPoint]
+    aliases: [Office, MS Office, Microsoft 365, Office 365, Microsoft Word, Word, Microsoft Excel, Excel, Microsoft PowerPoint, PowerPoint]
     browser: Word, Excel and PowerPoint run at microsoft365.com with a Microsoft account, with fewer features.
     alternatives:
       - name: LibreOffice
@@ -83,7 +86,7 @@ Office and documents:
     browser: Outlook runs at outlook.com, and work accounts at outlook.office.com.
     alternatives:
       - name: Thunderbird
-        difference: Mail, calendar and contacts in one app. Exchange work accounts can need extra setup.
+        difference: Mail, calendar and contacts. Ubuntu may already have it. Exchange can need extra setup.
         flathub: org.mozilla.thunderbird
         verified: true
         dnf: thunderbird
@@ -118,7 +121,7 @@ Office and documents:
         dnf: libreoffice-base
         apt: libreoffice-base
   - app: Adobe Acrobat Reader
-    aliases: [Adobe Reader, Acrobat Reader, Adobe Acrobat, Acrobat]
+    aliases: [Adobe Reader, Acrobat Reader, Adobe Acrobat, Acrobat, Acrobat Pro, Adobe Acrobat Pro]
     note: Nothing here edits the text of a PDF as well as the paid Acrobat Pro.
     alternatives:
       - name: Okular
@@ -177,6 +180,7 @@ Text and development:
         difference: The same editor. Microsoft's own repository is a better source than Flathub.
         flathub: com.visualstudio.code
         verified: false
+        vendor: vscode
       - name: VSCodium
         difference: The same editor without Microsoft's data collection, but some extensions are missing.
         flathub: com.vscodium.codium
@@ -189,6 +193,7 @@ Text and development:
         difference: An editor with extensions for C#, C++ and more, not a complete Visual Studio.
         flathub: com.visualstudio.code
         verified: false
+        vendor: vscode
   - app: PuTTY
     note: Linux has SSH built in, so `ssh user@server` in a terminal often is all you need.
     alternatives:
@@ -225,7 +230,7 @@ Text and development:
 
 Pictures and design:
   - app: Adobe Photoshop
-    aliases: [Photoshop]
+    aliases: [Photoshop, Photoshop CC, Photoshop CS6]
     alternatives:
       - name: GIMP
         difference: Does most photo editing, but works differently and opens PSD files only in part.
@@ -258,7 +263,7 @@ Pictures and design:
         dnf: scribus
         apt: scribus
   - app: Adobe Lightroom
-    aliases: [Lightroom]
+    aliases: [Lightroom, Lightroom Classic]
     alternatives:
       - name: darktable
         difference: Organises and develops RAW photos too, but takes longer to learn. Most edits don't carry over.
@@ -358,7 +363,7 @@ Pictures and design:
 
 Music and video:
   - app: VLC
-    aliases: [VLC media player]
+    aliases: [VLC player, VLC media player]
     alternatives:
       - name: VLC
         same_app: true
@@ -770,7 +775,7 @@ Games:
         flathub: com.valvesoftware.Steam
         verified: false
   - app: Epic Games Launcher
-    aliases: [Epic Games, Epic Games Store]
+    aliases: [Epic Launcher, Epic Games, Epic Games Store]
     note: Epic is only testing its own launcher and Fortnite on Linux. They don't run everywhere yet.
     alternatives:
       - name: Heroic Games Launcher

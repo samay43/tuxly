@@ -19,6 +19,7 @@ def test_exactly_these_tools_are_registered():
         "disks_and_partitions",
         "download_file",
         "edit_config_file",
+        "find_alternative",
         "fix_hardware",
         "flatpak_app",
         "hardware_status",
