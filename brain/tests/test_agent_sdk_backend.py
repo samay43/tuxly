@@ -37,6 +37,7 @@ EXPECTED_TOOLS = {
     "mcp__tuxly__disks_and_partitions",
     "mcp__tuxly__download_file",
     "mcp__tuxly__edit_config_file",
+    "mcp__tuxly__find_alternative",
     "mcp__tuxly__flatpak_app",
     "mcp__tuxly__largest_files",
     "mcp__tuxly__largest_folders",
