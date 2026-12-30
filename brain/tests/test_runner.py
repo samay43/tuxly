@@ -20,6 +20,7 @@ OTHERS = {
     "set_preference",
     "list_folder",
     "read_config_file",
+    "find_alternative",
     "read_project",
     "search_flathub",
 }

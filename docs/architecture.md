@@ -47,7 +47,7 @@ flowchart TD
 
 **Tools.** Functions that inspect the system, and some that change it after approval. Most do one job. `run_readonly` runs any command from `allowlist.yaml`, a reviewed list that says exactly which arguments each command may have.
 
-**App alternatives.** `alternatives.yaml` is a reviewed list of common Windows apps and what to use instead on Linux, with the exact IDs on Flathub, in Fedora and in Ubuntu. The rules for an entry are at its top. A list, because a model can remember a name that is wrong or belongs to other software. Nothing uses it yet.
+**App alternatives.** `alternatives.yaml` is a reviewed list of common Windows apps and what to use instead on Linux, with the exact IDs on Flathub, in Fedora and in Ubuntu. The rules for an entry are at its top. A list, because a model can remember a name that is wrong or belongs to other software. The `find_alternative` tool only reads it, and says so when an app is not listed. It installs nothing: the model uses `system_packages` or `flatpak_app` with the ID from the list, and those ask first.
 
 **Model backends.** Ollama runs a local model with no internet. The Claude backends provide a stronger model when the machine is online. The user chooses with `--offline` or `TUXLY_OFFLINE=1` when Tuxly starts, and `create_backend` in `cli.py` is the only place that decides. Tuxly never changes to another model by itself. [Offline use](offline.md) says how the offline model was chosen.
 
