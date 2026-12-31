@@ -1,4 +1,4 @@
-import { isValidElement, memo, type ReactNode, useEffect, useState } from "react";
+import { isValidElement, memo, type ReactNode, useEffect, useMemo, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Icon } from "./Icon";
@@ -72,12 +72,18 @@ const COMPONENTS: Components = {
 interface MarkdownProps {
   text: string;
   streaming: boolean;
+  /** Only for text that ships with Tuxly. Without it, a link shows its address and does nothing. */
+  renderLink?: (href: string, children: ReactNode) => ReactNode;
 }
 
-export const Markdown = memo(function Markdown({ text, streaming }: MarkdownProps) {
+export const Markdown = memo(function Markdown({ text, streaming, renderLink }: MarkdownProps) {
+  const components = useMemo<Components>(() => {
+    if (!renderLink) return COMPONENTS;
+    return { ...COMPONENTS, a: ({ href, children }) => <>{renderLink(href ?? "", children)}</> };
+  }, [renderLink]);
   return (
     <div className={streaming ? "answer answer-streaming" : "answer"}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={COMPONENTS}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {text}
       </ReactMarkdown>
     </div>
