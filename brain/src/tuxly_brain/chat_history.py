@@ -218,6 +218,12 @@ DECISIONS = {
     "stopped": "Stopped before the person decided. Nothing was changed.",
 }
 RESULTS = {"done": "Approved and made.", "failed": "Approved, but it failed.", "unknown": NOT_KNOWN}
+# The same for a request that changes nothing, such as reading the health of a disk.
+READING = {
+    NOT_KNOWN: "It is not known whether it was read.",
+    **{text: text.replace("changed", "read") for text in DECISIONS.values() if text != NOT_KNOWN},
+    RESULTS["done"]: "Approved and read.",
+}
 
 
 def _readable(turn: SavedTurn) -> SavedTurn:
@@ -249,15 +255,20 @@ def recall(saved: SavedTurn) -> Turn:
                 text = (
                     DECISIONS[end["outcome"] if end else "stopped"] if end or ended else NOT_KNOWN
                 )
-                if event["kind"] == "plan":
+                kind = event["kind"]
+                if kind == "plan":
                     if end and end["outcome"] == "approved":
                         text = _plan_text(event, saved.events, ended)
                     asked = {"goal": event["goal"]}
                 else:
                     if result:
-                        text = f"{RESULTS[result['outcome']]} {result['text']}".rstrip()
+                        text = RESULTS[result["outcome"]]
+                    if event.get("only_reads"):
+                        text, kind = READING.get(text, text), "reading"
+                    if result:
+                        text = f"{text} {result['text']}".rstrip()
                     asked = {"command": event["command"]}
-                turn.record(f"asked about a {event['kind']}", asked, ToolResult(text))
+                turn.record(f"asked about a {kind}", asked, ToolResult(text))
             case {"type": "done"}:
                 turn.answer = event.get("own_words", event["answer"])
     return turn

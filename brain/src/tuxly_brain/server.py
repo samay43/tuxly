@@ -178,6 +178,7 @@ def _describe_change(change: Change, plan_id: str | None) -> dict[str, Any]:
         "needs_root": change.needs_root,
         "reason": change.reason,
         "details": change.details,
+        "only_reads": change.only_reads,
     }
     if change.part_of is not None:
         described["step"] = {

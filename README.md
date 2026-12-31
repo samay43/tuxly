@@ -28,7 +28,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - ✅ **Look into sound, Bluetooth, hardware and packages** with a [reviewed list](brain/src/tuxly_brain/tools/allowlist.yaml) of read-only commands
 - ✅ **Remember this computer** and past problems, in a file that stays on your machine
 - ✅ **Make changes after you approve them** in the window or the terminal, each with the exact command, what it does and its risk:
-  - install and remove software: dnf, apt, Flathub, pip, npm and cargo, plus VS Code and Chrome from their vendors
+  - find software by its everyday name, install and remove it: dnf, apt, Flathub, pip, npm and cargo, plus VS Code and Chrome from their vendors
   - start, stop and restart services
   - edit some config files, with a backup
   - clone git repositories, create folders and download files in your home folder

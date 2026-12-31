@@ -12,6 +12,7 @@ from .base import (
     Change,
     ChangeEnded,
     ChangeTool,
+    NotConfirmed,
     NothingDone,
     Plan,
     PlanStep,
@@ -126,6 +127,11 @@ def _make(change: Change, recorded: Recorded) -> str:
     try:
         result = change.make()
         recorded.end("done", result, old_version=change.old_version() or "")
+    except NotConfirmed as error:
+        # It was made without an error, but the tool saw afterwards that it didn't work.
+        old_version = change.old_version() or ""
+        recorded.end("done", confirmed=False, found=explain(error), old_version=old_version)
+        raise
     except (ToolInputError, ToolRefused, ToolFailed) as error:
         # A refusal comes from a last look before the change.
         nothing_done = isinstance(error, NothingDone | ToolRefused)
@@ -139,13 +145,23 @@ def _make(change: Change, recorded: Recorded) -> str:
     return result
 
 
+# The only tools whose requests may say that they change nothing. After them, the person reads that
+# nothing was changed, whatever happened.
+READING_TOOLS = frozenset({"disk_health"})
+
+
 async def make_if_approved(
     change: Change, recorded: Recorded, approve: Approve, report: Report | None = None
 ) -> ToolResult | None:
     """Ask, make the change after a yes, and report how it ended. Returns None without a yes.
 
     This is the only place that makes a change, so it is also the one where each is logged.
+    `recorded` is its entry in the log, with the name of the tool that wants it.
     """
+    tool = recorded.entry.tool
+    if change.only_reads and tool not in READING_TOOLS:
+        # A mistake in Tuxly itself. The person would be told something untrue.
+        raise RuntimeError(f"{tool} makes changes, so it can't say that it only reads.")
     recorded.ask(change)
     change, approved = await ask_and_log(change, recorded, approve)
     if not approved:

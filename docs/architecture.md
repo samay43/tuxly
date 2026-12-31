@@ -117,7 +117,8 @@ A detail that can't be read is `null`. `used_percent` is the number `df` shows. 
 | `action`, `command`, `explanation`, `risk`, `needs_root` | What was asked. `action` is only there for a step. |
 | `result` | What the tool reported. `nothing_done` is true if a failed change certainly changed nothing. |
 | `stopped` | The answer was stopped while the change was being made |
-| `confirmed`, `found`, `undo` | For a step: what the check came to, or `null` without one, what it found, and how to undo the step |
+| `confirmed`, `found` | What a check afterwards came to, or `null` without one, and what it found |
+| `undo` | For a step: how to undo it |
 | `old_version` | Where the backup of an edited file is |
 | `asked_at`, `decided_at`, `ended_at` | Times in UTC, or `null` |
 | `step`, `steps` | The number of a step, and the steps of a plan |
@@ -211,10 +212,11 @@ A `change` has:
 | `needs_root` | Whether the system may ask for the password |
 | `reason` | Why the model wants it. The only text here that comes from the model. |
 | `details` | What exactly changes, such as the packages or the lines of a file. Can be empty. |
+| `only_reads` | Whether it changes nothing, and is only asked because the system then wants the password. The window then doesn't call it a change. |
 | `step` | Only for a step of a plan: the `id` of the request for that `plan`, the `number` of the step, the `total`, and the `difference` from what the plan showed, which can be empty |
 
 ```text
-← {"type": "approval", "id": "q0v3...", "timeout_s": 600, "kind": "change", "command": "dnf -y install vlc", "explanation": "Installs vlc from the repositories set up on this computer.", "risk": "low", "needs_root": true, "reason": "You asked for a video player.", "details": "..."}
+← {"type": "approval", "id": "q0v3...", "timeout_s": 600, "kind": "change", "command": "dnf -y install vlc", "explanation": "Installs vlc from the repositories set up on this computer. Everything is from Fedora Linux's own repositories.", "risk": "low", "needs_root": true, "reason": "You asked for a video player.", "details": "...", "only_reads": false}
 → {"type": "decision", "id": "q0v3...", "approved": true}
 ← {"type": "approval_end", "id": "q0v3...", "outcome": "approved"}
 ← {"type": "approval_result", "id": "q0v3...", "outcome": "done", "text": "Complete!"}
@@ -358,6 +360,7 @@ The helper is the only part that runs as root. It doesn't trust Tuxly, because a
 | Start, stop, restart, enable or disable a service | Services, sockets and timers only. Not the ones that open a root shell or turn the computer off. |
 | Write a file | `/etc/hosts`, `/etc/default/grub`, and files in `NetworkManager/conf.d` and `systemd/logind.conf.d`. The content is checked, the old version is backed up, and nothing is written if the file changed since it was shown. |
 | Rebuild the boot menu, reload systemd | No options |
+| Read the health of a disk | Only the name of a disk that is in the computer now. Always the same options, which only read. Changes nothing. |
 
 Files that could start programs as root, such as systemd units, udev rules or `sudoers`, can't be written. Reloading systemd has no tool yet.
 
@@ -365,7 +368,7 @@ Everything else runs as the user, without the helper:
 
 | Action | Limits |
 |---|---|
-| Flathub apps | For this user only. Shows whether Flathub has verified the app. |
+| Flathub apps | For this user only. Shows whether Flathub has verified the app, its version and its size. |
 | pip, npm and cargo packages | Names from the public registries only, installed in the home folder. Warns that they can run their own code. |
 | Edit the user's config files | Text files in `~/.config` and a few such as `~/.bashrc`. Files that could hold logins are refused. A backup goes to `~/.local/share/tuxly/backups`. |
 | Clone a repository | `https://` on github.com, gitlab.com and codeberg.org, into a new folder in the home folder |
@@ -373,7 +376,39 @@ Everything else runs as the user, without the helper:
 | Download a file | `https://` from the same websites, into `~/Downloads`. Never overwrites, opens or runs anything. |
 | Fix hardware | [A fixed list of fixes](#fixing-hardware), only for devices that the system reports |
 
-For system packages, the user also sees what else would be installed or removed, as worked out by dnf or apt. The path of each config file backup is saved as a note in Tuxly's memory.
+For system packages, the user also sees what else would be installed or removed, as worked out by dnf or apt, with versions, sizes and sources. Packages that don't come from the distribution itself are named. Afterwards, Tuxly looks at the list of installed packages, or of Flatpak apps, instead of trusting that no error was reported. For system packages it compares that list with the plan of dnf or apt: every package in it must be there in the planned version, and everything that it removes must be gone. A package that another one replaces counts as removed. If something is different, the tool raises `NotConfirmed`. The path of each config file backup is saved as a note in Tuxly's memory.
+
+### Finding software
+
+`find_software` changes nothing. It first looks in a short checked table in `tools/software.py`, which knows the everyday names of ten common apps and the best source for each. For VS Code and Chrome, it only says "its vendor's repository" if the package really comes from there. For any other name, it searches the repositories of dnf or apt, and Flathub. It says where each result comes from, and which tool installs it.
+
+The best source is the distribution's own repositories. When the table names another one, it also says why: VS Code and Chrome come from their vendors' repositories, and Discord, Spotify, Zoom and Steam from Flathub.
+
+Names and descriptions in the results are written by others. They are cut to one short line without control characters, and names that can't be a package or an app ID are left out. A result installs nothing: the model has to call `system_packages` or `flatpak_app` with the name, which is checked there again, and the user is asked.
+
+## Disk health
+
+Disks keep a report about themselves, called SMART. Only root may read it, so `disk_health` goes through the helper like a change does, although it changes nothing.
+
+**Asked first.** Without a question, the system's password prompt would appear for no visible reason. So the user first sees the command and why a password is needed, marked as reading and not as a change. What can be known without root is checked before that: whether the disk exists, whether it can have such a report, and whether `smartctl` and an up-to-date helper are installed. Only `disk_health` may be marked as reading. Tuxly refuses that mark on any other tool, because it promises that nothing was changed.
+
+**Only reads.** The helper always runs `smartctl` with the same options. None of them starts a test or changes a setting. Tuxly asks `smartctl` not to wake a sleeping disk, but some disks, above all over USB, may still wake up.
+
+**The same disk.** The question can wait for minutes, and another disk can get the same name in that time. So Tuxly compares the model and size with what the user saw, before and after reading. It can't tell two disks of the same model and size apart.
+
+**No serial numbers.** The helper passes on a fixed list of values, and nothing that identifies the disk. Serial numbers never leave it.
+
+**What Tuxly makes of it.** The exit code of `smartctl` is a set of bits, and each has its own meaning:
+
+| Result | When | Advice |
+|---|---|---|
+| Unknown | The disk was not opened or is asleep. Or it gave no overall result, and nothing else in its answer is a bad sign. | Nothing is known, neither good nor bad |
+| Failing | The disk says so itself, or a value that warns of a failure is at its limit now | Back up now, and plan to replace it |
+| Warning signs | Damaged or unreadable places, a value that was at its limit before, a self-test with errors, or an SSD past its expected life | Back up soon, and check again |
+| Too hot or too cold | Only the temperature is not right | Clean the vents, let it cool down, and check again |
+| No warning signs | Everything else. If a part could not be read, or a count is too large to be one, Tuxly says so. | Keep a backup in any case, because some disks fail without a warning |
+
+Bad signs come first: they also count when the disk gave no overall result. Errors in the disk's log and on the cable are mentioned, but alone they are not called a sign of a failing disk. Errors of SCSI disks that couldn't be corrected, and the wear of SATA SSDs, are not read yet.
 
 ## Fixing hardware
 

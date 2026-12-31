@@ -44,6 +44,8 @@ export interface ChangeRequest {
   details: string;
   /** Why the activity log can't note this. Missing if it can. */
   not_logged?: string;
+  /** Changes nothing. It is only asked because the system then wants the password. */
+  only_reads: boolean;
   /** Only for a step of a plan. */
   step?: {
     /** The `id` of the request for the plan. */

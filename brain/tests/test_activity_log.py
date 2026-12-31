@@ -49,7 +49,7 @@ from tuxly_brain.tools.activity_log import (
     log_path,
     record_change,
 )
-from tuxly_brain.tools.base import NothingDone
+from tuxly_brain.tools.base import NotConfirmed, NothingDone
 
 TOKEN = "test-token"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -182,6 +182,16 @@ def test_a_failure_claims_only_what_is_certain(tool, error, nothing_done):
     assert action.state == "failed" and action.entry.nothing_done is nothing_done
     assert str(error) in action.entry.result
     assert ("Nothing was changed" in activity.describe_state(action)) is nothing_done
+
+
+def test_a_change_that_the_tool_itself_can_not_confirm(tool):
+    tool.do = fail(NotConfirmed("vlc is not installed."))
+    result, _ = tool.use()
+    assert result.is_error
+    entry = only().entry
+    assert entry.status == "done" and entry.confirmed is False
+    assert entry.found == "vlc is not installed." and not entry.nothing_done
+    assert "could not confirm" in activity.describe_state(only())
 
 
 def test_a_crash_is_unknown(tool):
@@ -319,6 +329,9 @@ def test_a_step_that_the_check_did_not_confirm(system, home):  # noqa: F811
     first, second = only().steps
     assert first.state == "done" and first.entry.confirmed is False and first.entry.found
     assert "could not confirm" in activity.describe_state(first)
+    # Something may be there all the same, but that is not sure to be from Tuxly.
+    first = replace(first, entry=replace(first.entry, undo="remove it"))
+    assert first.undo.startswith("It is not certain") and first.undo.endswith("Remove it")
     assert second.state == "not_run"
 
 

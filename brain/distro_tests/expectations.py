@@ -161,9 +161,9 @@ EXPECTED = (
         on=("ubuntu",),
     ),
     Expected(
-        r"flatpak info (?:--user )?org\.example\.App",
+        r"flatpak info (?:--user )?[A-Za-z]+(?:\.[A-Za-z]+){2}$",
         1,
-        r"error: org\.example\.App/\S* not installed",
+        r"error: [A-Za-z.]+/\S* not installed",
         "no apps are installed",
     ),
     Expected(
@@ -202,6 +202,13 @@ EXPECTED = (
         100,
         rf"{_APT_PROGRESS}E: Unable to locate package {NO_SUCH_PACKAGE}",
         "there is no such package",
+        on=("ubuntu",),
+    ),
+    Expected(
+        r"apt-cache --no-all-versions show discord ",
+        100,
+        r"E: No packages found",
+        "the distribution doesn't have these apps, which Tuxly has to read as that",
         on=("ubuntu",),
     ),
     Expected(
@@ -269,11 +276,18 @@ CHANGE_HELP = {
     ("gdctl", "set"): [["gdctl", "--help"], ["gdctl", "set", "--help"]],
     ("update-grub",): [["update-grub", "--help"]],
     ("grub2-mkconfig",): [["grub2-mkconfig", "--help"]],
+    ("smartctl",): [["smartctl", "--help"]],
 }
 # Words that the help leaves out, and how they are checked.
 NOT_IN_HELP = {
     ("npm", "--prefix"): "test_npm_uses_the_folder_it_is_given",
     ("apt-get", "-y"): "test_apt_has_an_option_to_say_yes",
+    # The help has only the option without its value.
+    ("smartctl", "--json=c"): "test_smartctl_knows_all_options",
+    ("smartctl", "--quietmode=noserial"): "test_smartctl_knows_all_options",
+    ("smartctl", "--nocheck=standby,3"): "test_smartctl_knows_all_options",
+    ("smartctl", "--log=error"): "test_smartctl_knows_all_options",
+    ("smartctl", "--log=selftest"): "test_smartctl_knows_all_options",
     ("npm", "--"): "not at all. By convention, no options come after it",
     ("rfkill", "wlan"): "test_rfkill_knows_the_kinds_of_radios",
     ("rfkill", "bluetooth"): "test_rfkill_knows_the_kinds_of_radios",

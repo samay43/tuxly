@@ -28,6 +28,8 @@ def _not_logged(problem: str) -> list[str]:
 
 def describe(change: Change) -> str:
     title = "Tuxly wants to make a change:"
+    if change.only_reads:
+        title = "Tuxly wants to read something that needs your password:"
     if part := change.part_of:
         title = f"Step {part.number} of {len(part.plan.steps)} of the plan is this change:"
     lines = ["", title, "", f"    {change.command}", ""]
@@ -137,8 +139,11 @@ def terminal_approval() -> Approve | None:
     async def approve(change: Change | Plan) -> bool:
         if isinstance(change, Plan):
             shown, question = describe_plan(change), "Start this plan?"
+            refused = "Not changed."
         elif isinstance(change, Change):
-            shown, question = describe(change), "Make this change?"
+            shown = describe(change)
+            question = "Read it?" if change.only_reads else "Make this change?"
+            refused = "Not read." if change.only_reads else "Not changed."
         else:
             # What can't be shown can't be approved.
             return False
@@ -147,7 +152,7 @@ def terminal_approval() -> Approve | None:
             _forget_typed_keys()
             print(f"\n{question} [y/N] ", end="", file=sys.stderr, flush=True)
             approved = (await _read_line()).strip().lower() in YES
-            print("Working on it..." if approved else "Not changed.", file=sys.stderr)
+            print("Working on it..." if approved else refused, file=sys.stderr)
             return approved
 
     return approve

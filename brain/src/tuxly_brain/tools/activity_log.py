@@ -127,7 +127,7 @@ class Entry:
     - `unknown`: it broke off in a way that Tuxly doesn't know
 
     `nothing_done` means that a failed change certainly changed nothing, and `stopped` that the
-    answer was stopped while the change was being made. For a step, `confirmed` is what the check
+    answer was stopped while the change was being made. `confirmed` is what a check afterwards
     came to, if there was one, and `found` says what it found. `old_version` is a file that can be
     put back. `undo` says how to undo it if it was made. Whether it was is only in the status, so
     use `Action.undo` instead.
@@ -278,7 +278,7 @@ class Action:
     def undo(self) -> str:
         """How to undo it. Unless it is certain that Tuxly made it, the text says so first."""
         undo = self.entry.undo
-        if not undo or self.state == "done":
+        if not undo or (self.state == "done" and self.entry.confirmed is not False):
             return undo
         return f"{LOOK_FIRST} {undo[:1].upper()}{undo[1:]}"
 

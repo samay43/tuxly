@@ -20,6 +20,10 @@ class NothingDone(ToolFailed):
     """A change stopped before it did anything, so there is nothing to undo."""
 
 
+class NotConfirmed(ToolFailed):
+    """A change reported no error, but a look afterwards shows that it didn't work."""
+
+
 class ToolRefused(Exception):
     """The request is not allowed. The message is written so that the model can explain it."""
 
@@ -75,6 +79,9 @@ class Change:
     `make`. A plan refuses the first without the second. After `make`, `old_version` returns where
     the file is that can be put back, if there is one.
 
+    `only_reads` marks something that changes nothing, but needs a yes first, because the system
+    then asks for the password. Only the tools in `calling.READING_TOOLS` may set it.
+
     `part_of` says which step of which plan this is, and `difference` what is not as the plan
     showed it.
 
@@ -98,6 +105,7 @@ class Change:
     difference: str = ""
     log_details: bool = False
     not_logged: str = ""
+    only_reads: bool = False
 
 
 @dataclass(frozen=True)
@@ -224,7 +232,8 @@ class ChangeTool:
     only shown when the change was made.
 
     `effect` takes the same arguments, without the reason. Only tools that have it can be a step of
-    a plan. The one tool that makes plans returns a Plan from `plan`, and has none.
+    a plan. Two have none: the tool that makes plans, which returns a Plan from `plan`, and the one
+    that reads the health of a disk, which changes nothing.
     """
 
     name: str

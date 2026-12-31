@@ -12,6 +12,7 @@ const CHANGE: ChangeRequest = {
   needs_root: false,
   reason: "You asked for it.",
   details: "vlc x86_64",
+  only_reads: false,
 };
 
 function render(status: ApprovalStatus, change: Partial<ChangeRequest> = {}, result?: string) {
@@ -99,4 +100,26 @@ test("an end that is missing in the log is said without hiding what happened", (
   expect(html).toContain("The change was made.");
   expect(html).toContain("missing in the activity log. The disk is full.");
   expect(html).toContain("don’t do it again");
+});
+
+test.each<[ApprovalStatus, string]>([
+  ["waiting", "Tuxly wants to read something"],
+  ["making", "Reading…"],
+  ["done", "It was read, and nothing was changed"],
+  ["unknown", "cut off, so there is no result"],
+  ["denied", "Denied. Nothing was read"],
+  ["expired", "Expired without an answer. Nothing was read"],
+  ["stopped", "ended before you decided. Nothing was read"],
+  ["lost", "It isn’t known whether this was read"],
+])("reading something is not called a change: %s", (status, text) => {
+  const html = render(status, { only_reads: true, needs_root: true });
+  expect(html).toContain(text);
+  expect(html).not.toMatch(/make a change|Making the change|change was made|Change to your system/);
+  expect(html).not.toContain("may still finish");
+});
+
+test("a reading that was cut off can leave a password prompt open", () => {
+  const hint = "If the system is still asking for your password, you can cancel that";
+  expect(render("unknown", { only_reads: true, needs_root: true })).toContain(hint);
+  expect(render("done", { only_reads: true, needs_root: true })).not.toContain(hint);
 });

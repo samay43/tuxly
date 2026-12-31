@@ -28,10 +28,28 @@ const OUTCOMES: Record<Decided, { icon: "spinner" | "check" | "cross" | "dash" |
   lost: { icon: "warning", text: "It isn’t known what came of this, because it wasn’t saved." },
 };
 
-function Outcome({ approval, needsRoot }: { approval: Approval; needsRoot: boolean }) {
+/** For a request that changes nothing. The others are the same. */
+const READING_OUTCOMES: Partial<Record<Decided, string>> = {
+  making: "Approved. Reading…",
+  done: "Approved. It was read, and nothing was changed.",
+  unknown: "Approved, but cut off, so there is no result.",
+  denied: "Denied. Nothing was read.",
+  expired: "Expired without an answer. Nothing was read.",
+  stopped: "The answer ended before you decided. Nothing was read.",
+  lost: "It isn’t known whether this was read, because it wasn’t saved.",
+};
+
+interface OutcomeProps {
+  approval: Approval;
+  needsRoot: boolean;
+  onlyReads: boolean;
+}
+
+function Outcome({ approval, needsRoot, onlyReads }: OutcomeProps) {
   const { status, result } = approval;
   if (status === "waiting" || status === "partial") return null;
-  const { icon, text } = OUTCOMES[status];
+  const { icon } = OUTCOMES[status];
+  const text = (onlyReads && READING_OUTCOMES[status]) || OUTCOMES[status].text;
   return (
     <>
       <p className={`approval-outcome approval-outcome-${status}`}>
@@ -48,11 +66,16 @@ function Outcome({ approval, needsRoot }: { approval: Approval; needsRoot: boole
           If the system asks for your password, type it there. Tuxly never sees it.
         </p>
       )}
-      {status === "unknown" && (
+      {status === "unknown" && !onlyReads && (
         <p className="approval-note">
           A change can’t be undone halfway, so it may still finish on its own. Check before you try
           again.
           {needsRoot && " If the system is still asking for your password, cancel that to prevent it."}
+        </p>
+      )}
+      {status === "unknown" && onlyReads && needsRoot && (
+        <p className="approval-note">
+          If the system is still asking for your password, you can cancel that.
         </p>
       )}
       {result && status === "failed" && <Output label="What went wrong" text={result} />}
@@ -106,6 +129,7 @@ function titleOf(request: ApprovalRequest, waiting: boolean): string {
     const place = `Step ${request.step.number} of ${request.step.total} of the plan`;
     return waiting && high ? `Careful: ${place} is risky` : place;
   }
+  if (request.only_reads) return waiting ? "Tuxly wants to read something" : "A look at your system";
   if (!waiting) return "Change to your system";
   return high ? "Careful: this change is risky" : "Tuxly wants to make a change";
 }
@@ -131,6 +155,7 @@ export function ApprovalCard({ approval, goal, onDecide }: ApprovalCardProps) {
   const high = risk === "high";
   const isPlan = request.kind === "plan";
   const needsRoot = request.kind === "change" && request.needs_root;
+  const onlyReads = request.kind === "change" && request.only_reads;
   // A plan that was started has its own words for how it goes.
   const started = isPlan && ["making", "done", "partial"].includes(status);
   const showSteps = started || status === "lost";
@@ -208,7 +233,7 @@ export function ApprovalCard({ approval, goal, onDecide }: ApprovalCardProps) {
             {isPlan ? "Approve Plan" : high ? "Approve Anyway" : "Approve"}
           </button>
           <span className="approval-note">
-            Without an answer in {formatWait(approval.timeoutS)}, nothing is changed.
+            Without an answer in {formatWait(approval.timeoutS)}, nothing is {onlyReads ? "read" : "changed"}.
           </span>
         </div>
       )}
@@ -217,7 +242,7 @@ export function ApprovalCard({ approval, goal, onDecide }: ApprovalCardProps) {
         {started ? (
           <PlanOutcome steps={approval.steps ?? []} />
         ) : (
-          <Outcome approval={approval} needsRoot={needsRoot} />
+          <Outcome approval={approval} needsRoot={needsRoot} onlyReads={onlyReads} />
         )}
         {approval.notLogged && (
           <p className="approval-note">
