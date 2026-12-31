@@ -90,7 +90,7 @@ def _short(version: str) -> str:
 def _shown(plan: Preview) -> str:
     """The plan in one short line per package, with what isn't an ordinary update first."""
     parts: dict[str, list[str]] = {}
-    for gone in sorted(plan.removed, key=lambda each: bool(each.replaced_by)):
+    for gone in plan.removed:
         old = f"{gone.name} {_short(gone.version)}".strip()
         if gone.replaced_by:
             parts.setdefault("Replaced by another package:", []).append(
