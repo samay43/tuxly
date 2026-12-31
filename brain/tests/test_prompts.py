@@ -34,7 +34,7 @@ def test_the_rules_come_with_every_tool_that_changes_something():
     assert {name for name in changing - READING_TOOLS if name not in changes} == set()
 
 
-@pytest.mark.parametrize("name", ["system_packages", "change_service"])
+@pytest.mark.parametrize("name", ["system_packages", "change_service", "maintenance"])
 def test_the_tools_that_a_model_reaches_for_say_it_again(name):
     """Without this sentence, the offline model proposed more changes that nobody asked for."""
     assert "only if they say yes" in TOOLS[name].description

@@ -11,6 +11,7 @@ REQUIRED = {
     "largest_files": {"path": "home"},
     "run_readonly": {"command": "uptime"},
     "hardware_status": {"area": "drivers"},
+    "maintenance_check": {"area": "cleanup"},
 }
 
 # The others use Tuxly's own memory, files or the web, and have their own tests. So do the ones that
@@ -30,6 +31,7 @@ COMMAND_TOOLS = sorted(
 )
 USES = [(name, REQUIRED.get(name, {})) for name in COMMAND_TOOLS]
 USES += [("hardware_status", {"area": area}) for area in ("sound", "display", "bluetooth")]
+USES += [("maintenance_check", {"area": "updates"})]
 
 
 # Put together here, so that no scanner takes it for a real one.

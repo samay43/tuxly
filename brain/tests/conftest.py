@@ -7,9 +7,11 @@ from tuxly_brain.tools import (
     TOOLS,
     ChangeTool,
     change_service,
+    cleanup,
     config_files,
     disk_health,
     system_packages,
+    updates,
     use_tool,
     vendor_repositories,
 )
@@ -84,7 +86,15 @@ def helper_requests(monkeypatch):
         requests.append({"action": action, **fields})
         return Reply("done", "/var/backups/tuxly/x/file" if action == "write_file" else None)
 
-    for module in (change_service, config_files, disk_health, system_packages, vendor_repositories):
+    for module in (
+        change_service,
+        cleanup,
+        config_files,
+        disk_health,
+        system_packages,
+        updates,
+        vendor_repositories,
+    ):
         monkeypatch.setattr(module, "ask_helper", ask_helper)
     return requests
 
