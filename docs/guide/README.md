@@ -17,3 +17,5 @@ Start with the first one if you can. Each chapter uses what the ones before it e
 - The commands were run on Fedora and on Ubuntu. They should work the same on Debian, but nobody has tried them there.
 - Each chapter's commands belong together, from top to bottom. A later one often needs a file that an earlier one made.
 - **Careful** marks commands that can delete your data or harm your system.
+
+[Sources and credits](SOURCES.md) lists the documentation that the guide is based on.
