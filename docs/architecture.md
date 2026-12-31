@@ -401,13 +401,14 @@ If Tuxly or the computer stops in between, the entry says how far it got. Nothin
 | `partial` | A plan that was started, but ended before its last step was done |
 | `waiting`, `not_run` | A step that the plan has not come to, or never came to |
 
-A plan has an entry, and so does each of its steps from the beginning. For a step, the log also has what Tuxly's check found and how to undo it. If the answer is stopped while a change is being made, the change goes on, and its real end is saved. A request that Tuxly refuses before asking, for example because of a wrong package name, is not in the log, because nobody was asked and nothing was going to happen.
+A plan has an entry, and so does each of its steps from the beginning. For a step, the log also has what Tuxly's check found and how to undo it. If the answer is stopped while a change is being made, the change goes on, and its real end is saved. An entry that says that nothing was changed never has an undo, because what is there now is the user's own. If the end is not certain, the undo starts with a warning to look first. A request that Tuxly refuses before asking, for example because of a wrong package name, is not in the log, because nobody was asked and nothing was going to happen.
 
 **When it can't be saved**, for example on a full disk:
 
 - If not even the question can be saved, the user learns that before they decide. They can still say yes, because this may be the change that makes room.
 - If the question is in the log but the start can't be added, the change is not made. The log would go on saying that nothing had happened.
 - If the end can't be saved, the result stays what it is. The user and the model are told that it is missing in the log, and the model also that this is no reason to make the change again. The log says "started", and never "done".
+- What is missing is added with the next change that can be saved. Until then, or until Tuxly ends, a change that was not made because of this is still shown as waiting for a decision.
 
 **What is left out.** Text that looks like a secret is hidden before anything is saved, and once more in an export. The lines of an edited file are never saved, only how many there were. Of a very long result, only the end is saved, and of a very long list of what changes, only the beginning. The log keeps the last 2,000 changes and plans, and a plan goes together with its steps.
 

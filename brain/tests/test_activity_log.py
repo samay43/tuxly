@@ -28,6 +28,7 @@ from test_plans import (
 from tuxly_brain import activity, cli, server
 from tuxly_brain.backends import Backend, Done
 from tuxly_brain.tools import (
+    STEP_TOOLS,
     TOOLS,
     Change,
     ChangeEnded,
@@ -384,7 +385,7 @@ def test_the_undo_after_a_stop_during_a_step(
 ):
     """The folder is there at the end in every case, but it is not always Tuxly's."""
     started, go_on = threading.Event(), threading.Event()
-    create = TOOLS["create_folder"]
+    create = STEP_TOOLS["create_folder"]
 
     def plan(**arguments):
         def make():
@@ -397,7 +398,7 @@ def test_the_undo_after_a_stop_during_a_step(
 
         return replace(create.plan(**arguments), make=make)
 
-    monkeypatch.setitem(TOOLS, "create_folder", replace(create, plan=plan))
+    monkeypatch.setitem(STEP_TOOLS, "create_folder", replace(create, plan=plan))
     seen = []
 
     async def stop():
@@ -406,7 +407,11 @@ def test_the_undo_after_a_stop_during_a_step(
         await asyncio.to_thread(started.wait, 5)
         task.cancel()
         await asyncio.wait([task])
-        seen.append((await asyncio.to_thread(only)).steps[0])
+        # It is saved in the background, so that stopping doesn't take longer.
+        async with asyncio.timeout(5):
+            while not (step := (await asyncio.to_thread(only)).steps[0]).undo:
+                await asyncio.sleep(0.01)
+        seen.append(step)
         go_on.set()
 
     asyncio.run(stop())
@@ -445,8 +450,8 @@ def test_no_undo_if_the_stop_came_before_the_start(system, home, monkeypatch):  
     asyncio.run(stop())
     first, second = only().steps
     assert first.undo and second.state == "stopped" and second.undo == ""
-    [note] = memory_store.list_notes()
-    assert "Not started: create the folder ~/last" in note.solution
+    [note] = memory_store.load_notes()
+    assert "Not started: create the folder ~/last" in note.result
 
 
 @pytest.mark.parametrize("status", ["waiting", "asking", "declined", "stopped"])
