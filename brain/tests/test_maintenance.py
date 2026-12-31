@@ -111,6 +111,8 @@ def test_the_card_of_an_update_says_what_matters(computer, helper_requests):
     computer.installed([BEFORE, AFTER])
     change = plan("update_system")
     assert change.command == "dnf -y upgrade"
+    # With the newest lists, as the helper does. It would refuse a plan from older ones.
+    assert computer.asked("dnf", "--assumeno")[0] == ["dnf", "--assumeno", "upgrade", "--refresh"]
     assert change.needs_root and change.risk == "high"
     # The whole plan, not a part of it.
     assert "ImageMagick" in change.details and "kmod-nvidia" in change.details

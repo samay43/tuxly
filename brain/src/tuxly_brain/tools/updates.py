@@ -53,10 +53,15 @@ REBOOT_WRITER = Path("/usr/share/update-notifier/notify-reboot-required")
 NOT_COVERED = "Upgrading to a new release of the distribution is not something Tuxly can do."
 
 
-def planned_updates(manager: str) -> Preview:
-    """What dnf or apt would do. Raises NothingToDo if everything is up to date."""
+def planned_updates(manager: str, *, fresh: bool = False) -> Preview:
+    """What dnf or apt would do. Raises NothingToDo if everything is up to date.
+
+    For something to approve, `fresh` makes dnf download its lists again. The root helper does the
+    same, and would refuse a plan that was made from older lists. Only root can do it for apt.
+    """
+    options = [*OPTIONS[manager], *(["--refresh"] if fresh and manager == "dnf" else [])]
     try:
-        return preview(manager, "upgrade", options=OPTIONS[manager], timeout=UPDATE_TIMEOUT)
+        return preview(manager, "upgrade", options=options, timeout=UPDATE_TIMEOUT)
     except NothingToDo:
         raise NothingToDo("There are no updates for the system's packages.") from None
 
@@ -193,7 +198,7 @@ def _how_far(plan: Preview, before: Installed) -> str:
 
 def update_system(reason: str) -> Change:
     manager = package_manager()
-    plan = planned_updates(manager)
+    plan = planned_updates(manager, fresh=True)
     guard_kernels(manager, as_changes(plan))
     kernel_text, lost = _kernel_note(manager, plan)
     ordinary = _other_removals(plan, lost)

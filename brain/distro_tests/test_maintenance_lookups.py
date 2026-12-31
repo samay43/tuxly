@@ -37,7 +37,7 @@ def test_tuxly_and_the_helper_work_out_the_same(distribution, helper):
     assert sorted(ours) == helper.preview(manager, ["install", NEW])
     helper.check_changes(ours)
     try:
-        ours = as_changes(updates.planned_updates(manager))
+        ours = as_changes(updates.planned_updates(manager, fresh=True))
     except NothingToDo:
         ours = []
     assert sorted(ours) == helper.preview(manager, helper.UPGRADE[manager])
