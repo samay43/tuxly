@@ -38,6 +38,22 @@ def _cut(text: str, limit: int) -> str:
     return f"{text[:half]}\n[... cut ...]\n{text[len(text) - half :]}" if half else "[left out]"
 
 
+@dataclass(frozen=True)
+class Usage:
+    """What one request to a paid model used, in tokens. A question can take several requests.
+
+    The four numbers have different prices and don't overlap. If the reply was stopped or cut off,
+    `complete` is false, and more may be charged than `output_tokens` says.
+    """
+
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
+    complete: bool = True
+
+
 @dataclass
 class Turn:
     """One message from the person, what was done for it, and the answer once there is one."""
@@ -45,6 +61,8 @@ class Turn:
     question: str
     tools: list[dict[str, str]] = field(default_factory=list)
     answer: str | None = None
+    # Only for counting. The model never sees it.
+    usage: list[Usage] = field(default_factory=list)
 
     def record(self, name: str, arguments: dict[str, Any], result: ToolResult | None) -> None:
         """Remember a tool call. `result` is None if it was stopped halfway."""

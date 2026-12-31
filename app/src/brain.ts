@@ -27,7 +27,7 @@ export interface SystemInfo {
 }
 
 /** Why there is no answer. */
-export type ErrorKind = "offline" | "login" | "internal" | "other";
+export type ErrorKind = "offline" | "login" | "key" | "internal" | "other";
 
 export type Risk = "low" | "medium" | "high";
 
@@ -136,7 +136,7 @@ async function request<T>(
   { host, port, token }: Connection,
   path: string,
   timeoutMs: number,
-  method: "GET" | "DELETE" = "GET",
+  method: "GET" | "POST" | "DELETE" = "GET",
 ): Promise<T> {
   const response = await fetch(`http://${host}:${port}${path}`, {
     method,
@@ -158,6 +158,24 @@ export async function isHealthy(connection: Connection): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** What the user has to know before the first question. The brain answers none until then. */
+export interface Notice {
+  id: string;
+  title: string;
+  facts: { label: string; text: string }[];
+}
+
+/** Null if there is nothing to confirm, or nothing any more. */
+export async function fetchNotice(connection: Connection): Promise<Notice | null> {
+  return (await request<{ notice: Notice | null }>(connection, "/notice", 5000)).notice;
+}
+
+/** Returns what is still open, which is another notice if this one was no longer the right one. */
+export async function confirmNotice(connection: Connection, id: string): Promise<Notice | null> {
+  const path = `/notice/${encodeURIComponent(id)}`;
+  return (await request<{ notice: Notice | null }>(connection, path, 5000, "POST")).notice;
 }
 
 export function fetchSystem(connection: Connection): Promise<SystemInfo> {

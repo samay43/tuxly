@@ -47,6 +47,16 @@ def memory_folder(tmp_path):
         yield tmp_path / "data" / "tuxly"
 
 
+@pytest.fixture(autouse=True)
+def no_real_key(tmp_path, monkeypatch):
+    """Keep every test away from a real API key, and from the real API."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr("tuxly_brain.backends.claude_key.ENV_FILE", tmp_path / ".env")
+    # Nothing listens on this port.
+    monkeypatch.setattr("tuxly_brain.backends.claude_api.ADDRESS", "http://127.0.0.1:1")
+    return tmp_path / ".env"
+
+
 @pytest.fixture
 def commands(monkeypatch):
     fake = FakeCommands()
