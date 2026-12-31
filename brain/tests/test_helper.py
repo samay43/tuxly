@@ -15,6 +15,8 @@ from tuxly_brain.tools import root_helper
 
 FOLDER = Path(__file__).parent.parent / "helper"
 SOURCE = FOLDER / "tuxly_helper.py"
+SMART = Path(__file__).parent / "smart"
+SAMPLES = sorted(SMART.glob("*.json"))
 GRUB = """\
 GRUB_TIMEOUT=5
 GRUB_DISTRIBUTOR="$(sed 's, release .*$,,g' /etc/system-release)"
@@ -110,15 +112,15 @@ def test_apt_only_gets_names_that_exist(helper, monkeypatch):
         "[]",
         "5",
         "[" * 100_000,
-        '{"version": 2}',
-        '{"version": 2, "action": "run", "command": "id"}',
-        '{"version": 2, "action": "shell"}',
-        '{"version": 2, "action": ["reload_services"]}',
-        '{"version": 2, "action": "handle"}',
-        '{"version": 2, "action": "reload_services", "extra": 1}',
-        '{"version": 2, "action": "rebuild_boot_menu", "output": "/etc/passwd"}',
-        '{"version": 2, "action": "install_packages"}',
-        '{"version": 2, "action": "install_packages", "packages": ["vlc"], "options": ["-x"]}',
+        '{"version": 3}',
+        '{"version": 3, "action": "run", "command": "id"}',
+        '{"version": 3, "action": "shell"}',
+        '{"version": 3, "action": ["reload_services"]}',
+        '{"version": 3, "action": "handle"}',
+        '{"version": 3, "action": "reload_services", "extra": 1}',
+        '{"version": 3, "action": "rebuild_boot_menu", "output": "/etc/passwd"}',
+        '{"version": 3, "action": "install_packages"}',
+        '{"version": 3, "action": "install_packages", "packages": ["vlc"], "options": ["-x"]}',
     ],
 )
 def test_unknown_requests_are_refused(helper, request_text):
@@ -127,8 +129,79 @@ def test_unknown_requests_are_refused(helper, request_text):
     assert helper.calls == []
 
 
+# Even if the system listed these as disks, they are not accepted.
+NO_DISKS = ["dm-0", "loop0", "vda", "sda1", "nvme0", "../sda", "sda\n", "sda -s off", "-a", ""]
+
+
+@pytest.fixture
+def smartctl(helper, monkeypatch):
+    """Answers in place of smartctl, on a computer with these disks."""
+    done = subprocess.CompletedProcess([], 0, "{}", "")
+    ran = []
+    monkeypatch.setattr(helper, "execute", lambda argv: ran.append(argv) or done)
+    monkeypatch.setattr(helper, "current_disks", lambda: ["sda", "nvme0n1", *NO_DISKS])
+    done.ran = ran
+    return done
+
+
+@pytest.mark.parametrize("disk", ["sda", "nvme0n1"])
+def test_the_health_of_a_disk_is_only_read(helper, smartctl, disk):
+    assert ask(helper, "read_disk_health", disk=disk)["status"] == "ok"
+    (argv,) = smartctl.ran
+    assert argv == [*helper.SMARTCTL, f"/dev/{disk}"]
+    # These start a test, change a setting of the disk, or let smartctl go on after an error.
+    for option in ("test", "abort", "smart", "offlineauto", "saveauto", "set", "tolerance"):
+        assert not any(word.startswith(f"--{option}") for word in argv)
+    assert all(word.startswith("--") for word in argv[1:-1])
+    # A disk that sleeps is not woken up, and serial numbers are not even printed.
+    assert "--nocheck=standby,3" in argv and "--quietmode=noserial" in argv
+
+
+@pytest.mark.parametrize("disk", [*NO_DISKS, "sdb", "/dev/sda", None, 1, ["sda"], {}])
+def test_only_a_disk_of_this_computer_is_read(helper, smartctl, disk):
+    with pytest.raises(helper.Refused):
+        ask(helper, "read_disk_health", disk=disk)
+    assert smartctl.ran == []
+
+
+@pytest.mark.parametrize("name", [path.stem for path in SAMPLES])
+def test_no_id_of_a_disk_leaves_the_helper(helper, smartctl, name):
+    """As if `noserial` did nothing, and with IDs in places where nobody expects them."""
+    report = json.loads((SMART / f"{name}.json").read_text())
+    number = "S3RIAL0123"
+    report |= {"serial_number": number, "wwn": {"id": number}, "logical_unit_id": number}
+    report["nvme_namespaces"] = [{"id": 1, "eui64": {"ext_id": number}}]
+    report.setdefault("smart_status", {})["serial_number"] = number
+    report["temperature"] = {"current": number, "id": number}
+    report["scsi_grown_defect_list"] = {"serial": number}
+    for entry in report.get("ata_smart_attributes", {}).get("table", []):
+        entry["serial"] = number
+        entry["raw"]["serial"] = number
+    smartctl.stdout, smartctl.returncode = json.dumps(report), 216
+    reply = ask(helper, "read_disk_health", disk="sda")
+    assert reply["status"] == "ok" and number not in reply["message"]
+    message = json.loads(reply["message"])
+    assert message["exit_status"] == 216
+    passed = report["smart_status"].get("passed")
+    assert message["report"]["smart_status"].get("passed") is passed
+
+
+@pytest.mark.parametrize("output", ["", "smartctl 7.5", "[" * 100_000, "{"])
+def test_an_answer_that_is_no_report_is_an_error(helper, smartctl, output):
+    smartctl.stdout = output
+    with pytest.raises(helper.Failed, match="no answer that can be read"):
+        ask(helper, "read_disk_health", disk="sda")
+
+
+@pytest.mark.parametrize("output", ["[]", "null", '{"smartctl": [], "ata_smart_attributes": 1}'])
+def test_odd_reports_say_nothing(helper, smartctl, output):
+    smartctl.stdout = output
+    reply = ask(helper, "read_disk_health", disk="sda")
+    assert not (json.loads(reply["message"])["report"] or {}).get("smart_status")
+
+
 def test_another_version_is_reported(helper):
-    for version in (0, 1, 3, None, "2"):
+    for version in (0, 1, 2, 4, None, "3"):
         reply = helper.handle(json.dumps({"version": version, "action": "reload_services"}))
         assert reply["status"] == "outdated"
     assert helper.calls == []

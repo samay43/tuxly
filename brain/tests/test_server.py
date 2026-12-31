@@ -15,10 +15,13 @@ from tuxly_brain.backends import (
     Backend,
     BackendError,
     Done,
+    Fact,
+    Notice,
     TextChunk,
     ToolEnded,
     ToolStarted,
 )
+from tuxly_brain.backends.base import NOTICE_OPEN
 
 TOKEN = "test-token"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -75,7 +78,7 @@ def ask(websocket, question):
 
 def receive_until_end(websocket):
     events = [websocket.receive_json()]
-    while events[-1]["type"] not in ("done", "error", "stopped"):
+    while events[-1]["type"] not in ("done", "error", "stopped", "rejected"):
         events.append(websocket.receive_json())
     return events
 
@@ -254,8 +257,38 @@ def test_the_window_can_connect(client, window):
     preflight = {"Access-Control-Request-Method": "GET"}
     preflight["Access-Control-Request-Headers"] = "authorization"
     assert client.options("/system", headers={**origin, **preflight}).status_code == 200
+    confirm = {**origin, **preflight, "Access-Control-Request-Method": "POST"}
+    assert client.options("/notice/x", headers=confirm).status_code == 200
     preflight["Origin"] = "https://example.com"
     assert client.options("/system", headers=preflight).status_code == 400
+
+
+def test_no_answer_before_the_notice_is_confirmed(client, backend):
+    assert client.get("/notice", headers=AUTH).json() == {"notice": None}
+
+    backend.notice = Notice("It costs money", (Fact("How much", "A lot"),))
+    shown = client.get("/notice", headers=AUTH).json()["notice"]
+    assert shown == {
+        "id": backend.notice.id,
+        "title": "It costs money",
+        "facts": [{"label": "How much", "text": "A lot"}],
+    }
+    with client.websocket_connect(CHAT) as websocket:
+        ask(websocket, "hi")
+        assert receive_until_end(websocket) == [{"type": "rejected", "message": NOTICE_OPEN}]
+        # Not without the token, and not for another text than the one that was shown.
+        assert client.post(f"/notice/{shown['id']}").status_code == 401
+        assert client.post("/notice/another", headers=AUTH).json() == {"notice": shown}
+        ask(websocket, "hi")
+        assert receive_until_end(websocket)[-1]["type"] == "rejected"
+        assert backend.questions == []
+
+        for _ in range(2):
+            confirmed = client.post(f"/notice/{shown['id']}", headers=AUTH)
+            assert confirmed.json() == {"notice": None}
+        ask(websocket, "hi")
+        assert receive_until_end(websocket)[-1]["type"] == "done"
+    assert client.get("/notice", headers=AUTH).json() == {"notice": None}
 
 
 def test_listens_on_localhost_only():

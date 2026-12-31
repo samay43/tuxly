@@ -9,13 +9,16 @@ from . import (
     cleanup_candidates,
     config_files,
     developer_packages,
+    disk_health,
     disk_usage,
     disks_and_partitions,
     download,
     find_alternative,
+    fix_hardware,
     flathub,
     folders,
     git_clone,
+    hardware_status,
     largest_files,
     largest_folders,
     machine_profile,
@@ -26,10 +29,12 @@ from . import (
     recent_logs,
     run_readonly,
     services,
+    software,
     system_overview,
     system_packages,
     vendor_repositories,
 )
+from .activity_log import record_change
 from .allowlist import ALLOWLIST
 from .base import (
     Approve,
@@ -77,6 +82,7 @@ TOOLS: dict[str, Tool | ChangeTool] = {
     tool.name: tool
     for tool in (
         network_status.TOOL,
+        hardware_status.TOOL,
         recent_logs.TOOL,
         services.TOOL,
         system_overview.TOOL,
@@ -84,6 +90,7 @@ TOOLS: dict[str, Tool | ChangeTool] = {
         largest_folders.TOOL,
         largest_files.TOOL,
         disks_and_partitions.TOOL,
+        disk_health.TOOL,
         cleanup_candidates.TOOL,
         run_readonly.TOOL,
         machine_profile.TOOL,
@@ -93,9 +100,10 @@ TOOLS: dict[str, Tool | ChangeTool] = {
         folders.LIST,
         project_folder.TOOL,
         config_files.READ,
-        flathub.SEARCH,
+        software.TOOL,
         find_alternative.TOOL,
         change_service.TOOL,
+        fix_hardware.TOOL,
         system_packages.TOOL,
         flathub.TOOL,
         developer_packages.TOOL,
@@ -124,6 +132,7 @@ SAID_NO = (
     "Nothing was changed: the person said no, or didn't answer in time. Respect that: don't ask "
     "for the same thing again or try another way to do it. Finish your answer without it."
 )
+SAID_NO_TO_READING = SAID_NO.replace("Nothing was changed", "Nothing was read")
 
 
 def _no_such_tool(name: str) -> str:
@@ -174,5 +183,7 @@ async def use_tool(
         return ToolResult(NO_ONE_TO_ASK, is_error=True)
     if isinstance(change, Plan):
         return await plans.run(change, STEP_TOOLS, approve, report)
-    result = await make_if_approved(change, approve, report)
-    return ToolResult(SAID_NO, is_error=True) if result is None else result
+    result = await make_if_approved(change, record_change(name), approve, report)
+    if result is None:
+        return ToolResult(SAID_NO_TO_READING if change.only_reads else SAID_NO, is_error=True)
+    return result

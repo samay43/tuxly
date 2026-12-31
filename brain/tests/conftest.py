@@ -8,6 +8,7 @@ from tuxly_brain.tools import (
     ChangeTool,
     change_service,
     config_files,
+    disk_health,
     system_packages,
     use_tool,
     vendor_repositories,
@@ -37,10 +38,25 @@ class FakeCommands:
 
 
 @pytest.fixture(autouse=True)
-def memory_folder(tmp_path, monkeypatch):
-    """Keep every test away from the real memory."""
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    return tmp_path / "data" / "tuxly"
+def memory_folder(tmp_path):
+    """Keep every test away from the real memory, chats and activity log.
+
+    With its own patch, so that `monkeypatch.undo()` in a test can't end that.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+        patch.setattr("tuxly_brain.tools.activity_log.Recording.behind", set())
+        yield tmp_path / "data" / "tuxly"
+
+
+@pytest.fixture(autouse=True)
+def no_real_key(tmp_path, monkeypatch):
+    """Keep every test away from a real API key, and from the real API."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr("tuxly_brain.backends.claude_key.ENV_FILE", tmp_path / ".env")
+    # Nothing listens on this port.
+    monkeypatch.setattr("tuxly_brain.backends.claude_api.ADDRESS", "http://127.0.0.1:1")
+    return tmp_path / ".env"
 
 
 @pytest.fixture
@@ -68,7 +84,7 @@ def helper_requests(monkeypatch):
         requests.append({"action": action, **fields})
         return Reply("done", "/var/backups/tuxly/x/file" if action == "write_file" else None)
 
-    for module in (change_service, config_files, system_packages, vendor_repositories):
+    for module in (change_service, config_files, disk_health, system_packages, vendor_repositories):
         monkeypatch.setattr(module, "ask_helper", ask_helper)
     return requests
 

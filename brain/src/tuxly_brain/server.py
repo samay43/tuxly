@@ -9,20 +9,23 @@ import socket
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
 import uvicorn
 from fastapi import FastAPI, WebSocket
 from starlette.datastructures import Headers, QueryParams
 from starlette.middleware.cors import CORSMiddleware
+from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketDisconnect
 
-from . import __version__
+from . import __version__, activity
 from .backends import Backend, Done, Event, Failed, event_to_dict
-from .backends.conversation import Conversation
+from .backends.base import NOTICE_OPEN
+from .chat_history import ChatHistory, ChatState, Recording
+from .chat_store import ChatDeletedError, HistoryError
 from .system_info import system_info
 from .tools import Change, ChangeEnded, Plan, PlannedStep, PlanStep, ToolResult
 from .tools.redact import redact
@@ -92,24 +95,34 @@ class Conversations:
     """The chats that are open in the window, by the ID it gave them.
 
     The window uses a new connection for each question, so a chat can't belong to a connection.
-    Only the last few are kept, because a chat that is over is never used again.
+    Only the last few are kept. An older one comes back from the saved chats when it goes on.
     """
 
     def __init__(self) -> None:
-        self.chats: OrderedDict[str, Conversation] = OrderedDict()
+        self.chats: OrderedDict[str, ChatState] = OrderedDict()
+        self.deleted: set[str] = set()
 
-    def get(self, chat_id: str) -> Conversation:
-        conversation = self.chats.setdefault(chat_id, Conversation())
+    def get(self, chat_id: str) -> ChatState:
+        """Raises ChatDeletedError if the chat was deleted since Tuxly started."""
+        if chat_id in self.deleted:
+            raise ChatDeletedError("This chat was deleted. Start a new chat to go on.")
+        chat = self.chats.setdefault(chat_id, ChatState())
         self.chats.move_to_end(chat_id)
         while len(self.chats) > MAX_CHATS:
             self.chats.popitem(last=False)
-        return conversation
+        return chat
+
+    def forget(self, chat_id: str) -> None:
+        self.chats.pop(chat_id, None)
+        self.deleted.add(chat_id)
 
 
 @dataclass(frozen=True)
 class Ask:
     question: str
     chat_id: str | None
+    # The window shows this chat as a saved one.
+    saved: bool
 
 
 @dataclass(frozen=True)
@@ -145,7 +158,10 @@ def _parse(text: str | None) -> Ask | Stop | Decision:
                 isinstance(chat_id, str) and CHAT_ID.fullmatch(chat_id)
             ):
                 raise ValueError("The chat ID may only have letters, digits and dashes.")
-            return Ask(question.strip(), chat_id)
+            saved = message.get("saved", False)
+            if not isinstance(saved, bool):
+                raise ValueError("saved must be true or false.")
+            return Ask(question.strip(), chat_id, saved)
     raise ValueError("The message must be a question, a decision or a stop message.")
 
 
@@ -162,6 +178,7 @@ def _describe_change(change: Change, plan_id: str | None) -> dict[str, Any]:
         "needs_root": change.needs_root,
         "reason": change.reason,
         "details": change.details,
+        "only_reads": change.only_reads,
     }
     if change.part_of is not None:
         described["step"] = {
@@ -213,6 +230,10 @@ def _progress(request_id: str, step: PlanStep) -> dict[str, Any]:
 
 def _ended(request_id: str, outcome: Outcome) -> dict[str, Any]:
     return {"type": "approval_end", "id": request_id, "outcome": outcome}
+
+
+def _not_saved(problem: str) -> dict[str, Any]:
+    return {"type": "not_saved", "message": problem}
 
 
 def _result(request_id: str, result: ToolResult | None) -> dict[str, Any]:
@@ -268,6 +289,8 @@ class Approvals:
         if described is None:
             logger.error("The window can't show this %s", type(asked).__name__)
             return False
+        if asked.not_logged:
+            described["not_logged"] = asked.not_logged
         async with self.lock:
             request_id = secrets.token_urlsafe(16)
             reply: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
@@ -302,7 +325,10 @@ class Approvals:
                 await self._tell(_progress(plan_id, event))
         elif request_id := self._id_of(event.change):
             self.approved = [entry for entry in self.approved if entry[0] is not event.change]
-            await self._tell(_result(request_id, event.result))
+            result = _result(request_id, event.result)
+            await self._tell(
+                {**result, "not_logged": event.not_logged} if event.not_logged else result
+            )
 
     def decide(self, decision: Decision) -> bool:
         """Pass on the user's answer. Returns False if no such request is open."""
@@ -354,19 +380,23 @@ class Chat:
         websocket: WebSocket,
         backend: Backend,
         conversations: Conversations,
+        history: ChatHistory,
         approval_timeout: float,
     ) -> None:
         self.websocket = websocket
         self.backend = backend
         self.conversations = conversations
+        self.history = history
         self.approval_timeout = approval_timeout
-        # For questions without a chat ID. It lasts as long as the connection.
-        self.own_conversation = Conversation()
+        # For questions without a chat ID. It lasts as long as the connection, and isn't saved.
+        self.own_chat = ChatState()
         # The answer being written, or None once its last event is sent or it was stopped.
         self.current: asyncio.Task[None] | None = None
         # Belongs to the current answer, so no request can outlive it or be answered from another
         # connection.
         self.approvals = Approvals(websocket.send_json, approval_timeout)
+        # Saves the current answer. None for one without a chat ID.
+        self.recording: Recording | None = None
         # Also holds answers that are over but still cleaning up, which can take seconds.
         self.tasks: set[asyncio.Task[None]] = set()
 
@@ -399,17 +429,31 @@ class Chat:
                     await self._reject("This request is no longer open, so nothing was approved.")
             case Ask() if self.current is not None:
                 await self._reject("Tuxly is still answering. Wait, or send a stop message first.")
+            case Ask() if self.backend.notice is not None:
+                # The backend refuses it too, but by then the question would be saved.
+                await self._reject(NOTICE_OPEN)
             case Ask():
-                self._start(message)
+                try:
+                    self._start(message)
+                except ChatDeletedError as error:
+                    await self._reject(str(error))
 
     def _start(self, message: Ask) -> None:
-        conversation = (
-            self.own_conversation
-            if message.chat_id is None
-            else self.conversations.get(message.chat_id)
-        )
-        self.approvals = Approvals(self.websocket.send_json, self.approval_timeout)
-        answer = self._answer(message.question, conversation, self.approvals)
+        if message.chat_id is None:
+            chat, recording = self.own_chat, None
+        else:
+            chat = self.conversations.get(message.chat_id)
+            recording = self.history.record(message.chat_id, message.question, chat, message.saved)
+
+        async def tell(event: dict[str, Any]) -> None:
+            await self.websocket.send_json(event)
+            # Afterwards, because a yes that the window wasn't told about changes nothing.
+            if recording is not None:
+                recording.add(event)
+
+        self.approvals = Approvals(tell, self.approval_timeout)
+        self.recording = recording
+        answer = self._answer(message.question, chat, self.approvals, recording)
         self.current = asyncio.create_task(answer)
         self.tasks.add(self.current)
         self.current.add_done_callback(self.tasks.discard)
@@ -424,41 +468,81 @@ class Chat:
         request_id = self.approvals.close()
         self.current.cancel()
         self.current = None
-        if request_id is not None:
-            await self.websocket.send_json(_ended(request_id, "stopped"))
-        await self.websocket.send_json({"type": "stopped"})
+        recording = self.recording
+        messages = self._last_messages(request_id, {"type": "stopped"})
+        await self._tell_problem(recording)
+        for message in messages:
+            await self.websocket.send_json(message)
+
+    def _last_messages(self, request_id: str | None, end: dict[str, Any]) -> list[dict[str, Any]]:
+        """How the answer ends, and the request that was still open. Also saves them."""
+        messages = [end] if request_id is None else [_ended(request_id, "stopped"), end]
+        if self.recording is not None:
+            for message in messages:
+                self.recording.add(message)
+        return messages
+
+    async def _tell_problem(self, recording: Recording | None) -> None:
+        """Say so if the answer isn't saved. Waits until everything so far is."""
+        problem = await recording.new_problem() if recording is not None else None
+        if problem is not None:
+            await self.websocket.send_json(_not_saved(problem))
 
     async def _answer(
-        self, question: str, conversation: Conversation, approvals: Approvals
+        self,
+        question: str,
+        chat: ChatState,
+        approvals: Approvals,
+        recording: Recording | None,
     ) -> None:
         try:
-            answer = self.backend.ask(question, approvals.approve, conversation, approvals.report)
+            if recording is not None:
+                await recording.start()
+                problem = await recording.new_problem()
+                await self.websocket.send_json(
+                    {"type": "saved"} if problem is None else _not_saved(problem)
+                )
+            answer = self.backend.ask(
+                question, approvals.approve, chat.conversation, approvals.report
+            )
             async with aclosing(answer) as events:
                 async for event in events:
                     await self._send(event)
         except WebSocketDisconnect:
             pass
+        except HistoryError as error:
+            # Deleted, or its earlier messages can't be read.
+            await self._send(Failed(str(error)))
         except Exception:
             logger.exception("The answer failed")
             await self._send(Failed(INTERNAL_ERROR, "internal"))
         finally:
             approvals.close()
+            if recording is not None:
+                recording.close()
 
     async def _send(self, event: Event) -> None:
         """Send an event, unless its answer is already over. So each answer ends exactly once."""
         if asyncio.current_task() is not self.current:
             return
-        if isinstance(event, Done | Failed):
-            self.current = None
-            # The model can fail while the user is still deciding.
-            request_id = self.approvals.close()
-            if request_id is not None:
-                await self.websocket.send_json(_ended(request_id, "stopped"))
-        await self.websocket.send_json(event_to_dict(event))
+        message = event_to_dict(event)
+        if not isinstance(event, Done | Failed):
+            await self.websocket.send_json(message)
+            if self.recording is not None:
+                self.recording.add(message)
+            return
+        # The model can fail while the user is still deciding.
+        messages = self._last_messages(self.approvals.close(), message)
+        # A stop while this waits cancels it, so nothing more is sent.
+        await self._tell_problem(self.recording)
+        self.current = None
+        for message in messages:
+            await self.websocket.send_json(message)
 
 
 def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_TIMEOUT) -> FastAPI:
     conversations = Conversations()
+    history = ChatHistory(backend.remembered)
     # The interactive docs are off because they would need a way around the token.
     app = FastAPI(title="Tuxly", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(LocalOnlyGuard, token=token)
@@ -467,8 +551,8 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     app.add_middleware(
         CORSMiddleware,
         allow_origins=ALLOWED_ORIGINS,
-        allow_methods=["GET"],
-        allow_headers=["Authorization"],
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
     )
 
     @app.get("/health")
@@ -480,9 +564,42 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     def system() -> dict[str, Any]:
         return system_info()
 
+    activity.add_routes(app)
+
+    @app.get("/notice")
+    async def notice() -> dict[str, Any]:
+        return {"notice": asdict(backend.notice) if backend.notice else None}
+
+    @app.post("/notice/{notice_id}")
+    async def confirm_notice(notice_id: str) -> dict[str, Any]:
+        """Answers with the notice that is still open, if the ID was not the right one."""
+        backend.confirm(notice_id)
+        return await notice()
+
     @app.websocket("/chat")
     async def chat(websocket: WebSocket) -> None:
-        await Chat(websocket, backend, conversations, approval_timeout).run()
+        await Chat(websocket, backend, conversations, history, approval_timeout).run()
+
+    @app.exception_handler(HistoryError)
+    async def history_problem(request: Request, error: HistoryError) -> JSONResponse:
+        return JSONResponse({"error": str(error)}, status_code=503)
+
+    @app.get("/chats")
+    async def list_chats() -> dict[str, Any]:
+        return {"chats": await history.run(history.store.list_chats)}
+
+    @app.get("/chats/{chat_id}")
+    async def open_chat(chat_id: str) -> JSONResponse:
+        saved = await history.load(chat_id)
+        if saved is None:
+            return JSONResponse({"error": "This chat was deleted."}, status_code=404)
+        return JSONResponse(asdict(saved))
+
+    @app.delete("/chats/{chat_id}")
+    async def delete_chat(chat_id: str) -> dict[str, Any]:
+        problem = await history.run(history.store.delete_chat, chat_id)
+        conversations.forget(chat_id)
+        return {"problem": problem}
 
     return app
 

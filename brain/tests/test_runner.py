@@ -2,13 +2,15 @@ import subprocess
 
 import pytest
 
-from tuxly_brain.tools import TOOLS, ChangeTool, run_tool
+from tuxly_brain.tools import TOOLS, ChangeTool, root_helper, run_tool
+from tuxly_brain.tools.base import NothingDone
 from tuxly_brain.tools.runner import MAX_OUTPUT_CHARS, run_command, truncate
 
 REQUIRED = {
     "largest_folders": {"path": "home"},
     "largest_files": {"path": "home"},
     "run_readonly": {"command": "uptime"},
+    "hardware_status": {"area": "drivers"},
 }
 
 # The others use Tuxly's own memory, files or the web, and have their own tests. So do the ones that
@@ -19,13 +21,47 @@ OTHERS = {
     "set_preference",
     "list_folder",
     "read_config_file",
+    "find_software",
     "find_alternative",
     "read_project",
-    "search_flathub",
 }
 COMMAND_TOOLS = sorted(
     name for name, tool in TOOLS.items() if name not in OTHERS and not isinstance(tool, ChangeTool)
 )
+USES = [(name, REQUIRED.get(name, {})) for name in COMMAND_TOOLS]
+USES += [("hardware_status", {"area": area}) for area in ("sound", "display", "bluetooth")]
+
+
+# Put together here, so that no scanner takes it for a real one.
+MADE_UP = "-".join(["made", "up", "0123456789abcdef"])
+
+
+@pytest.fixture
+def secrets(monkeypatch):
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"):
+        monkeypatch.setenv(name, MADE_UP)
+    monkeypatch.setenv("LANGUAGE", "de")
+
+
+@pytest.mark.parametrize("user_path", [False, True])
+def test_no_command_gets_the_keys_of_the_online_model(secrets, user_path):
+    # A real program, because what it gets is what counts.
+    result = run_command(["env"], user_path=user_path)
+    assert "LANGUAGE=de" in result.stdout
+    assert MADE_UP not in result.stdout
+
+
+def test_the_root_helper_does_not_get_them_either(secrets, monkeypatch, tmp_path):
+    program = tmp_path / "pkexec"
+    program.write_text(f"#!/bin/sh\ncat > /dev/null\nenv > {tmp_path}/seen\nexit 126\n")
+    program.chmod(0o700)
+    monkeypatch.setattr(root_helper, "PKEXEC", str(program))
+    monkeypatch.setattr(root_helper, "HELPER", str(program))
+    with pytest.raises(NothingDone, match="password window"):
+        root_helper.ask_helper("nothing")
+    seen = (tmp_path / "seen").read_text()
+    assert "LANGUAGE=de" in seen
+    assert MADE_UP not in seen
 
 
 def test_command_missing(commands):
@@ -68,9 +104,9 @@ def test_truncate_keeps_the_requested_end():
     assert truncate("short") == "short"
 
 
-@pytest.mark.parametrize("name", COMMAND_TOOLS)
-def test_every_command_is_locked_down(commands, name):
-    run_tool(name, REQUIRED.get(name, {}))
+@pytest.mark.parametrize(("name", "arguments"), USES)
+def test_every_command_is_locked_down(commands, name, arguments):
+    run_tool(name, arguments)
     assert commands.calls
     for argv, options in commands.calls:
         assert isinstance(argv, list)
@@ -79,16 +115,16 @@ def test_every_command_is_locked_down(commands, name):
         assert options["stdin"] == subprocess.DEVNULL
 
 
-@pytest.mark.parametrize("name", COMMAND_TOOLS)
-def test_tools_survive_missing_commands(commands, name):
-    result = run_tool(name, REQUIRED.get(name, {}))
+@pytest.mark.parametrize(("name", "arguments"), USES)
+def test_tools_survive_missing_commands(commands, name, arguments):
+    result = run_tool(name, arguments)
     assert not result.is_error
     assert "is not installed" in result.text
 
 
-@pytest.mark.parametrize("name", COMMAND_TOOLS)
-def test_tools_survive_timeouts(commands, name):
+@pytest.mark.parametrize(("name", "arguments"), USES)
+def test_tools_survive_timeouts(commands, name, arguments):
     commands.reply(error=subprocess.TimeoutExpired("any", 10))
-    result = run_tool(name, REQUIRED.get(name, {}))
+    result = run_tool(name, arguments)
     assert not result.is_error
     assert "no answer within" in result.text

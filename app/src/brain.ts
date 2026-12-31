@@ -27,7 +27,7 @@ export interface SystemInfo {
 }
 
 /** Why there is no answer. */
-export type ErrorKind = "offline" | "login" | "internal" | "other";
+export type ErrorKind = "offline" | "login" | "key" | "internal" | "other";
 
 export type Risk = "low" | "medium" | "high";
 
@@ -42,6 +42,10 @@ export interface ChangeRequest {
   reason: string;
   /** What exactly changes, such as the lines of a file. Can be empty. */
   details: string;
+  /** Why the activity log can't note this. Missing if it can. */
+  not_logged?: string;
+  /** Changes nothing. It is only asked because the system then wants the password. */
+  only_reads: boolean;
   /** Only for a step of a plan. */
   step?: {
     /** The `id` of the request for the plan. */
@@ -77,6 +81,7 @@ export interface PlanRequest {
   /** Written by the model. */
   goal: string;
   steps: PlannedStep[];
+  not_logged?: string;
 }
 
 export type ApprovalRequest = ChangeRequest | PlanRequest;
@@ -92,7 +97,51 @@ export interface PlanProgress {
   undo: string;
 }
 
+/** A change, a reading, a plan or a step of one in the activity log. */
+export interface LoggedAction {
+  id: string;
+  /** A `reading` changes nothing. It was asked about because the system wants the password. */
+  kind: "change" | "plan" | "reading";
+  /** `running`: started, with no end so far. `unknown`: nobody saw how it ended. */
+  state:
+    | "waiting"
+    | "asking"
+    | "declined"
+    | "stopped"
+    | "not_run"
+    | "running"
+    | "done"
+    | "failed"
+    | "partial"
+    | "unknown";
+  /** The state in a sentence, without a full stop. */
+  summary: string;
+  /** The number of the step, or null if this is no step. */
+  step: number | null;
+  goal: string;
+  action: string;
+  command: string;
+  explanation: string;
+  risk: Risk | null;
+  needs_root: boolean;
+  reason: string;
+  result: string;
+  /** What the check after a step came to, or null without one. */
+  confirmed: boolean | null;
+  found: string;
+  undo: string;
+  old_version: string;
+  asked_at: string | null;
+  decided_at: string | null;
+  ended_at: string | null;
+  steps: LoggedAction[];
+}
+
 export type BrainEvent =
+  /** The question is saved, and the answer will be too. */
+  | { type: "saved" }
+  /** Something of this answer couldn't be saved. The answer itself goes on. */
+  | { type: "not_saved"; message: string }
   | { type: "text"; text: string }
   | { type: "tool_start"; id: string; name: string; label: string; makes_changes: boolean }
   | {
@@ -110,7 +159,14 @@ export type BrainEvent =
       id: string;
       outcome: "approved" | "denied" | "expired" | "stopped";
     }
-  | { type: "approval_result"; id: string; outcome: "done" | "failed" | "unknown"; text: string }
+  | {
+      type: "approval_result";
+      id: string;
+      outcome: "done" | "failed" | "unknown";
+      text: string;
+      /** Why the activity log doesn't have this end. Missing if it does. */
+      not_logged?: string;
+    }
   | PlanProgress
   | { type: "done"; answer: string }
   | { type: "error"; message: string; kind: ErrorKind }
@@ -128,26 +184,120 @@ export function startBrain(restart: boolean): Promise<Connection> {
   return invoke<Connection>("start_brain", { restart });
 }
 
-async function get<T>(connection: Connection, path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(`http://${connection.host}:${connection.port}${path}`, {
-    headers: { Authorization: `Bearer ${connection.token}` },
-    signal,
+function send(connection: Connection, path: string, options: RequestInit): Promise<Response> {
+  return fetch(`http://${connection.host}:${connection.port}${path}`, {
+    ...options,
+    headers: { ...options.headers, Authorization: `Bearer ${connection.token}` },
   });
-  if (!response.ok) throw new Error(`${path} answered with status ${response.status}`);
+}
+
+async function request<T>(
+  connection: Connection,
+  path: string,
+  timeoutMs: number,
+  method: "GET" | "POST" | "DELETE" = "GET",
+): Promise<T> {
+  const response = await send(connection, path, { method, signal: AbortSignal.timeout(timeoutMs) });
+  if (!response.ok) {
+    // For some problems the brain has a text for the user.
+    const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(error ?? `${path} answered with status ${response.status}`);
+  }
   return (await response.json()) as T;
 }
 
 export async function isHealthy(connection: Connection): Promise<boolean> {
   try {
-    const health = await get<{ status: string }>(connection, "/health", AbortSignal.timeout(5000));
+    const health = await request<{ status: string }>(connection, "/health", 5000);
     return health.status === "ok";
   } catch {
     return false;
   }
 }
 
+/** What the user has to know before the first question. The brain answers none until then. */
+export interface Notice {
+  id: string;
+  title: string;
+  facts: { label: string; text: string }[];
+}
+
+/** Null if there is nothing to confirm, or nothing any more. */
+export async function fetchNotice(connection: Connection): Promise<Notice | null> {
+  return (await request<{ notice: Notice | null }>(connection, "/notice", 5000)).notice;
+}
+
+/** Returns what is still open, which is another notice if this one was no longer the right one. */
+export async function confirmNotice(connection: Connection, id: string): Promise<Notice | null> {
+  const path = `/notice/${encodeURIComponent(id)}`;
+  return (await request<{ notice: Notice | null }>(connection, path, 5000, "POST")).notice;
+}
+
 export function fetchSystem(connection: Connection): Promise<SystemInfo> {
-  return get(connection, "/system", AbortSignal.timeout(20_000));
+  return request(connection, "/system", 20_000);
+}
+
+export interface ChatSummary {
+  id: string;
+  title: string;
+  /** When the last question was asked, in ISO 8601. */
+  updated_at: string;
+}
+
+/** Without an event that ends it, the answer was cut off or is still being given elsewhere. */
+export interface SavedTurn {
+  id: number;
+  question: string;
+  events: BrainEvent[];
+}
+
+/** The newest first. */
+export async function fetchChats(connection: Connection): Promise<ChatSummary[]> {
+  return (await request<{ chats: ChatSummary[] }>(connection, "/chats", 10_000)).chats;
+}
+
+export async function fetchChat(connection: Connection, id: string): Promise<SavedTurn[]> {
+  return (await request<{ turns: SavedTurn[] }>(connection, `/chats/${id}`, 10_000)).turns;
+}
+
+/** Returns what the user should know, if the chat is gone but something else went wrong. */
+export async function deleteChat(connection: Connection, id: string): Promise<string | null> {
+  const path = `/chats/${id}`;
+  return (await request<{ problem: string | null }>(connection, path, 20_000, "DELETE")).problem;
+}
+
+/** The last changes, newest first. Rejects with a text for the user. */
+export async function fetchActivity(connection: Connection): Promise<LoggedAction[]> {
+  let response: Response;
+  try {
+    response = await send(connection, "/activity", { signal: AbortSignal.timeout(10_000) });
+  } catch {
+    throw new Error("Couldn’t read the activity log. Use the refresh button to try again.");
+  }
+  const body = (await response.json()) as { actions?: LoggedAction[]; error?: string };
+  if (!body.actions) throw new Error(body.error ?? "Couldn’t read the activity log.");
+  return body.actions;
+}
+
+/** Where the window can export to. */
+export type ExportFolder = "home" | "documents" | "downloads";
+
+/** Writes the whole log to a new file, and returns its path. Rejects with a text for the user. */
+export async function exportLog(connection: Connection, folder: ExportFolder): Promise<string> {
+  let response: Response;
+  try {
+    response = await send(connection, "/activity/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder }),
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    throw new Error("Tuxly didn’t answer, so look whether the file is there before you try again.");
+  }
+  const body = (await response.json()) as { path?: string; error?: string };
+  if (!body.path) throw new Error(body.error ?? "The file was not written.");
+  return body.path;
 }
 
 export interface Answer {
@@ -160,12 +310,14 @@ export interface Answer {
 
 /**
  * Asks one question on its own WebSocket. The brain remembers what was said before with the same
- * `chat`, which can be any ID. `onEvent` always ends with exactly one `done`, `error`
+ * `chat`, which can be any ID. `saved` says that this chat was saved before, so that the brain
+ * refuses if it was deleted, instead of starting it again without what is on screen. `onEvent` always ends with exactly one `done`, `error`
  * or `stopped`, unless the answer is abandoned.
  */
 export function ask(
   connection: Connection,
   chat: string,
+  saved: boolean,
   question: string,
   onEvent: (event: BrainEvent) => void,
 ): Answer {
@@ -181,7 +333,7 @@ export function ask(
     socket.close();
   }
 
-  socket.onopen = () => socket.send(JSON.stringify({ type: "ask", question, chat }));
+  socket.onopen = () => socket.send(JSON.stringify({ type: "ask", question, chat, saved }));
   socket.onmessage = (message: MessageEvent<string>) => {
     if (over) return;
     const event = JSON.parse(message.data) as BrainEvent;

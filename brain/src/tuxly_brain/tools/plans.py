@@ -16,11 +16,13 @@ from pathlib import Path
 from typing import Any, Literal
 
 from . import memory_store
+from .activity_log import Recorded, record_plan
 from .base import (
     Approve,
     Change,
     ChangeTool,
     Effect,
+    NotConfirmed,
     NothingDone,
     Plan,
     PlannedStep,
@@ -32,7 +34,17 @@ from .base import (
     ToolRefused,
     ToolResult,
 )
-from .calling import call, explain, make_if_approved, problem_with, tell
+from .calling import (
+    ask_and_log,
+    begin,
+    call,
+    explain,
+    make_if_approved,
+    problem_with,
+    save_soon,
+    tell,
+    with_log_problem,
+)
 from .changing import check_reason
 from .redact import redact
 
@@ -406,6 +418,11 @@ def _recorded(change: Change, tool: ChangeTool, run: _Run, record: _Record) -> C
         record.save()
         try:
             result = change.make()
+        except NotConfirmed as error:
+            # It was made, but the tool saw already that the result is not what was planned.
+            run.state, run.problem = "made", explain(error)
+            record.save()
+            raise
         except (ToolInputError, ToolRefused, ToolFailed) as error:
             # A refusal comes from a last look before the change.
             run.did_nothing = isinstance(error, NothingDone | ToolRefused)
@@ -424,7 +441,7 @@ def _look(run: _Run) -> None:
     if run.effect is None or run.did_nothing:
         return
     worked = False
-    if run.state == "made":
+    if run.state == "made" and not run.problem:
         checked = call(run.effect.check, run.result)
         worked = not isinstance(checked, ToolResult)
         if isinstance(checked, ToolResult):
@@ -436,9 +453,26 @@ def _look(run: _Run) -> None:
         run.state = "done"
 
 
+def _log_check(run: _Run, recorded: Recorded) -> None:
+    """Add what only the plan knows. How the change itself went is already there."""
+    if recorded.entry.status == "waiting" and run.state == "failed":
+        recorded.end("failed", run.problem)
+    undo = _how_to_undo(run) if _did_something(run) else ""
+    # The log has its own heading for it.
+    values: dict[str, object] = {"undo": undo.removeprefix("To undo it: ")}
+    if run.state == "failed":
+        values["nothing_done"] = run.did_nothing
+    elif run.state == "done":
+        values |= {"confirmed": True, "found": run.step.expected}
+    elif run.state == "made" and run.problem:
+        values |= {"confirmed": False, "found": run.problem}
+    recorded.set(**values)
+
+
 async def _run_step(
     plan: Plan,
     run: _Run,
+    recorded: Recorded,
     tool: ChangeTool,
     record: _Record,
     approve: Approve,
@@ -463,17 +497,26 @@ async def _run_step(
         part_of=PlanPart(plan, run.number),
         difference=_difference(run.step, change),
     )
-    if await make_if_approved(change, ask, report) is not None:
-        await asyncio.to_thread(_look, run)
+    result = await make_if_approved(change, recorded, ask, report)
+    if result is None:
+        return
+    if run.state == "running":
+        # It never began, because its start could not be logged.
+        run.state, run.did_nothing, run.problem = "failed", True, result.text
+    await asyncio.to_thread(_look, run)
 
 
 async def run(
     plan: Plan, tools: Mapping[str, ChangeTool], approve: Approve, report: Report | None
 ) -> ToolResult:
     """Ask for the plan, then make its changes one by one, each after its own yes."""
-    if await approve(plan) is not True:
+    whole = record_plan(NAME, plan)
+    log = whole.recording
+    plan, approved = await ask_and_log(plan, whole, approve)
+    if not approved:
         return ToolResult(SAID_NO, is_error=True)
     record = _Record(plan)
+    current: _Run | None = None
 
     async def show(run: _Run, message: str) -> None:
         status = {"waiting": "running", "made": "unconfirmed"}.get(run.state, run.state)
@@ -493,19 +536,39 @@ async def run(
         )
 
     try:
+        if isinstance(refused := await asyncio.to_thread(call, begin, whole), ToolResult):
+            return refused
         for current in record.runs:
+            recorded = Recorded(log, current.number)
             await show(current, "")
-            await _run_step(plan, current, tools[current.step.tool], record, approve, report)
+            await _run_step(
+                plan, current, recorded, tools[current.step.tool], record, approve, report
+            )
             record.save()
+            _log_check(current, recorded)
+            await asyncio.to_thread(log.save)
             if current.state != "done":
                 await show(current, current.problem)
                 break
             unchecked = f". Not checked: {current.step.unchecked}" if current.step.unchecked else ""
             await show(current, f"{current.step.expected}{unchecked}")
+    except BaseException:
+        whole.stop()
+        raise
     finally:
         # Also when the user stops the answer or something crashes: what was done stays done.
+        if current is not None and log.entries[current.number].status == "stopped":
+            # The yes was there, but the change was never started.
+            current.state = "waiting"
         record.save()
-    return ToolResult(record.summary(), is_error=record.runs[-1].state != "done")
+        if current is not None:
+            _log_check(current, Recorded(log, current.number))
+        finished = record.runs[-1].state == "done"
+        if whole.entry.status == "started":
+            whole.end("done" if finished else "partial")
+        save_soon(whole)
+    await asyncio.to_thread(log.save)
+    return with_log_problem(ToolResult(record.summary(), is_error=not finished), whole)
 
 
 def tool(tools: Mapping[str, ChangeTool]) -> ChangeTool:

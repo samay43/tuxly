@@ -11,7 +11,14 @@ import pytest
 from expectations import NO_SUCH_PACKAGE
 from test_commands import _breakable, _unnoticed
 
-from tuxly_brain.tools import STEP_TOOLS, ToolFailed, git_clone, system_packages
+from tuxly_brain.tools import (
+    STEP_TOOLS,
+    ToolFailed,
+    ToolInputError,
+    fix_hardware,
+    git_clone,
+    system_packages,
+)
 from tuxly_brain.tools.base import Effect
 from tuxly_brain.tools.runner import run_command
 
@@ -79,6 +86,7 @@ PLANNED = (
 OTHERS = {
     "change_service": "test_the_state_of_a_service_is_asked_for",
     "clone_repository": "test_a_clone_is_recognized",
+    "fix_hardware": "test_hardware_is_looked_for",
 }
 ASKING = [planned for planned in PLANNED if planned.asks]
 
@@ -139,12 +147,15 @@ def test_installed_packages_are_recognized(ran, distribution):
     """The other direction: a check that never finds anything would pass the tests above."""
     effect = STEP_TOOLS["system_packages"].effect(operation="install", packages=["bash"])
     effect.check("")
-    installed = system_packages._installed()
+    installed = system_packages.installed_packages()
     assert len(installed) > 100
     assert all(re.search(r"\d\.\d", version) for version in installed["bash"])
     if distribution == "fedora":
         # What a package provides, and not its name.
         assert system_packages._names_of("config(bash)") == {"bash"}
+    else:
+        assert system_packages._names_of("awk") & {"mawk", "gawk", "original-awk"}
+        assert system_packages._names_of(NO_SUCH_PACKAGE) == set()
 
 
 def test_a_clone_is_recognized(ran, own_folders):
@@ -177,3 +188,43 @@ def test_a_missing_option_of_systemctl_is_noticed(recorder, distribution):
     with pytest.raises(ToolFailed):
         STEP_TOOLS["change_service"].effect(operation="restart", service="bluetooth")
     assert _unnoticed(_breakable(recorder.ran, set()), recorder, distribution) == []
+
+
+# What each fix says here, where there is no such hardware.
+NO_HARDWARE = {
+    "wifi_on": "no Wi-Fi hardware",
+    "reconnect": "none can now",
+    "restart_sound": "sound services can't be checked",
+    "sound_device": "gives no answer",
+    "unmute": "gives no answer",
+    "bluetooth_on": "gives no answer",
+    "bluetooth_connect": "gives no answer",
+    "display_mode": "can't be read",
+    "restart_network": "can't be read",
+    "restart_bluetooth": "can't be read",
+}
+
+
+def _look_for_hardware(monkeypatch) -> None:
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
+    assert set(fix_hardware.ACTIONS) == NO_HARDWARE.keys()
+    for action, problem in NO_HARDWARE.items():
+        target = "x" if action in ("sound_device", "bluetooth_connect", "display_mode") else ""
+        with pytest.raises((ToolFailed, ToolInputError), match=problem):
+            STEP_TOOLS["fix_hardware"].effect(action=action, target=target)
+
+
+def test_hardware_is_looked_for(ran, monkeypatch):
+    _look_for_hardware(monkeypatch)
+    assert _programs(ran) == {"nmcli", "systemctl", "pw-dump", "bluetoothctl", "gdctl"}
+    # What is only asked about an interface that can connect.
+    for field in ("GENERAL.CON-PATH", "CONNECTIONS.AVAILABLE-CONNECTIONS"):
+        assert run_command(["nmcli", "-g", field, "device", "show", "lo"]).returncode == 0
+
+
+def test_a_missing_option_for_hardware_is_noticed(recorder, distribution, monkeypatch):
+    _look_for_hardware(monkeypatch)
+    run_command(["nmcli", "-g", "GENERAL.CON-PATH", "device", "show", "lo"])
+    assert _unnoticed(_breakable(recorder.ran, set()), recorder, distribution) == []
+    broken = run_command(["nmcli", "-g", "GENERAL.TUXLY-GONE", "device", "show", "lo"])
+    assert broken.returncode != 0

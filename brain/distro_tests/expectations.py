@@ -44,6 +44,7 @@ OTHER_FAMILY = {"fedora": {"dpkg", "apt", "apt-cache"}, "ubuntu": {"rpm", "dnf"}
 
 NO_SYSTEMD = "systemd is not the first process in a container"
 NO_SESSION = "no one is logged in to a desktop, so there is no sound server"
+NO_DESKTOP = "no one is logged in to a desktop"
 NO_HARDWARE = "a container can't see this hardware"
 # What dnf prints before and after its answer.
 _DNF_LOADING = (
@@ -103,6 +104,8 @@ EXPECTED = (
         r"Connection refused",
         NO_SESSION,
     ),
+    Expected(r"pw-dump", 255, r"can't connect: Host is down", NO_SESSION),
+    Expected(r"gdctl show", 1, r"(?:Failed to retrieve current state: .*)?", NO_DESKTOP),
     Expected(
         r"bluetoothctl",
         None,
@@ -158,9 +161,9 @@ EXPECTED = (
         on=("ubuntu",),
     ),
     Expected(
-        r"flatpak info (?:--user )?org\.example\.App",
+        r"flatpak info (?:--user )?[A-Za-z]+(?:\.[A-Za-z]+){2}$",
         1,
-        r"error: org\.example\.App/\S* not installed",
+        r"error: [A-Za-z.]+/\S* not installed",
         "no apps are installed",
     ),
     Expected(
@@ -199,6 +202,13 @@ EXPECTED = (
         100,
         rf"{_APT_PROGRESS}E: Unable to locate package {NO_SUCH_PACKAGE}",
         "there is no such package",
+        on=("ubuntu",),
+    ),
+    Expected(
+        r"apt-cache --no-all-versions show discord ",
+        100,
+        r"E: No packages found",
+        "the distribution doesn't have these apps, which Tuxly has to read as that",
         on=("ubuntu",),
     ),
     Expected(
@@ -254,14 +264,34 @@ CHANGE_HELP = {
     ("dnf",): [["dnf", "--help"]],
     ("apt-get",): [["apt-get", "--help"]],
     ("systemctl",): [["systemctl", "--help"]],
+    ("nmcli", "radio"): [["nmcli", "radio", "help"]],
+    ("nmcli", "--wait"): [
+        ["nmcli", "--help"],
+        ["nmcli", "connection", "help"],
+        ["nmcli", "device", "help"],
+    ],
+    ("rfkill",): [["rfkill", "--help"]],
+    ("bluetoothctl",): [["bluetoothctl", "--help"]],
+    ("wpctl",): [["wpctl", "--help"]],
+    ("gdctl", "set"): [["gdctl", "--help"], ["gdctl", "set", "--help"]],
     ("update-grub",): [["update-grub", "--help"]],
     ("grub2-mkconfig",): [["grub2-mkconfig", "--help"]],
+    ("smartctl",): [["smartctl", "--help"]],
 }
 # Words that the help leaves out, and how they are checked.
 NOT_IN_HELP = {
     ("npm", "--prefix"): "test_npm_uses_the_folder_it_is_given",
     ("apt-get", "-y"): "test_apt_has_an_option_to_say_yes",
+    # The help has only the option without its value.
+    ("smartctl", "--json=c"): "test_smartctl_knows_all_options",
+    ("smartctl", "--quietmode=noserial"): "test_smartctl_knows_all_options",
+    ("smartctl", "--nocheck=standby,3"): "test_smartctl_knows_all_options",
+    ("smartctl", "--log=error"): "test_smartctl_knows_all_options",
+    ("smartctl", "--log=selftest"): "test_smartctl_knows_all_options",
     ("npm", "--"): "not at all. By convention, no options come after it",
+    ("rfkill", "wlan"): "test_rfkill_knows_the_kinds_of_radios",
+    ("rfkill", "bluetooth"): "test_rfkill_knows_the_kinds_of_radios",
+    ("bluetoothctl", "on"): "not at all. Its help only says that power sets the power",
     ("cargo", "--"): "not at all. By convention, no options come after it",
 }
 

@@ -1,13 +1,25 @@
 """Installs and removes packages from the distribution's repositories, with dnf or apt."""
 
+import json
+import platform
 import re
 import shutil
-from typing import Any
+from typing import Any, NamedTuple
 
-from .base import Change, ChangeTool, Effect, Label, ToolFailed, ToolInputError
+from .base import (
+    Change,
+    ChangeTool,
+    Effect,
+    Label,
+    NotConfirmed,
+    NothingDone,
+    ToolFailed,
+    ToolInputError,
+)
 from .changing import REASON, check_reason, shorten
 from .root_helper import ask_helper
 from .runner import SEARCH_PATH, run_command
+from .scan import human_size
 
 # The helper checks the names again by itself.
 PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9+._-]{0,127}")
@@ -40,6 +52,20 @@ IMPORTANT = re.compile(
     r"pipewire|wireplumber|ubuntu-desktop\S*)"
 )
 MAX_SHOWN = 15
+MAX_LABEL = 60
+# What the distributions run themselves: the IDs of Fedora's repositories, and the labels of
+# Ubuntu's and Debian's. Anything else was added to this computer, for example a vendor's.
+OWN_SOURCES = {
+    "fedora": {"fedora", "updates", "updates-testing", "rawhide", "fedora-cisco-openh264"},
+    "ubuntu": {"Ubuntu", "UbuntuESM", "UbuntuESMApps"},
+    "debian": {"Debian", "Debian-Security", "Debian Backports"},
+}
+# The headings that dnf puts above what it would bring. It also lists what it skips, for example.
+DNF_INCOMING = ("Installing", "Upgrading", "Downgrading", "Reinstalling")
+# What dnf prints about the size of it all, apart from its table.
+DNF_SIZES = re.compile(r"^(?:Total size of inbound packages is|After this operation,) .*$", re.M)
+# "Inst vlc [3.0.20-1] (3.0.21-2 Ubuntu:26.04/resolute [amd64])", with the old version if any.
+APT_INCOMING = re.compile(r"^Inst (\S+) (?:\[\S+\] )?\((\S+) (.+?) \[\S+\]\)", re.M)
 # What apt says about itself, and not about the packages. Only these exact lines are left out, so
 # that nothing else can ever be missing from what the user approves.
 APT_PROGRESS = (
@@ -52,6 +78,10 @@ APT_PROGRESS = (
     "Reading state information...",
     "Solving dependencies...",
 )
+
+
+# The names of the installed packages, each with its versions.
+Installed = dict[str, set[str]]
 
 
 def package_manager() -> str:
@@ -73,8 +103,51 @@ def check_names(packages: Any) -> list[str]:
     return packages
 
 
-def preview(manager: str, operation: str, packages: list[str]) -> tuple[str, list[str]]:
-    """Ask the package manager what would happen. Returns its plan and the packages removed."""
+class Incoming(NamedTuple):
+    """A package that would be installed or updated, and which repository it comes from."""
+
+    name: str
+    # As `installed_packages` has it.
+    version: str
+    source: str
+
+
+class Removed(NamedTuple):
+    name: str
+    # As `installed_packages` has it, or empty if the plan doesn't say.
+    version: str
+
+
+class Preview(NamedTuple):
+    """The package manager's plan, and which packages it would remove and bring."""
+
+    plan: str
+    removed: list[Removed]
+    incoming: list[Incoming]
+
+
+def _apt_sizes(incoming: list[Incoming]) -> str:
+    """A simulation of apt doesn't say how big the packages are, but its records do."""
+    names = [f"{package.name}={package.version}" for package in incoming]
+    records = run_command(["apt-cache", "show", *names], PREVIEW_TIMEOUT)
+    download = [int(size) for size in re.findall(r"^Size: (\d+)$", records.stdout, re.M)]
+    installed = [int(size) for size in re.findall(r"^Installed-Size: (\d+)$", records.stdout, re.M)]
+    if records.returncode != 0 or len(download) < len(names):
+        return "apt did not say how big this is."
+    return (
+        f"Download: up to {human_size(sum(download))}. "
+        f"Size once installed: {human_size(sum(installed) * 1024)}."
+    )
+
+
+def _dnf_removed(columns: list[str]) -> Removed:
+    name, *rest = columns
+    # Without a version it still counts, because the user has to know about it.
+    return Removed(name, f"{rest[1]}.{rest[0]}" if len(rest) > 1 else "")
+
+
+def preview(manager: str, operation: str, packages: list[str]) -> Preview:
+    """Ask the package manager what would happen."""
     if manager == "dnf":
         argv = ["dnf", "--assumeno", operation, *packages]
     else:
@@ -92,21 +165,82 @@ def preview(manager: str, operation: str, packages: list[str]) -> tuple[str, lis
         plan = plan[start.start() :] if start else plan
         plan = plan.replace("Operation aborted by the user.", "").strip()
         removed = []
-        removing = False
+        incoming = []
+        replaced = []
+        kind = ""
         for line in plan.splitlines():
+            columns = line.split()
             if line.endswith(":"):
-                removing = line.startswith("Removing")
-            elif removing and line.startswith(" ") and line.split():
-                removed.append(line.split()[0])
+                kind = columns[0].rstrip(":")
+            elif not line.startswith(" ") or not columns:
+                continue
+            elif kind == "Removing":
+                removed.append(_dnf_removed(columns))
+            elif kind in DNF_INCOMING and columns[0] == "replacing" and len(columns) > 1:
+                replaced.append(_dnf_removed(columns[1:]))
+            elif kind in DNF_INCOMING and len(columns) > 3:
+                name, arch, version, source = columns[:4]
+                incoming.append(Incoming(name, f"{version}.{arch}", source))
+        # Most of them are the older version of the same package. The others are gone afterwards.
+        brought = {package.name for package in incoming}
+        removed += [package for package in replaced if package.name not in brought]
+        plan = "\n".join([plan, *DNF_SIZES.findall(result.stderr)])
     else:
         changes = result.returncode == 0 and re.search(r"^(?:Inst|Remv) ", output, re.M)
         # The lines after these repeat the same thing for each package.
         plan = re.split(r"^(?:Inst|Remv|Conf) ", output, maxsplit=1, flags=re.M)[0]
         plan = "\n".join(line for line in plan.splitlines() if line not in APT_PROGRESS).strip()
-        removed = [line.split()[1] for line in output.splitlines() if line.startswith("Remv ")]
+        # "Remv vlc [3.0.20-1]"
+        gone = [line.split() for line in output.splitlines() if line.startswith("Remv ")]
+        removed = [Removed(name, "".join(rest[:1]).strip("[]")) for _, name, *rest in gone]
+        incoming = [Incoming(*found) for found in APT_INCOMING.findall(output)]
     if not changes:
         raise ToolFailed(f"Nothing was changed. {shorten(output.strip())}")
-    return plan, removed
+    if manager != "dnf" and incoming:
+        rows = [f"  {name} {version} from {source}" for name, version, source in incoming]
+        plan = "\n".join([plan, "Versions and sources:", *rows, _apt_sizes(incoming)])
+    return Preview(plan, removed, incoming)
+
+
+def _release() -> dict[str, str]:
+    try:
+        return platform.freedesktop_os_release()
+    except OSError:
+        return {}
+
+
+def distribution() -> str:
+    return _release().get("NAME", "this distribution")
+
+
+def is_own(source: str) -> bool | None:
+    """Is this one of the distribution's own repositories? None if Tuxly doesn't know them."""
+    own = OWN_SOURCES.get(_release().get("ID", ""))
+    if own is None:
+        return None
+    # apt can name several, such as "Ubuntu:26.04/resolute-updates, Ubuntu:26.04/resolute".
+    return any(part.partition(":")[0].strip() in own for part in source.split(","))
+
+
+def _where_from(manager: str, incoming: list[Incoming]) -> str:
+    """A sentence about where the packages come from."""
+    others: dict[str, set[str]] = {}
+    for package in incoming:
+        if is_own(package.source) is False:
+            others.setdefault(package.source, set()).add(package.name)
+    if others:
+        # In quotes, because whoever runs a source for apt writes its label.
+        listed = "; ".join(
+            f"{json.dumps(source[:MAX_LABEL])} ({_some(names)})" for source, names in others.items()
+        )
+        return (
+            f"NOT everything is from {distribution()} itself. From a source added later: {listed}."
+        )
+    if incoming and all(is_own(package.source) for package in incoming):
+        if manager != "dnf":
+            return f"All of its sources are labelled as {distribution()}'s own."
+        return f"Everything is from {distribution()}'s own repositories."
+    return ""
 
 
 def system_packages(operation: str, packages: list[str], reason: str) -> Change:
@@ -115,11 +249,13 @@ def system_packages(operation: str, packages: list[str], reason: str) -> Change:
     packages = check_names(packages)
     reason = check_reason(reason)
     manager = package_manager()
-    plan, removed = preview(manager, operation, packages)
+    plan, removed, incoming = preview(manager, operation, packages)
 
     names = ", ".join(packages)
     if operation == "install":
         explanation = f"Installs {names} from the repositories set up on this computer."
+        if source := _where_from(manager, incoming):
+            explanation += f" {source}"
         risk = "low"
         if removed:
             explanation += f" It also REMOVES {len(removed)} packages. Check them below."
@@ -127,39 +263,59 @@ def system_packages(operation: str, packages: list[str], reason: str) -> Change:
     else:
         explanation = f"Removes {names}. Your own files and settings stay."
         risk = "medium"
-        others = [name for name in removed if name not in packages]
+        others = [package for package in removed if package.name not in packages]
         if others:
             explanation += f" {len(others)} more are removed with it. Check them below."
-    important = [name for name in removed if IMPORTANT.fullmatch(name)]
+    important = [package.name for package in removed if IMPORTANT.fullmatch(package.name)]
     if important:
         explanation += f" The system depends on {', '.join(important)}."
         risk = "high"
+
+    def make() -> str:
+        try:
+            before = installed_packages()
+        except ToolFailed as error:
+            raise NothingDone(f"Nothing was changed. {error}") from None
+        message = ask_helper(f"{operation}_packages", packages=packages).message
+        checked = _confirm(operation, packages, before, removed, incoming)
+        return f"{checked}\n{shorten(message)}".strip()
+
     return Change(
         command=" ".join([manager, "-y", operation, *packages]),
         explanation=explanation,
         risk=risk,
         needs_root=True,
-        make=lambda: (
-            shorten(ask_helper(f"{operation}_packages", packages=packages).message) or "Done."
-        ),
+        make=make,
         reason=reason,
         details=plan,
+        log_details=True,
         # Packages can't be backed up.
         needs_backup=bool(removed) and risk == "high",
     )
 
 
-def _installed() -> dict[str, set[str]]:
-    """The names of all installed packages, with their versions."""
+def installed_packages() -> Installed:
+    """The names of all installed packages, with their versions, written as in a `preview`."""
     if package_manager() == "dnf":
-        columns = "%{NAME} %{EPOCH}:%{VERSION}-%{RELEASE}\\n"
+        # The kind of processor is a part of it, because the 32-bit version of a library is often
+        # installed next to the usual one.
+        columns = "%{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\\n"
         result = run_command(["rpm", "-qa", "--queryformat", columns], PREVIEW_TIMEOUT)
         lines = [line.split() for line in result.stdout.splitlines()]
     else:
         # "ii" means installed. A removed package can stay on the list for its settings.
-        columns = "--showformat=${db:Status-Abbrev}\\t${Package}\\t${Version}\\n"
-        result = run_command(["dpkg-query", "--show", columns], PREVIEW_TIMEOUT)
-        lines = [line.split()[1:] for line in result.stdout.splitlines() if line.startswith("ii")]
+        columns = "${db:Status-Abbrev}\\t${Package}\\t${Version}\\t${Architecture}\\n"
+        command = ["dpkg-query", "--show", f"--showformat={columns}"]
+        result = run_command(command, PREVIEW_TIMEOUT)
+        rows = [line.split()[1:] for line in result.stdout.splitlines() if line.startswith("ii")]
+        # dpkg itself is always there, for the processor of this computer. apt writes the packages
+        # for another one as libc6:i386.
+        usual = {"all", *(row[2] for row in rows if row[0] == "dpkg" and len(row) == 3)}
+        lines = [
+            [f"{row[0]}:{row[2]}" if row[2] not in usual else row[0], row[1]]
+            for row in rows
+            if len(row) == 3
+        ]
     packages: dict[str, set[str]] = {}
     for line in lines:
         if len(line) == 2:
@@ -170,14 +326,106 @@ def _installed() -> dict[str, set[str]]:
 
 
 def _names_of(name: str) -> set[str]:
-    """What is installed under this name. dnf also accepts vim for vim-enhanced, for example."""
+    """What is installed that stands in for this name, such as vim-enhanced for vim."""
     if package_manager() != "dnf":
-        return set()
+        # As with awk, which is mawk or gawk.
+        columns = "${db:Status-Abbrev}\\t${Package}\\t${Provides}\\n"
+        command = ["dpkg-query", "--show", f"--showformat={columns}"]
+        rows = [line.split("\t") for line in run_command(command).stdout.splitlines()]
+        return {
+            row[1]
+            for row in rows
+            if len(row) == 3
+            and row[0].startswith("ii")
+            # "awk, editor (= 2)"
+            and name in [provided.partition("(")[0].strip() for provided in row[2].split(",")]
+        }
     for option in ([], ["--whatprovides"]):
         found = run_command(["rpm", "-q", *option, "--queryformat", "%{NAME}\\n", "--", name])
         if found.returncode == 0:
             return set(found.stdout.split())
     return set()
+
+
+def _stand_ins(packages: list[str], installed: Installed) -> dict[str, set[str]]:
+    """The installed packages behind each name that is not the name of a package itself."""
+    return {name: _names_of(name) for name in packages if name not in installed}
+
+
+def _check(
+    operation: str,
+    packages: list[str],
+    now: Installed,
+    before: Installed,
+    stood_in: dict[str, set[str]],
+) -> None:
+    """Did this happen? An exit code proves nothing, so look at the list of installed packages."""
+    if operation == "install":
+        wrong = [name for name, found in _stand_ins(packages, now).items() if not found]
+    else:
+        wrong = [name for name in packages if name in now]
+        # Compared with before, because one of several versions can be what was removed.
+        wrong += sorted(
+            name
+            for name in set().union(*stood_in.values())
+            if name in now and now[name] == before.get(name)
+        )
+    if wrong:
+        state = "not" if operation == "install" else "still"
+        raise NotConfirmed(f"This is {state} installed: {', '.join(wrong)}.")
+
+
+def _check_plan(removed: list[Removed], incoming: list[Incoming], now: Installed) -> None:
+    """Did everything happen that the package manager planned, and that the user approved?"""
+    missing = {package.name for package in incoming if package.name not in now}
+    other = {
+        f"{package.name} is {', '.join(sorted(now[package.name]))} and not {package.version}"
+        for package in incoming
+        if package.name in now and package.version not in now[package.name]
+    }
+    left = {
+        package.name
+        for package in removed
+        if package.name in now and (not package.version or package.version in now[package.name])
+    }
+    problems = []
+    if missing:
+        problems.append(f"This is not installed: {_some(missing)}.")
+    if other:
+        problems.append(f"This is not the planned version: {_some(other)}.")
+    if left:
+        problems.append(f"This is still installed: {_some(left)}.")
+    if problems:
+        raise NotConfirmed(" ".join(problems))
+
+
+def _confirm(
+    operation: str,
+    packages: list[str],
+    before: Installed,
+    removed: list[Removed],
+    incoming: list[Incoming],
+) -> str:
+    """What really happened to these packages. Raises ToolFailed if it is not what was planned."""
+    try:
+        now = installed_packages()
+    except ToolFailed as error:
+        return f"NOT CHECKED: the package manager reported no error, but {error}"
+    try:
+        _check_plan(removed, incoming, now)
+        _check(operation, packages, now, before, {})
+    except NotConfirmed as error:
+        raise NotConfirmed(f"The package manager reported no error, but {error}") from None
+    if operation == "remove":
+        return f"Checked: no longer installed: {_some({package.name for package in removed})}."
+    stand_ins = _stand_ins(packages, now)
+    found = [each for name in packages for each in sorted(stand_ins.get(name, {name}))]
+    states = [
+        f"{name} {', '.join(sorted(now.get(name, ())))}"
+        f"{', as before' if now.get(name) == before.get(name) else ''}"
+        for name in dict.fromkeys(found)
+    ]
+    return f"Checked: installed now: {'; '.join(states)}."
 
 
 def _some(names: set[str]) -> str:
@@ -190,21 +438,15 @@ def _some(names: set[str]) -> str:
 def _changed(operation: str, packages: list[str]) -> Effect:
     install = operation == "install"
     manager = "dnf" if package_manager() == "dnf" else "apt"
-    before = _installed()
-    missing = [name for name in packages if name not in before and not _names_of(name)]
+    before = installed_packages()
+    stood_in = _stand_ins(packages, before)
+    missing = [name for name, found in stood_in.items() if not found]
 
     def check(result: str) -> None:
-        now = _installed()
-        if install:
-            wrong = [name for name in packages if name not in now and not _names_of(name)]
-        else:
-            wrong = [name for name in packages if name in now]
-        if wrong:
-            state = "not" if install else "still"
-            raise ToolFailed(f"This is {state} installed: {', '.join(wrong)}.")
+        _check(operation, packages, installed_packages(), before, stood_in)
 
     def undo_now(old_version: str | None) -> str:
-        now = _installed()
+        now = installed_packages()
         new, gone = now.keys() - before.keys(), before.keys() - now.keys()
         updated = {name for name in now.keys() & before.keys() if now[name] != before[name]}
         asked = new & set(packages).union(*map(_names_of, missing if install else []))
@@ -256,8 +498,7 @@ TOOL = ChangeTool(
     description=(
         "Install or remove packages from the repositories set up on this computer, with dnf or "
         "apt. The person sees everything that would be installed or removed, and it happens only "
-        "if they say yes. Use exact package names for this distribution. For VS Code (package "
-        "code) and Google Chrome (package google-chrome-stable), use add_vendor_repository first."
+        "if they say yes. Needs exact names, which find_software returns."
     ),
     progress="checking a change to the installed packages",
     finished="changed the installed packages",

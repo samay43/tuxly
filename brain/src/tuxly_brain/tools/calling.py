@@ -3,13 +3,18 @@
 import asyncio
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any, TypeVar
 
+from .activity_log import Recorded
 from .base import (
     Approve,
     Change,
     ChangeEnded,
     ChangeTool,
+    NotConfirmed,
+    NothingDone,
+    Plan,
     PlanStep,
     Report,
     Tool,
@@ -21,6 +26,11 @@ from .base import (
 from .redact import redact
 
 T = TypeVar("T")
+Asked = TypeVar("Asked", Change, Plan)
+NOT_LOGGED = (
+    "How this ended could not be saved in the activity log. That doesn't change what was done, so "
+    "don't do it again because of this."
+)
 logger = logging.getLogger(__name__)
 # asyncio itself doesn't keep tasks alive.
 _reporting: set[asyncio.Task[None]] = set()
@@ -67,19 +77,102 @@ async def tell(report: Report | None, event: ChangeEnded | PlanStep) -> None:
         logger.exception("Could not report how a change went")
 
 
+def begin(recorded: Recorded) -> None:
+    """Log that this starts now. Raises NothingDone if it must not."""
+    nothing = "Nothing was read" if recorded.entry.only_reads else "Nothing was changed"
+    if not recorded.begin():
+        raise NothingDone(f"Stopped before it was started. {nothing}.")
+    recording = recorded.recording
+    if not recording.save() and recording.is_in_log:
+        # Otherwise the log would go on saying that nobody has decided yet.
+        problem = f"{nothing}, because this can't be logged. {recording.problem}."
+        recorded.end("failed", problem, nothing_done=True)
+        raise NothingDone(problem)
+
+
+def save_soon(recorded: Recorded) -> None:
+    """Save without waiting, so that stopping never takes longer. Tuxly finishes it at its end."""
+    asyncio.get_running_loop().run_in_executor(None, recorded.recording.save)
+
+
+def with_log_problem(result: ToolResult, recorded: Recorded) -> ToolResult:
+    problem = recorded.recording.problem
+    if not problem or problem in result.text:
+        return result
+    return replace(result, text=f"{result.text}\n\n{NOT_LOGGED} {problem}.")
+
+
+async def ask_and_log(asked: Asked, recorded: Recorded, approve: Approve) -> tuple[Asked, bool]:
+    """Ask about a change or a plan, and log that. Returns what the user saw, and their answer."""
+    recording = recorded.recording
+    try:
+        await asyncio.to_thread(recording.save)
+        if recording.problem and not recording.is_in_log:
+            # No reason to refuse it: on a full disk, this can be the change that makes room.
+            asked = replace(asked, not_logged=recording.problem)
+        # Only a real True counts, so a mistake elsewhere can't turn into a yes.
+        approved = await approve(asked) is True
+        if not approved:
+            recorded.decline()
+            await asyncio.to_thread(recording.save)
+    except BaseException:
+        recorded.stop()
+        save_soon(recorded)
+        raise
+    return asked, approved
+
+
+def _make(change: Change, recorded: Recorded) -> str:
+    """Make the change, and log its start and its end. In a thread, so a stop doesn't end this."""
+    begin(recorded)
+    try:
+        result = change.make()
+        recorded.end("done", result, old_version=change.old_version() or "")
+    except NotConfirmed as error:
+        # It was made without an error, but the tool saw afterwards that it didn't work.
+        old_version = change.old_version() or ""
+        recorded.end("done", confirmed=False, found=explain(error), old_version=old_version)
+        raise
+    except (ToolInputError, ToolRefused, ToolFailed) as error:
+        # A refusal comes from a last look before the change.
+        nothing_done = change.only_reads or isinstance(error, NothingDone | ToolRefused)
+        recorded.end("failed", explain(error), nothing_done=nothing_done)
+        raise
+    except BaseException:
+        recorded.end("unknown")
+        raise
+    finally:
+        recorded.recording.save()
+    return result
+
+
+# The only tools whose requests may say that they change nothing. After them, the person reads that
+# nothing was changed, whatever happened.
+READING_TOOLS = frozenset({"disk_health"})
+
+
 async def make_if_approved(
-    change: Change, approve: Approve, report: Report | None = None
+    change: Change, recorded: Recorded, approve: Approve, report: Report | None = None
 ) -> ToolResult | None:
     """Ask, make the change after a yes, and report how it ended. Returns None without a yes.
 
-    This is the only place that makes a change.
+    This is the only place that makes a change, so it is also the one where each is logged.
+    `recorded` is its entry in the log, with the name of the tool that wants it.
     """
-    # Only a real True counts, so a mistake elsewhere can't turn into a yes.
-    if await approve(change) is not True:
+    tool = recorded.entry.tool
+    if change.only_reads and tool not in READING_TOOLS:
+        # A mistake in Tuxly itself. The person would be told something untrue.
+        raise RuntimeError(f"{tool} makes changes, so it can't say that it only reads.")
+    recorded.ask(change)
+    change, approved = await ask_and_log(change, recorded, approve)
+    if not approved:
         return None
     try:
-        result = await asyncio.to_thread(call, change.make)
+        result = await asyncio.to_thread(call, _make, change, recorded)
     except asyncio.CancelledError:
+        # First, so that a change that has not begun yet never does.
+        recorded.stop()
+        save_soon(recorded)
         change.cancel()
         # Not waited for, so that stopping never takes longer because of this.
         task = asyncio.create_task(tell(report, ChangeEnded(change, None)))
@@ -87,9 +180,9 @@ async def make_if_approved(
         task.add_done_callback(_reporting.discard)
         raise
     except Exception:
-        await tell(report, ChangeEnded(change, None))
+        await tell(report, ChangeEnded(change, None, recorded.recording.problem))
         raise
     if not isinstance(result, ToolResult):
         result = ToolResult(redact(result))
-    await tell(report, ChangeEnded(change, result))
-    return result
+    await tell(report, ChangeEnded(change, result, recorded.recording.problem))
+    return with_log_problem(result, recorded)

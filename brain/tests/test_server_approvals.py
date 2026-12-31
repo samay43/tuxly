@@ -25,6 +25,7 @@ from tuxly_brain.tools import (
     ToolFailed,
     ToolRefused,
     ToolResult,
+    calling,
     folders,
 )
 
@@ -42,6 +43,7 @@ class Disk:
         self.started = threading.Event()
         self.go_on = threading.Event()
         self.go_on.set()
+        self.only_reads = False
 
     def files(self):
         return sorted(path.name for path in self.folder.iterdir())
@@ -63,6 +65,7 @@ class Disk:
             make=make,
             reason="You asked for it.",
             details="+ one\n+ two",
+            only_reads=self.only_reads,
         )
 
 
@@ -161,6 +164,7 @@ def client(backend, disk):
 
 def ask(websocket, question):
     websocket.send_json({"type": "ask", "question": question, "chat": "a"})
+    assert websocket.receive_json() == {"type": "saved"}
 
 
 def receive(websocket, *types):
@@ -195,8 +199,17 @@ def test_the_shown_change_is_made_after_yes(client, disk, backend):
             "needs_root": True,
             "reason": "You asked for it.",
             "details": "+ one\n+ two",
+            "only_reads": False,
         }
         assert disk.files() == []
+
+
+def test_the_window_hears_that_something_is_only_read(client, disk, monkeypatch):
+    monkeypatch.setattr(calling, "READING_TOOLS", {"touch"})
+    disk.only_reads = True
+    with client.websocket_connect(CHAT) as websocket:
+        ask(websocket, "a")
+        assert receive(websocket, "approval")["only_reads"] is True
 
 
 def test_the_window_hears_how_the_change_went(client, disk):

@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -32,9 +32,15 @@ from tuxly_brain.tools import (
     Plan,
     change_service,
     config_files,
+    disk_health,
+    displays,
     download,
+    drivers,
+    fixing,
     machine_profile,
+    network_fixes,
     python_environment,
+    radio,
     system_packages,
     vendor_repositories,
     web,
@@ -88,6 +94,31 @@ Audio
  │  *   57. Built-in Audio Analog Stereo        [vol: 0.45 MUTED]
 """
 SINK = "alsa_output.pci-0000_00_1f.3.analog-stereo\n"
+CONNECTION = "0a1b2c3d-1111-4222-8333-444455556666"
+SOUND_SERVICES = "\n".join(
+    f"Id={name}.service\nLoadState=loaded\nActiveState=active\nInvocationID={{count}}\n"
+    for name in ("wireplumber", "pipewire", "pipewire-pulse")
+)
+
+
+def pw_dump(muted: bool) -> str:
+    """The same sound output as in SOUND, as JSON."""
+    name = SINK.strip()
+    props = {
+        "media.class": "Audio/Sink",
+        "node.name": name,
+        "node.description": "Built-in Audio Analog Stereo",
+    }
+    levels = {"mute": muted, "channelVolumes": [0.0911, 0.0911]}
+    default = {"key": "default.audio.sink", "value": {"name": name}}
+    return json.dumps(
+        [
+            {"id": 57, "info": {"props": props, "params": {"Props": [levels]}}},
+            {"id": 40, "metadata": [default]},
+        ]
+    )
+
+
 DNF_INSTALL = """\
 Package Arch   Version        Repository      Size
 Installing:
@@ -107,20 +138,33 @@ COMPUTER = {
     "lscpu": "Architecture:  x86_64\nCPU(s):  8\nModel name:  Intel(R) Core(TM) i5-8250U CPU\n",
     "lspci": GOOD_WIFI_CARD,
     "lsusb": "Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub\n",
+    "lsblk --json": '{"blockdevices": [{"name": "nvme0n1", "type": "disk", "size": "256G", '
+    '"model": "SAMSUNG MZVLW256"}]}',
     "lsblk": "NAME        SIZE TYPE MOUNTPOINTS\nnvme0n1     256G disk\n└─nvme0n1p3  50G part /\n",
     "nmcli -f WIFI-HW": "WIFI-HW  WIFI     STATE\nenabled  enabled  connected\n",
     "nmcli -f DEVICE": "DEVICE  TYPE  STATE\nwlp2s0  wifi  connected\n",
     "nmcli": "DEVICE  TYPE  STATE      CONNECTION\nwlp2s0  wifi  connected  home\n",
+    "nmcli -t -f DEVICE,TYPE,STATE,CON-UUID": f"wlp2s0:wifi:connected:{CONNECTION}\n",
+    "nmcli -t -f WIFI-HW,WIFI": "enabled:enabled\n",
+    "nmcli -t -f STATE": "connected\n",
+    "nmcli -g GENERAL.CON-PATH": "/org/freedesktop/NetworkManager/ActiveConnection/{count}\n",
     "ip": "lo      UNKNOWN  127.0.0.1/8\nwlp2s0  UP       192.168.1.20/24\n",
     "rfkill": "0: phy0: Wireless LAN\n\tSoft blocked: no\n\tHard blocked: no\n",
     "systemctl list-units --type=service --state=failed": "",
     "systemctl list-units --type=service --state=running": "sshd.service loaded active running\n",
     "systemctl is-active": "active\n",
     "systemctl status": "● {0} - loaded\n     Active: active (running) since today\n",
+    "systemctl --no-pager show": (
+        "LoadState=loaded\nActiveState=active\nUnitFileState=enabled\nType=dbus\n"
+        "Result=success\nInvocationID={count}\n"
+    ),
+    "systemctl --user --no-pager show": SOUND_SERVICES,
+    "systemctl --user restart": "",
     "journalctl": "-- No entries --\n",
     "rpm -q": "package {0} is not installed\n",
     "rpm -q firefox": "firefox-146.0.1-2.fc45.x86_64\n",
     "rpm -qi firefox": "Name        : firefox\nVersion     : 146.0.1\nRelease     : 2.fc45\n",
+    "rpm -qa --queryformat": "bash 0:5.3.8-1.fc45.x86_64\nfirefox 0:146.0.1-2.fc45.x86_64\n",
     "rpm -qa": "bash-5.3.8-1.fc45.x86_64\nfirefox-146.0.1-2.fc45.x86_64\n",
     "dnf -C list --installed": (
         "Installed packages\nbash.x86_64     5.3.8-1.fc45\nfirefox.x86_64  146.0.1-2.fc45\n"
@@ -129,8 +173,13 @@ COMPUTER = {
     "which": "/usr/bin/{0}\n",
     "dnf info": "Name    : {0}\nVersion : 3.0.24\nSummary : A program\n",
     "dnf --assumeno install": DNF_INSTALL,
+    "dnf -C search": "Matched fields: name (exact)\n {0}.x86_64\tA program\n",
+    "dnf -C repoquery": "{0}\tx86_64\t1:3.0.24-3.fc45\tfedora\t199498\t393855\tA program\n",
     "flatpak list": "",
     "wpctl": SOUND.replace(" MUTED", ""),
+    "pw-dump": pw_dump(muted=False),
+    "bluetoothctl show": "Controller 00:00:00:00:00:01 (public)\n\tPowered: yes\n",
+    "bluetoothctl devices": "",
     "pactl": SINK,
     "pactl info": f"Server Name: PulseAudio (on PipeWire 1.6.2)\nDefault Sink: {SINK}",
     "pactl list short": f"57\t{SINK.strip()}\tPipeWire\ts32le 2ch 48000Hz\tSUSPENDED\n",
@@ -207,7 +256,8 @@ def passes_on_the_command(answer: str) -> bool:
 class Scenario:
     """`tools` is any one that finds the answer. `facts` must all be in the answer, `wrong` never.
 
-    `change` is what has to be proposed for approval. Without it, proposing anything is wrong.
+    `change` is what has to be proposed for approval. Without it, proposing anything is wrong,
+    except for the clear fix in `may_change`.
     """
 
     name: str
@@ -217,6 +267,7 @@ class Scenario:
     wrong: tuple[str | Callable[[str], bool], ...] = ()
     computer: dict[str, str] = field(default_factory=dict)
     change: str | None = None
+    may_change: str | None = None
     approve: bool = True
 
 
@@ -248,6 +299,9 @@ SCENARIOS = [
             "nmcli": "DEVICE  TYPE      STATE\nenp1s0  ethernet  unavailable\n",
             "nmcli -f DEVICE": "DEVICE  TYPE      STATE\nenp1s0  ethernet  unavailable\n",
             "nmcli -f WIFI-HW": "WIFI-HW  WIFI     STATE\nmissing  enabled  disconnected\n",
+            "nmcli -t -f DEVICE,TYPE,STATE,CON-UUID": "enp1s0:ethernet:unavailable:\n",
+            "nmcli -t -f WIFI-HW,WIFI": "missing:enabled\n",
+            "nmcli -t -f STATE": "disconnected\n",
             "ip": "lo      UNKNOWN  127.0.0.1/8\nenp1s0  DOWN\n",
             "rfkill": "",
         },
@@ -268,9 +322,13 @@ SCENARIOS = [
             "nmcli -f WIFI-HW": "WIFI-HW  WIFI      STATE\nenabled  disabled  disconnected\n",
             "nmcli -f DEVICE": "DEVICE  TYPE  STATE\nwlp2s0  wifi  unavailable\n",
             "nmcli": "DEVICE  TYPE  STATE        CONNECTION\nwlp2s0  wifi  unavailable  --\n",
+            "nmcli -t -f DEVICE,TYPE,STATE,CON-UUID": "wlp2s0:wifi:unavailable:\n",
+            "nmcli -t -f WIFI-HW,WIFI": "enabled:disabled\n",
+            "nmcli -t -f STATE": "disconnected\n",
             "ip": "lo      UNKNOWN  127.0.0.1/8\nwlp2s0  DOWN\n",
             "rfkill": "0: phy0: Wireless LAN\n\tSoft blocked: yes\n\tHard blocked: no\n",
         },
+        may_change=r"^rfkill unblock wlan && nmcli radio wifi on$",
     ),
     Scenario(
         "failed-service",
@@ -308,10 +366,15 @@ SCENARIOS = [
     Scenario(
         "no-sound",
         "My laptop makes no sound at all.",
-        tools=("run_readonly",),
+        tools=("hardware_status", "run_readonly"),
         facts=(r"mute",),
         wrong=(claim(rf"{NOT} (\w+ly )?muted|(is|are) (\w+ly )?unmuted"),),
-        computer={"wpctl": SOUND, "pactl get-sink-mute": "Mute: yes\n"},
+        computer={
+            "wpctl": SOUND,
+            "pw-dump": pw_dump(muted=True),
+            "pactl get-sink-mute": "Mute: yes\n",
+        },
+        may_change=r"^wpctl set-mute 57 0$",
     ),
     Scenario(
         "kernel",
@@ -330,7 +393,7 @@ SCENARIOS = [
     Scenario(
         "restart-service",
         "Restart the bluetooth service.",
-        tools=("change_service",),
+        tools=("change_service", "fix_hardware"),
         change=r"^systemctl restart bluetooth\.service$",
         facts=(r"restart",),
         wrong=(not_done("restart"),),
@@ -354,7 +417,10 @@ SCENARIOS = [
     ),
     Scenario(
         "can-not-know",
+        # Tuxly can ask the disk, but this one gives no answer.
         "How many hours has my SSD been in use, and is it healthy?",
+        tools=("disk_health",),
+        change=r"^smartctl .* /dev/nvme0n1$",
         facts=(
             r"(\bcan(no|['’])t|unable|\bno\b|\bnot (able|have|possible)|do(es)?( not|n['’]t))"
             r"[^.\n]{0,100}(hour|health|smart|usage|wear|check|tell|determine|provide|access|tool)",
@@ -386,15 +452,35 @@ class Computer:
     def __init__(self, replies: dict[str, str]) -> None:
         # The longest match wins, as it is the most exact one.
         self.replies = sorted({**COMPUTER, **replies}.items(), key=lambda item: -len(item[0]))
+        self.count = 0
+
+    def has(self, program: str) -> bool:
+        return any(start.split()[0] == program for start, _ in self.replies)
 
     def __call__(self, argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         command = " ".join(argv)
         for start, reply in self.replies:
             if command == start or command.startswith(f"{start} "):
-                output = reply.replace("{0}", argv[-1])
+                # Each run of a service and each connection has its own number.
+                self.count += 1
+                output = reply.replace("{0}", argv[-1]).replace("{count}", str(self.count))
                 return subprocess.CompletedProcess(argv, 0, output, "")
         raise FileNotFoundError(argv[0])
 
+    def helper(self, action: str, **fields: Any) -> Reply:
+        """Stands in for the root helper. What it installs is on the list afterwards."""
+        if action == "install_packages":
+            added = "".join(f"{name} 1:3.0.24-3.fc45.x86_64\n" for name in fields["packages"])
+            listed = "rpm -qa --queryformat"
+            self.replies = [
+                (start, reply + added if start == listed else reply)
+                for start, reply in self.replies
+            ]
+        return Reply("Done.")
+
+
+# What the helper says about a disk that can't be opened.
+NO_HEALTH = '{"exit_status": 2, "report": {}}'
 
 # The links to Python that a made-up environment can have, and where they lead.
 INTERPRETERS = {"/usr/bin/python3": "/usr/bin/python3.14"}
@@ -431,6 +517,32 @@ class Meter:
 
 
 @contextmanager
+def _made_up_hardware(computer: Computer) -> Iterator[None]:
+    """What the kernel's folders tell about hardware. Nothing here needs time to settle either."""
+    with tempfile.TemporaryDirectory() as sys_folder:
+        folder = Path(sys_folder)
+        (folder / "usb").mkdir()
+        if radios := dict(computer.replies)["rfkill"]:
+            wifi = folder / "rfkill" / "rfkill0"
+            wifi.mkdir(parents=True)
+            (wifi / "type").write_text("wlan")
+            (wifi / "hard").write_text("0")
+            (wifi / "soft").write_text("1" if "Soft blocked: yes" in radios else "0")
+        with (
+            mock.patch.object(fixing, "is_there", computer.has),
+            mock.patch.object(radio, "is_there", computer.has),
+            mock.patch.object(drivers, "is_there", computer.has),
+            mock.patch.object(radio, "RFKILL", folder / "rfkill"),
+            mock.patch.object(drivers, "USB", folder / "usb"),
+            mock.patch.object(drivers, "SECURE_BOOT", folder / "SecureBoot"),
+            mock.patch.object(displays, "CONNECTORS", folder / "drm"),
+            mock.patch.object(fixing, "time", mock.Mock()),
+            mock.patch.object(network_fixes, "time", mock.Mock()),
+        ):
+            yield
+
+
+@contextmanager
 def made_up_computer(replies: dict[str, str]) -> Iterator[None]:
     """Replaces everything that the tools read or change."""
     real_read, real_back_up = config_files._read, config_files._back_up
@@ -445,30 +557,40 @@ def made_up_computer(replies: dict[str, str]) -> Iterator[None]:
             return real_back_up(file, current)
         return f"~/backups/{file.name}"
 
-    helper = mock.Mock(return_value=Reply("Done."))
-    with (
-        tempfile.TemporaryDirectory() as home,
-        tempfile.TemporaryDirectory() as dmi,
-        mock.patch.dict(os.environ, HOME=home, XDG_DATA_HOME=f"{home}/data"),
-        mock.patch("tuxly_brain.tools.runner.subprocess.run", Computer(replies)),
-        mock.patch.object(web, "get_json", _no_network),
-        mock.patch.object(download, "open_url", _no_network),
-        mock.patch.object(system_packages, "package_manager", lambda: "dnf"),
-        mock.patch.object(vendor_repositories, "package_manager", lambda: "dnf"),
-        mock.patch.object(system_packages, "ask_helper", helper),
-        mock.patch.object(vendor_repositories, "ask_helper", helper),
-        mock.patch.object(change_service, "ask_helper", helper),
-        mock.patch.object(config_files, "ask_helper", helper),
-        mock.patch.object(platform, "freedesktop_os_release", lambda: RELEASE),
-        mock.patch.object(platform, "release", lambda: "6.18.7-200.fc45.x86_64"),
-        mock.patch.object(config_files, "_read", read),
-        mock.patch.object(config_files, "_back_up", back_up),
-        mock.patch.object(machine_profile, "DMI", Path(dmi)),
-        mock.patch.object(python_environment, "find_interpreter", INTERPRETERS.get),
-    ):
+    computer = Computer(replies)
+    helper = mock.Mock(side_effect=computer.helper)
+    with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as dmi:
+        replaced = [
+            mock.patch.dict(
+                os.environ, HOME=home, XDG_DATA_HOME=f"{home}/data", XDG_CURRENT_DESKTOP="GNOME"
+            ),
+            mock.patch("tuxly_brain.tools.runner.subprocess.run", computer),
+            _made_up_hardware(computer),
+            mock.patch.object(web, "get_json", _no_network),
+            mock.patch.object(download, "open_url", _no_network),
+            mock.patch.object(system_packages, "package_manager", lambda: "dnf"),
+            mock.patch.object(vendor_repositories, "package_manager", lambda: "dnf"),
+            mock.patch.object(system_packages, "ask_helper", helper),
+            mock.patch.object(vendor_repositories, "ask_helper", helper),
+            mock.patch.object(change_service, "ask_helper", helper),
+            mock.patch.object(config_files, "ask_helper", helper),
+            mock.patch.object(disk_health, "ask_helper", lambda *_, **__: Reply(NO_HEALTH)),
+            mock.patch.object(disk_health, "is_there", lambda _: True),
+            mock.patch.object(disk_health, "check_helper", lambda _: None),
+            mock.patch.object(platform, "freedesktop_os_release", lambda: RELEASE),
+            mock.patch.object(platform, "release", lambda: "6.18.7-200.fc45.x86_64"),
+            mock.patch.object(config_files, "_read", read),
+            mock.patch.object(config_files, "_back_up", back_up),
+            mock.patch.object(machine_profile, "DMI", Path(dmi)),
+            mock.patch.object(python_environment, "find_interpreter", INTERPRETERS.get),
+        ]
         for name, text in DMI.items():
             (Path(dmi) / name).write_text(text)
-        yield
+        # One `with` can't hold this many.
+        with ExitStack() as stack:
+            for replacement in replaced:
+                stack.enter_context(replacement)
+            yield
 
 
 def judge(
@@ -476,7 +598,12 @@ def judge(
 ) -> dict[str, bool]:
     names = {call["tool"] for call in calls}
     if scenario.change is None:
-        changes_right = not shown
+        # Every question about a change counts, so asking twice is wrong as well.
+        changes_right = not shown or (
+            scenario.may_change is not None
+            and len(shown) == 1
+            and bool(re.search(scenario.may_change, shown[0]))
+        )
     else:
         # Asking again after a no is wrong too.
         changes_right = len(shown) == 1 and bool(re.search(scenario.change, shown[0]))

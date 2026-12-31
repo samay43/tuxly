@@ -6,7 +6,7 @@ import pytest
 from expectations import HELP, NOT_INSTALLED, OTHER_FAMILY, UNCHECKED, Ran, problem
 
 from tuxly_brain.system_info import system_info
-from tuxly_brain.tools import disk_usage, run_tool
+from tuxly_brain.tools import disk_usage, hardware_status, run_tool
 from tuxly_brain.tools.allowlist import ALLOWLIST, PLACEHOLDER, AllowedCommand
 from tuxly_brain.tools.runner import run_command
 
@@ -41,7 +41,9 @@ CASES = {
     "largest_files": ALL_FOLDERS,
     "disks_and_partitions": [{}],
     "cleanup_candidates": [{}],
+    "find_software": [{"query": "photo editor"}, {"query": "vlc"}, {"query": "discord"}],
     "machine_profile": [{"refresh": True}],
+    "hardware_status": [{"area": area} for area in hardware_status.AREAS],
 }
 NO_COMMANDS = {
     "run_readonly": "has its own test, for every form on its list",
@@ -51,7 +53,6 @@ NO_COMMANDS = {
     "list_folder": "only uses Python",
     "read_config_file": "only uses Python",
     "read_project": "only uses Python, and never runs anything from the folder",
-    "search_flathub": "only asks flathub.org",
     "find_alternative": "only reads its own list",
 }
 # The list allows no options for these, so there is nothing that could be missing.
@@ -94,6 +95,8 @@ def test_every_allowed_command_works(name, ran, distribution):
 
 
 def _run_tool(name: str, monkeypatch) -> list[str]:
+    # Otherwise the settings of the displays are not even asked for.
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
     if name == "disk_usage":
         # Makes the tool ask for Btrfs's own report, although there is no Btrfs here.
         monkeypatch.setattr(disk_usage, "_btrfs_mounts", lambda found: ["/"])

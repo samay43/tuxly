@@ -80,6 +80,7 @@ When you add something to Tuxly:
 - **A new command:** add its package for both distributions to `scripts/distro-tests.sh`.
 - **A new read-only tool:** add what to ask it to `CASES` in `test_commands.py`. New entries in `allowlist.yaml` are covered by themselves.
 - **A new tool that changes something:** add an example to `CHANGE_TOOLS` in `test_changes.py`, together with the test that runs what it looks up before asking. If it uses a new command, add how to get that command's help to `CHANGE_HELP` in `expectations.py`. If it can be a step of a plan, also add it to `PLANNED` in `test_effects.py`, which runs what `effect`, `check` and `undo_now` look up.
+- **A new fix for hardware:** add an example to `FIXES` in `tests/fake_hardware.py`. `test_hardware_fixes.py` looks up its words. It also makes the fixes for sound and displays for real, with a sound server and a GNOME desktop without a screen that are started only for the test.
 - **A command that can't work in a container**, for example because it needs systemd or hardware: add exactly how it fails, and why, to `EXPECTED` in `expectations.py`. It still runs, and any other error fails the job. Nothing is skipped.
 
 A test fails if you forget one of these.

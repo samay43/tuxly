@@ -157,6 +157,7 @@ const CHANGE: ChangeRequest = {
   needs_root: false,
   reason: "",
   details: "",
+  only_reads: false,
   step: { plan: "p", number: 2, total: 3, difference: "" },
 };
 

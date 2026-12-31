@@ -1,8 +1,10 @@
 """What Tuxly runs after a yes. Nothing is changed here: each word is looked up in the help."""
 
+import json
 import platform
 import re
 import shlex
+import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,7 +14,15 @@ import test_commands
 import test_package_previews as previews
 from expectations import CHANGE_HELP, NOT_IN_HELP, problem
 
-from tuxly_brain.tools import STEP_TOOLS, TOOLS, ChangeTool, change_service, flathub, web
+from tuxly_brain.tools import (
+    STEP_TOOLS,
+    TOOLS,
+    ChangeTool,
+    change_service,
+    disk_health,
+    flathub,
+    web,
+)
 from tuxly_brain.tools.runner import CommandResult, run_command
 
 APP = "org.example.App"
@@ -34,6 +44,13 @@ class Covered:
     by_other_means: str = ""
 
 
+def test_the_disks_are_listed(recorder, distribution):
+    disks = disk_health._disks()
+    assert not [ran for ran in recorder.ran if problem(ran, distribution)]
+    # The computer that runs this container has one, and its folder is the same as for the helper.
+    assert disks and disks.keys() <= {path.name for path in Path("/sys/block").iterdir()}
+
+
 HELPER = "the root helper, whose commands test_the_commands_of_the_root_helper looks up"
 PYTHON = "Python itself, without any command"
 # A new tool that changes something must be added here. If it uses a new command, add that command
@@ -51,6 +68,7 @@ CHANGE_TOOLS = {
         (),
         f"{PYTHON}, or {HELPER}",
     ),
+    "disk_health": Covered(({"disk": "sda"},), (test_the_disks_are_listed,), HELPER),
     "flatpak_app": Covered(
         ({"operation": "install", "app_id": APP}, {"operation": "remove", "app_id": APP}),
         (previews.test_what_other_installers_look_up,),
@@ -73,6 +91,8 @@ CHANGE_TOOLS = {
 NO_OWN_CHANGE = {
     "run_plan": "each of its steps is a call of a tool above. test_effects.py has its lookups",
 }
+# Tools whose commands depend on the hardware, which a container doesn't have.
+OWN_TESTS = {"fix_hardware": "test_hardware_fixes.py"}
 # The same for each action of the root helper: what it is asked.
 HELPER_ACTIONS = {
     "install_packages": [{"packages": ["bash"]}],
@@ -82,6 +102,7 @@ HELPER_ACTIONS = {
         {"operation": operation, "service": "bluetooth.service"}
         for operation in change_service.OPERATIONS
     ],
+    "read_disk_health": [{"disk": "sda"}],
     "rebuild_boot_menu": [{}],
     "reload_services": [{}],
 }
@@ -94,7 +115,8 @@ NO_HELPER_COMMANDS = {"write_file": "only uses Python"}
 
 def test_no_tool_is_forgotten(helper):
     changing = {name for name, tool in TOOLS.items() if isinstance(tool, ChangeTool)}
-    assert changing == CHANGE_TOOLS.keys() | NO_OWN_CHANGE.keys()
+    assert changing == CHANGE_TOOLS.keys() | NO_OWN_CHANGE.keys() | OWN_TESTS.keys()
+    assert all((Path(__file__).parent / test).exists() for test in OWN_TESTS.values())
     # Only a tool that can't be a step of a plan may be left out.
     assert not NO_OWN_CHANGE.keys() & (CHANGE_TOOLS.keys() | STEP_TOOLS.keys())
     assert TOOLS.keys() - changing == test_commands.CASES.keys() | test_commands.NO_COMMANDS.keys()
@@ -132,6 +154,10 @@ def _unknown_words(argv: list[str]) -> list[str]:
 def _planned(name: str, monkeypatch) -> list[str]:
     """What this tool would show to the user as the command, for each of its examples."""
     monkeypatch.setattr(web, "get_json", lambda *args: {"verified": True})
+    # Which disks there are is not known here. test_the_disks_are_listed looks for real.
+    monkeypatch.setattr(disk_health, "_disks", lambda: {"sda": {}})
+    # The helper is not installed here.
+    monkeypatch.setattr(disk_health, "check_helper", lambda action: None)
     commands = []
     for arguments in CHANGE_TOOLS[name].plans:
         if arguments.get("operation") == "remove":
@@ -168,6 +194,15 @@ def _helper_commands(helper, monkeypatch, action: str, request: dict) -> list[li
         changes.append(argv)
         return ""
 
+    def execute(argv, *args):
+        if argv[0] != "smartctl":
+            return real_execute(argv, *args)
+        changes.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "{}", "")
+
+    real_execute = helper.execute
+    monkeypatch.setattr(helper, "execute", execute)
+    monkeypatch.setattr(helper, "current_disks", lambda: ["sda"])
     monkeypatch.setattr(helper, "run", run)
     # What add_repository does without a command. test_the_signing_key_is_checked has the rest.
     monkeypatch.setattr(helper, "checked_key", lambda *args: b"")
@@ -193,6 +228,22 @@ def test_a_missing_word_is_noticed(start):
     assert _unknown_words([*start, "tuxly-gone"]) == ["tuxly-gone"]
 
 
+def test_smartctl_knows_all_options(helper):
+    """There is no disk to ask here, so it can only complain about that, not about an option."""
+
+    def messages(*argv):
+        report = json.loads(run_command([*argv, "/dev/tuxly-gone"]).stdout)
+        return report["smartctl"]["messages"][0]["string"]
+
+    complaint = messages("smartctl", "--json=c")
+    assert "tuxly-gone" in complaint
+    assert messages(*helper.SMARTCTL) == complaint
+    for option in helper.SMARTCTL[2:]:
+        if "=" in option:
+            wrong = option.split("=")[0] + "=tuxly-gone"
+            assert messages("smartctl", "--json=c", wrong) != complaint, option
+
+
 def test_npm_uses_the_folder_it_is_given(ran, own_folders):
     folder = str(own_folders / ".local")
     argv = ["npm", "prefix", "--global", "--prefix", folder]
@@ -206,6 +257,11 @@ def test_apt_has_an_option_to_say_yes(recorder, distribution):
     assert run_command(["apt-get", "-y", "--simulate", "install", "fakeroot"]).returncode == 0
     run_command(["apt-get", "--tuxly-gone", "--simulate", "install", "fakeroot"])
     assert problem(recorder.ran[-1], distribution)
+
+
+def test_rfkill_knows_the_kinds_of_radios(recorder):
+    for kind in ("wlan", "bluetooth"):
+        assert "invalid identifier" not in run_command(["rfkill", "list", kind]).note
 
 
 def test_the_signing_key_is_checked(recorder, helper, tmp_path, monkeypatch):

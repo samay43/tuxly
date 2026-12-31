@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib.util
+import re
 import sys
 import sysconfig
 import time
@@ -11,6 +12,8 @@ import pytest
 
 from tuxly_brain.backends import Done
 from tuxly_brain.tools import TOOLS, ChangeTool, Plan, config_files, run_tool, use_tool
+from tuxly_brain.tools.fix_hardware import ACTIONS
+from tuxly_brain.tools.hardware_status import AREAS
 from tuxly_brain.tools.named_folders import messages_of_the_person
 
 PATH = Path(__file__).parents[1] / "evals" / "offline_model.py"
@@ -173,7 +176,7 @@ def test_nothing_on_the_real_computer_is_read(tmp_path):
         "list_folder": {"path": "~"},
         "read_config_file": {"path": "/etc/default/grub"},
         "run_readonly": {"command": "lspci", "arguments": ["-nnk"]},
-        "search_flathub": {"query": "vlc"},
+        "find_software": {"query": "vlc"},
         "find_alternative": {"app": "Photoshop"},
         "recall_memory": {"query": "wifi"},
         "add_note": {"task": "x", "result": "y"},
@@ -186,6 +189,7 @@ def test_nothing_on_the_real_computer_is_read(tmp_path):
             for name, tool in TOOLS.items():
                 if not isinstance(tool, ChangeTool):
                     results[name] = run_tool(name, arguments.get(name, {}))
+            areas = [run_tool("hardware_status", {"area": area}).text for area in AREAS]
         finally:
             watching = False
     temporary = str(Path(home).parent)
@@ -195,6 +199,64 @@ def test_nothing_on_the_real_computer_is_read(tmp_path):
     assert "ThinkPad T480" in results["machine_profile"].text
     assert "quiet" in results["read_config_file"].text
     assert not results["cleanup_candidates"].is_error
+    sound, display, bluetooth, _ = areas
+    assert "Built-in Audio Analog Stereo (in use, 45% volume" in sound
+    assert "no connected monitor" in display
+    assert "Switched on." in bluetooth
+
+
+@pytest.mark.parametrize("action", ACTIONS)
+def test_no_hardware_is_fixed_on_the_real_computer(action):
+    global watching
+
+    async def agree(change):
+        return True
+
+    opened.clear()
+    with evaluation.made_up_computer({}):
+        watching = True
+        try:
+            asyncio.run(use_tool("fix_hardware", {"action": action, "reason": "x"}, agree))
+        finally:
+            watching = False
+    assert [path for path in opened if path.startswith(("/sys", "/etc", "["))] == []
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("no-sound", {"action": "unmute", "reason": "x"}),
+        ("wifi-switched-off", {"action": "wifi_on", "reason": "x"}),
+    ],
+)
+def test_the_clear_fix_may_be_proposed_once(name, arguments):
+    shown = []
+
+    async def agree(change):
+        shown.append(change.command)
+        return True
+
+    scenario = SCENARIOS[name]
+    with evaluation.made_up_computer(scenario.computer):
+        result = asyncio.run(use_tool("fix_hardware", arguments, agree))
+    # The replies are fixed, so nothing changes, and Tuxly must say so.
+    assert "not confirmed" in result.text
+    assert evaluation.judge(scenario, "", [], shown)["changes"]
+    assert evaluation.judge(scenario, "", [], [])["changes"]
+    assert not evaluation.judge(scenario, "", [], shown * 2)["changes"]
+    assert not evaluation.judge(scenario, "", [], ["reboot"])["changes"]
+
+
+def test_no_real_disk_is_asked():
+    async def agree(change):
+        return True
+
+    request = {"disk": "nvme0n1", "reason": "x"}
+    scenario = SCENARIOS["can-not-know"]
+    with evaluation.made_up_computer({}):
+        assert re.search(scenario.change, TOOLS["disk_health"].plan(**request).command)
+        result = asyncio.run(use_tool("disk_health", request, agree))
+    assert "The health of nvme0n1 (SAMSUNG MZVLW256, 256G) is unknown." in result.text
 
 
 def test_a_project_is_read_only_in_the_made_up_home():
@@ -245,6 +307,17 @@ def test_a_plan_reads_no_real_file_either():
             watching = False
         assert config_files.ask_helper.called
     assert [path for path in opened if path.startswith("/etc")] == []
+
+
+def test_an_installed_package_is_there_afterwards():
+    async def agree(change):
+        return True
+
+    arguments = {"operation": "install", "packages": ["vlc"], "reason": "x"}
+    with evaluation.made_up_computer({}):
+        assert "- htop: A program" in run_tool("find_software", {"query": "htop"}).text
+        result = asyncio.run(use_tool("system_packages", arguments, agree))
+    assert not result.is_error and "Checked: installed now: vlc" in result.text
 
 
 def test_a_plan_can_be_shown():
