@@ -51,12 +51,12 @@ APPS = (
     ),
     App(
         "Google Chrome",
-        ("googlechrome", "chrome", "googlechromestable"),
+        ("googlechrome", "chrome", "googlechromestable", "chromebrowser", "googlechromebrowser"),
         package="google-chrome-stable",
         repository="chrome",
         why=f"{NOT_FREE} Google has its own repository for it.",
     ),
-    App("VLC", ("vlc", "vlcmedia", "videolan"), package="vlc"),
+    App("VLC", ("vlc", "vlcplayer", "vlcmediaplayer", "videolan"), package="vlc"),
     App("Discord", ("discord",), app_id="com.discordapp.Discord", why=NOT_FREE),
     App("Spotify", ("spotify", "spotifymusic"), app_id="com.spotify.Client", why=NOT_FREE),
     App(
@@ -70,7 +70,7 @@ APPS = (
         ("obs", "obsstudio", "openbroadcastersoftware", "openbroadcastersoftwarestudio"),
         package="obs-studio",
     ),
-    App("GIMP", ("gimp", "gnuimagemanipulationprogram"), package="gimp"),
+    App("GIMP", ("gimp", "gnuimagemanipulation"), package="gimp"),
     App("LibreOffice", ("libreoffice", "libreofficesuite"), package="libreoffice"),
     App(
         "Steam",
@@ -79,10 +79,9 @@ APPS = (
         why=f"{NOT_FREE} Where a distribution has a package for it, that needs more set up first.",
     ),
 )
-# Words that people add, and that don't change which app they mean.
-EXTRA_WORDS = frozenset(
-    "the app application program desktop client browser player for linux".split()
-)
+# Words that people add, and that don't change which app they mean. "Player" is not one of them,
+# because Zoom Player is another program.
+EXTRA_WORDS = frozenset("the app application program desktop client for linux".split())
 # Parts of other packages, which are rarely what someone is looking for.
 PARTS = re.compile(r"-(?:devel|dev|dbg|debug\w*|docs?|data|common|libs|lang\w*|l10n\S*)$")
 
@@ -280,8 +279,10 @@ def _from_flathub(app: App) -> list[str]:
     if installed.returncode == 0:
         return [f"Already installed with Flatpak, as {app.app_id}."]
     first = ""
-    if installed.returncode is None:
+    if "is not installed" in installed.note:
         first = 'Flatpak is missing, so first install the package "flatpak" with system_packages. '
+    elif installed.returncode is None:
+        first = "Flatpak did not answer, so this could be installed already. "
     _, status = flathub.verification(app.app_id)
     return [
         f"Source: Flathub, not {distribution()}'s own repositories. {app.why}",

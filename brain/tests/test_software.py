@@ -1,5 +1,6 @@
 import json
 import re
+import subprocess
 import urllib.request
 
 import pytest
@@ -18,13 +19,19 @@ from tuxly_brain.tools.alternatives import load_alternatives
 # The apps of issue #17, as people write them. The sources are those for Fedora.
 EVERYDAY = {
     "code": ["VS Code", "vscode", "Visual Studio Code", "vs-code", "code"],
-    "google-chrome-stable": ["Chrome", "Google Chrome", "chrome browser", "google-chrome-stable"],
+    "google-chrome-stable": [
+        "Chrome",
+        "Google Chrome",
+        "Google Chrome browser",
+        "chrome browser",
+        "google-chrome-stable",
+    ],
     "vlc": ["VLC", "vlc media player", "VLC player"],
     "com.discordapp.Discord": ["Discord", "discord app"],
     "com.spotify.Client": ["Spotify", "Spotify for Linux", "spotify desktop client"],
     "us.zoom.Zoom": ["Zoom", "zoom.us", "Zoom Meetings", "the zoom app"],
     "obs-studio": ["OBS", "OBS Studio", "obs-studio", "Open Broadcaster Software"],
-    "gimp": ["GIMP", "gimp"],
+    "gimp": ["GIMP", "gimp", "GNU Image Manipulation Program"],
     "libreoffice": ["LibreOffice", "Libre Office", "libreoffice"],
     "com.valvesoftware.Steam": ["Steam", "steam client", "com.valvesoftware.Steam"],
 }
@@ -155,6 +162,7 @@ def test_the_table_has_exactly_the_sources_of_the_issue():
     [
         "Visual Studio",
         "chromium",
+        "zoom player",
         "zoom player pro",
         "steam deck",
         "office",
@@ -248,6 +256,9 @@ def test_flathub_apps_say_what_they_are_missing(commands, flathub_org):
     assert "Flatpak is missing" not in text
     commands.reply("flatpak", error=FileNotFoundError())
     assert 'first install the package "flatpak" with system_packages' in find("discord").text
+    commands.reply("flatpak", error=subprocess.TimeoutExpired("flatpak", 5))
+    text = find("discord").text
+    assert "Flatpak did not answer" in text and "missing" not in text
 
 
 def test_the_source_is_known_without_a_connection(commands):
