@@ -58,14 +58,17 @@ The ordinary tests use sample output, so they can't show that a command works th
 1. All the ordinary tests, with the distribution's own Python.
 2. The checks in `brain/distro_tests/`, which run Tuxly's real read-only commands: every form in `allowlist.yaml`, every read-only tool, and the previews of `dnf` and `apt-get`. They fail if a program or an option is missing. Commands that would change something don't run: their options are looked up in the command's help. At the end, the list of packages and the files in `/boot`, `/etc`, `/opt`, `/usr` and the package managers' folders in `/var/lib` must be the same as before. Services, `/home` and the rest of `/var` are not compared.
 3. The commands in [`docs/guide/`](docs/guide/README.md), with `scripts/guide_commands.py`. They really install and remove small packages.
-4. What the root helper does for updates and cleanup, with `brain/distro_tests/real_changes.py`. It comes last, because it really updates the container, installs made-up kernels, and removes an old one of them.
+4. Updates and cleanup, which come last, because they really change the container. `brain/distro_tests/real_changes.py` lets the root helper update it, install made-up kernels and remove an old one of them, and shrink real logs. `brain/distro_tests/real_flatpaks.py` updates and removes Flatpaks from a tiny repository that it makes itself.
+
+A third job does only the last of these in a Debian container.
 
 | Container | What `latest` means | In December 2026 |
 |---|---|---|
 | `fedora:latest` | The newest stable release | Fedora 45, Python 3.15 |
 | `ubuntu:latest` | The newest long-term support (LTS) release | Ubuntu 26.04 LTS, Python 3.14 |
+| `debian:latest` | The newest stable release, only for updates and cleanup | Debian 13, Python 3.13 |
 
-`latest` moves to a new release by itself. A job can then fail without a change in this repository, which is how we learn that a command has changed. Older releases, Ubuntu's releases between two LTS ones, and Debian are not tested.
+`latest` moves to a new release by itself. A job can then fail without a change in this repository, which is how we learn that a command has changed. Older releases and Ubuntu's releases between two LTS ones are not tested, and the other commands are not tested on Debian.
 
 To run the same thing on your computer, use a new container of [Podman](https://podman.io/) from the repository's folder. **Have at least 3 GB of free disk space for each**, and run them one after the other. `--rm` frees it again, apart from the images (up to 200 MB each), which `podman rmi fedora:latest ubuntu:latest` removes. The repository is mounted read-only:
 

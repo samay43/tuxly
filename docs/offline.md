@@ -76,7 +76,11 @@ With the offline model, your questions, the results of all checks, and the answe
 - Tuxly only connects to loopback addresses, which never leave the computer. It refuses any other address in `OLLAMA_HOST`, and ignores proxy settings.
 - Ollama also offers models that run on its own servers. Tuxly refuses those.
 
-Two things still use the internet if you have it, in both modes: looking for software, which sends the search words, or the ID of a well-known app, to Flathub (dnf also downloads package lists when those on your computer are not enough), and what you approve, such as installing a package.
+Three things still use the internet if you have it, in both modes:
+
+- Looking for software sends the search words, or the ID of a well-known app, to Flathub. dnf also downloads package lists when those on your computer are not enough.
+- Looking for updates asks Flathub and any other source of your Flatpaks, and dnf's repositories, for their current lists. This needs no approval, because it only reads public lists. dnf also downloads them again to prepare the card of an update or an installation, before you approve it. For the card of a Flatpak update, Tuxly also asks what the new version of each app may do. The sources see your IP address, as with every update, and can see which apps are asked about, but not your questions. apt's lists are only downloaded after you approve it.
+- What you approve, such as installing a package.
 
 ## How the model was chosen
 
@@ -104,6 +108,7 @@ Every model got the same 14 questions about a made-up computer, with Tuxly's rea
 
 What to keep in mind about these numbers:
 
+- **They are from before the tools for updates and cleanup.** Those changed the instructions and added a question. With them, `qwen3.5:4b` had 37 of 45 right on the laptop: 12, 13 and 12 of 15 questions. Single questions swing a lot: the same one can be right in nearly every try of one round of tests, and in half of them in the next.
 - **`gemma4:e4b-it-qat` never got the full test.** It only had two partial runs on GitHub, with 11 of 14 and 7 of 10 right. It could turn out better than the default on a computer with enough memory.
 - 42 answers are three rounds of 14 questions. Two earlier runs of `qwen3.5:4b` on the laptop had 36 of 42. A difference of one or two answers means nothing.
 - The laptop has an RTX 4060 with 8 GB and ran on battery in its power-saving profile. GitHub's runners have no graphics card and differ from each other.
