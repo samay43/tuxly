@@ -29,6 +29,9 @@ export interface SystemInfo {
 /** Why there is no answer. */
 export type ErrorKind = "offline" | "login" | "key" | "internal" | "other";
 
+/** Who the answers are written for. The tools and the safety rules are the same. */
+export type Mode = "beginner" | "expert";
+
 export type Risk = "low" | "medium" | "high";
 
 /** What the user is asked to approve. Another kind gets its own fields here, and its own card. */
@@ -195,9 +198,15 @@ async function request<T>(
   connection: Connection,
   path: string,
   timeoutMs: number,
-  method: "GET" | "POST" | "DELETE" = "GET",
+  method: "GET" | "POST" | "PATCH" | "DELETE" = "GET",
+  body?: object,
 ): Promise<T> {
-  const response = await send(connection, path, { method, signal: AbortSignal.timeout(timeoutMs) });
+  const response = await send(connection, path, {
+    method,
+    headers: body && { "Content-Type": "application/json" },
+    body: body && JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
   if (!response.ok) {
     // For some problems the brain has a text for the user.
     const { error } = (await response.json().catch(() => ({}))) as { error?: string };
@@ -235,6 +244,21 @@ export async function confirmNotice(connection: Connection, id: string): Promise
 
 export function fetchSystem(connection: Connection): Promise<SystemInfo> {
   return request(connection, "/system", 20_000);
+}
+
+/** `problem` is set if the saved ones can't be read, so that these are only the defaults. */
+export function fetchSettings(
+  connection: Connection,
+): Promise<{ mode: Mode; problem: string | null }> {
+  return request(connection, "/settings", 10_000);
+}
+
+/** Throws if the change couldn't be saved. */
+export async function changeSettings(
+  connection: Connection,
+  change: { mode: Mode },
+): Promise<void> {
+  await request(connection, "/settings", 10_000, "PATCH", change);
 }
 
 export interface ChatSummary {
@@ -311,7 +335,8 @@ export interface Answer {
 /**
  * Asks one question on its own WebSocket. The brain remembers what was said before with the same
  * `chat`, which can be any ID. `saved` says that this chat was saved before, so that the brain
- * refuses if it was deleted, instead of starting it again without what is on screen. `onEvent` always ends with exactly one `done`, `error`
+ * refuses if it was deleted, instead of starting it again without what is on screen. Without a
+ * `mode`, the brain uses the saved one. `onEvent` always ends with exactly one `done`, `error`
  * or `stopped`, unless the answer is abandoned.
  */
 export function ask(
@@ -319,6 +344,7 @@ export function ask(
   chat: string,
   saved: boolean,
   question: string,
+  mode: Mode | null,
   onEvent: (event: BrainEvent) => void,
 ): Answer {
   const { host, port, token } = connection;
@@ -333,7 +359,8 @@ export function ask(
     socket.close();
   }
 
-  socket.onopen = () => socket.send(JSON.stringify({ type: "ask", question, chat, saved }));
+  socket.onopen = () =>
+    socket.send(JSON.stringify({ type: "ask", question, chat, saved, mode }));
   socket.onmessage = (message: MessageEvent<string>) => {
     if (over) return;
     const event = JSON.parse(message.data) as BrainEvent;

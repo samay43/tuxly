@@ -6,6 +6,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Added
 
+- Beginner and expert mode, with a switch at the top of the window. Beginner explains in plain language, expert gives exact commands and short answers. `tuxly ask` and `tuxly chat` use the same choice.
 - Activity log: Tuxly notes everything it asks you to approve, with the time, the exact command, your decision and what came of it, also for each step of a plan. It says so when the end of a change is not known, and tells you when something can't be noted. Text that looks like a secret and the content of files are left out. The window shows the newest changes in the right panel. `tuxly activity show` lists everything, and `tuxly activity export` writes it to a text file, as the window can too.
 - Disk health: Tuxly can read what a disk reports about itself (SMART), and suggests a backup if there are warning signs. It asks first, because the system then wants your password. It needs `smartctl` from the package `smartmontools`, and the helper has to be installed again.
 - "Coming from Windows", a guide with five short chapters for programmers who are new to Linux: files, the terminal, installing software, permissions and dev tools. Its commands are run on Fedora and Ubuntu for every change, and its [sources](docs/guide/SOURCES.md) are listed with their licences.

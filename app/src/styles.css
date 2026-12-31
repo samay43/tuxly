@@ -37,6 +37,7 @@
   --danger-button-hover: #991b1b;
   --current: #eef2ff;
   --current-text: #1e3a8a;
+  --toggle: #ffffff;
   --shadow: 17 24 39;
   --sans: "Inter Variable", Inter, system-ui, sans-serif;
   --mono: "JetBrains Mono Variable", "JetBrains Mono", monospace;
@@ -78,6 +79,7 @@
     --danger-button-hover: #991b1b;
     --current: #172033;
     --current-text: #bfd3fe;
+    --toggle: #33333a;
     --shadow: 0 0 0;
   }
 }
@@ -349,6 +351,41 @@ pre,
   border-radius: 999px;
   font-size: 13px;
   color: var(--text-strong);
+}
+
+.header-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.toggle {
+  height: 32px;
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--fill);
+}
+
+.toggle button {
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.toggle button:hover:enabled {
+  color: var(--text);
+}
+
+.toggle button[aria-pressed="true"] {
+  background: var(--toggle);
+  color: var(--text);
+  box-shadow:
+    0 1px 2px rgb(var(--shadow) / 0.08),
+    0 0 0 1px rgb(var(--shadow) / 0.06);
 }
 
 .status-dot {
@@ -1649,6 +1686,39 @@ pre,
 
   to {
     transform: translateX(250%);
+  }
+}
+
+/* Not enough room for everything in the header. The dot alone still says that all is well. */
+@media (max-width: 480px) {
+  /* A second line, if there are more or longer buttons than fit in one. */
+  .header {
+    height: auto;
+    min-height: 56px;
+    gap: 6px;
+    padding: 8px 16px;
+  }
+
+  .header-controls {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .status:has(.status-text-wide) {
+    padding: 0 9px;
+  }
+
+  .toggle button {
+    padding: 0 6px;
+  }
+
+  .status-text-wide {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 

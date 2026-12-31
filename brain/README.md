@@ -23,6 +23,7 @@ pytest
 
 - `src/tuxly_brain/cli.py`: the `tuxly` command
 - `src/tuxly_brain/server.py`: the local server for the desktop window
+- `src/tuxly_brain/settings.py`: what the user chose, such as beginner or expert mode
 - `src/tuxly_brain/chat_store.py`: the file with the saved chats
 - `src/tuxly_brain/chat_events.py`: what a saved event must look like
 - `src/tuxly_brain/chat_history.py`: saves chats while they happen, and tells the model what was said in a reopened one

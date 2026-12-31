@@ -22,6 +22,7 @@ from tuxly_brain.backends import (
     ToolStarted,
 )
 from tuxly_brain.backends.base import NOTICE_OPEN
+from tuxly_brain.tools import ToolFailed, memory_store
 
 TOKEN = "test-token"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -35,11 +36,13 @@ class ScriptedBackend(Backend):
 
     def __init__(self):
         self.questions = []
+        self.requests = []
         self.cancelled = False
 
     async def _events(self, request):
         question = request.prompt
         self.questions.append(question)
+        self.requests.append(request)
         yield TextChunk("Hello")
         match question:
             case "offline":
@@ -257,6 +260,9 @@ def test_the_window_can_connect(client, window):
     preflight = {"Access-Control-Request-Method": "GET"}
     preflight["Access-Control-Request-Headers"] = "authorization"
     assert client.options("/system", headers={**origin, **preflight}).status_code == 200
+    change = {"Access-Control-Request-Method": "PATCH"}
+    change["Access-Control-Request-Headers"] = "authorization, content-type"
+    assert client.options("/settings", headers={**origin, **change}).status_code == 200
     confirm = {**origin, **preflight, "Access-Control-Request-Method": "POST"}
     assert client.options("/notice/x", headers=confirm).status_code == 200
     preflight["Origin"] = "https://example.com"
@@ -357,6 +363,95 @@ def test_a_chat_continues_over_several_connections(client, backend):
         ["none"],
         ["one", "two", "three"],
     ]
+
+
+def reader(request):
+    """The part of the instructions that says who the answer is for."""
+    return request.system_prompt.partition("# The reader")[2]
+
+
+def test_the_mode_is_beginner_until_another_one_is_chosen(client, backend):
+    assert client.get("/settings", headers=AUTH).json() == {"mode": "beginner", "problem": None}
+    with client.websocket_connect(CHAT) as websocket:
+        ask(websocket, "hi")
+        receive_until_end(websocket)
+    response = client.patch("/settings", headers=AUTH, json={"mode": "expert"})
+    assert response.json() == {"mode": "expert", "problem": None}
+    # A new server, as after a restart.
+    with TestClient(server.create_app(backend, TOKEN)) as restarted:
+        assert restarted.get("/settings", headers=AUTH).json()["mode"] == "expert"
+        with restarted.websocket_connect(CHAT) as websocket:
+            ask(websocket, "hi")
+            receive_until_end(websocket)
+    beginner, expert = backend.requests
+    assert "may be new to Linux" in reader(beginner)
+    assert "knows Linux well" in reader(expert)
+
+
+def test_the_mode_of_the_question_comes_first(client, backend):
+    client.patch("/settings", headers=AUTH, json={"mode": "expert"})
+    with client.websocket_connect(CHAT) as websocket:
+        for mode in ("beginner", "expert"):
+            websocket.send_json({"type": "ask", "question": "hi", "mode": mode})
+            receive_until_end(websocket)
+    assert "may be new to Linux" in reader(backend.requests[0])
+    assert "knows Linux well" in reader(backend.requests[1])
+
+
+@pytest.mark.parametrize("mode", ["root", "", "Expert", 1, True, ["expert"], {}])
+def test_an_unknown_mode_is_refused(client, backend, mode):
+    with client.websocket_connect(CHAT) as websocket:
+        websocket.send_json({"type": "ask", "question": "hi", "mode": mode})
+        assert websocket.receive_json()["type"] == "rejected"
+    assert backend.questions == []
+    assert client.patch("/settings", headers=AUTH, json={"mode": mode}).status_code == 422
+    assert client.get("/settings", headers=AUTH).json()["mode"] == "beginner"
+
+
+def test_unknown_settings_are_refused(client):
+    change = {"mode": "expert", "permission": "always"}
+    assert client.patch("/settings", headers=AUTH, json=change).status_code == 422
+    assert client.get("/settings", headers=AUTH).json()["mode"] == "beginner"
+
+
+def test_settings_need_the_token(client):
+    assert client.get("/settings").status_code == 401
+    assert client.patch("/settings", json={"mode": "expert"}).status_code == 401
+    page = {**AUTH, "Origin": "https://example.com"}
+    assert client.patch("/settings", headers=page, json={"mode": "expert"}).status_code == 403
+    assert client.get("/settings", headers=AUTH).json()["mode"] == "beginner"
+
+
+def test_a_damaged_memory_does_not_stop_answers(client, backend, memory_folder):
+    memory_folder.mkdir(parents=True, exist_ok=True)
+    (memory_folder / "memory.db").write_text("not a database " * 100)
+    settings = client.get("/settings", headers=AUTH).json()
+    assert settings == {"mode": "beginner", "problem": server.SETTINGS_PROBLEM}
+    response = client.patch("/settings", headers=AUTH, json={"mode": "expert"})
+    assert response.status_code == 503
+    assert response.json() == {"error": server.SETTINGS_PROBLEM}
+    with client.websocket_connect(CHAT) as websocket:
+        ask(websocket, "hi")
+        assert receive_until_end(websocket)[-1]["type"] == "done"
+    assert "may be new to Linux" in reader(backend.requests[0])
+
+
+def test_settings_never_send_the_text_of_an_error(client, monkeypatch, caplog):
+    def fail(*args):
+        raise ToolFailed("internal detail at /home/someone")
+
+    monkeypatch.setattr(memory_store, "load_preferences", fail)
+    monkeypatch.setattr(memory_store, "save_preference", fail)
+    answers = [
+        client.get("/settings", headers=AUTH),
+        client.patch("/settings", headers=AUTH, json={"mode": "expert"}),
+    ]
+    assert [answer.status_code for answer in answers] == [200, 503]
+    for answer in answers:
+        assert "can't be used" in answer.text
+        assert "detail" not in answer.text and "/home" not in answer.text
+    # But whoever looks for the cause finds it.
+    assert caplog.text.count("internal detail") == 2
 
 
 def test_a_connection_without_a_chat_id_is_one_chat(client, backend):
