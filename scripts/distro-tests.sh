@@ -1,5 +1,6 @@
 #!/bin/bash
 # Runs the brain's tests, its real read-only commands and those of the guide, on Fedora or Ubuntu.
+# On Debian, only what updates and cleanup really change.
 #
 # Only for a container that is thrown away afterwards, because `setup` installs packages. Never for
 # one that is kept, such as those of Toolbx and Distrobox. From the repository's folder (the same
@@ -46,6 +47,8 @@ ubuntu_packages=(
   gpg gpg-agent grub2-common smartmontools
   tar
 )
+# Only for the step maintenance.
+debian_packages=(systemd dbus network-manager flatpak python3 python3-venv grub2-common tar)
 # sudo-rs is what an installed Ubuntu uses for sudo.
 ubuntu_guide_packages=(sudo sudo-rs less libglib2.0-bin openssh-client)
 
@@ -88,8 +91,13 @@ setup() {
       apt-get -o Acquire::Retries=5 update
       apt-get -o Acquire::Retries=5 -y --no-install-recommends install "${ubuntu_packages[@]}"
       ;;
+    debian)
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get -o Acquire::Retries=5 update
+      apt-get -o Acquire::Retries=5 -y --no-install-recommends install "${debian_packages[@]}"
+      ;;
     *)
-      echo "Only Fedora and Ubuntu are covered, not $ID." >&2
+      echo "Only Fedora, Ubuntu and Debian are covered, not $ID." >&2
       exit 2
       ;;
   esac
@@ -135,6 +143,8 @@ maintenance() {
     dnf -y --setopt=install_weak_deps=False install "${fedora_maintenance_packages[@]}"
   fi
   TUXLY_DISTRO_TESTS=1 python3 -I "$work/brain/distro_tests/real_changes.py"
+  # Not only the helper: Flatpak needs none, so Tuxly itself does this.
+  HOME=/root TUXLY_DISTRO_TESTS=1 "$work/venv/bin/python" "$work/brain/distro_tests/real_flatpaks.py"
 }
 
 if [ ! -e /run/.containerenv ] && [ ! -e /.dockerenv ]; then
@@ -151,9 +161,12 @@ case ${1:-all} in
   all)
     setup
     status=0
-    suite || status=1
-    commands || status=1
-    guide || status=1
+    # shellcheck source=/dev/null
+    if [ "$(. /etc/os-release && echo "$ID")" != debian ]; then
+      suite || status=1
+      commands || status=1
+      guide || status=1
+    fi
     maintenance || status=1
     exit "$status"
     ;;

@@ -350,11 +350,11 @@ def refresh_updates(reason: str) -> Change:
 def refreshed() -> Effect:
     return Effect(
         action="download the current lists of packages",
-        expected="apt knows about the newest updates",
+        expected="every source answered, so apt knows about the newest updates",
         undo="not needed, because nothing is installed",
+        # The helper has already looked at what each source answered.
         check=lambda result: None,
         undo_now=lambda old: "",
-        unchecked="whether every source answered. apt's own message says that",
     )
 
 

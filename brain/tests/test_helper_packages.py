@@ -474,13 +474,52 @@ def test_the_fixed_commands(system, monkeypatch):
         ask(system, "refresh_packages")
     monkeypatch.setattr(system, "find_program", lambda name: name == "apt-get")
     ask(system, "clean_package_cache")
-    ask(system, "refresh_packages")
     assert system.calls == [
         ["dnf", "clean", "packages"],
         ["journalctl", "--vacuum-size=200M"],
         ["apt-get", "clean"],
-        ["apt-get", "update"],
     ]
+
+
+# As apt 3 prints it on Ubuntu, but shorter. It ends with code 0 without the option.
+NO_INTERNET = """\
+Ign:1 http://archive.ubuntu.com/ubuntu resolute InRelease
+Err:1 http://archive.ubuntu.com/ubuntu resolute InRelease
+  Could not connect to 127.0.0.1:1 (127.0.0.1). - connect (111: Connection refused)
+Hit:2 https://packages.microsoft.com/repos/code stable InRelease
+Reading package lists...
+W: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/resolute/InRelease  Could not connect
+W: Some index files failed to download. They have been ignored, or old ones used instead.
+"""
+
+
+@pytest.mark.parametrize("code", [0, 100])
+def test_lists_that_could_not_be_downloaded_are_not_called_done(system, monkeypatch, code):
+    monkeypatch.setattr(system, "find_program", lambda name: name == "apt-get")
+    ran = []
+
+    def execute(argv, timeout=0):
+        ran.append(argv)
+        return subprocess.CompletedProcess(argv, code, NO_INTERNET, None)
+
+    monkeypatch.setattr(system, "execute", execute)
+    with pytest.raises(system.Unfinished) as error:
+        ask(system, "refresh_packages")
+    assert "No answer from: http://archive.ubuntu.com/ubuntu. Is there" in str(error.value)
+    assert ran == [["apt-get", "-o", "APT::Update::Error-Mode=any", "update"]]
+
+
+def test_the_lists_of_apt(system, monkeypatch):
+    monkeypatch.setattr(system, "find_program", lambda name: name == "apt-get")
+    answers = [(0, "Hit:1 http://x y InRelease\nReading package lists..."), (100, "E: locked")]
+
+    def execute(argv, timeout=0):
+        return subprocess.CompletedProcess(argv, *answers.pop(0), None)
+
+    monkeypatch.setattr(system, "execute", execute)
+    assert "Reading" in ask(system, "refresh_packages")["message"]
+    with pytest.raises(system.Failed, match="code 100.*\n.*locked"):
+        ask(system, "refresh_packages")
 
 
 # Nothing stops a package manager halfway

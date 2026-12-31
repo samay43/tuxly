@@ -278,6 +278,9 @@ CHANGE_HELP = {
 NOT_IN_HELP = {
     ("npm", "--prefix"): "test_npm_uses_the_folder_it_is_given",
     ("apt-get", "-y"): "test_apt_has_an_option_to_say_yes",
+    # `man apt-get` has the second one, and real_changes.py runs both, also without internet.
+    ("apt-get", "-o"): "real_changes.py",
+    ("apt-get", "APT::Update::Error-Mode=any"): "real_changes.py",
     ("dnf", "--setopt=cacheonly=metadata"): "test_dnf_knows_where_its_lists_come_from",
     # The help has only the option without its value.
     ("smartctl", "--json=c"): "test_smartctl_knows_all_options",

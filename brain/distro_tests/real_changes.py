@@ -13,21 +13,23 @@ import platform
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HELPER = Path(__file__).parent.parent / "helper" / "tuxly_helper.py"
-FEDORA = platform.freedesktop_os_release()["ID"] == "fedora"
-KERNELS = (
-    ("7.3.4-200.fc44.x86_64", "7.3.8-300.fc45.x86_64", "7.3.10-300.fc45.x86_64")
-    if FEDORA
-    else ("7.0.0-9-generic", "7.0.0-12-generic", "7.0.0-14-generic")
-)
-OLDEST, OTHER, NEWEST = KERNELS
-COMING, BROKEN = (
-    ("7.4.1-300.fc45.x86_64", "7.4.2-300.fc45.x86_64")
-    if FEDORA
-    else ("7.0.0-15-generic", "7.0.0-16-generic")
-)
+DISTRIBUTION = platform.freedesktop_os_release()["ID"]
+FEDORA = DISTRIBUTION == "fedora"
+ALL = {
+    "fedora": [f"7.3.{number}-300.fc45.x86_64" for number in (4, 8, 10, 11, 12)],
+    "ubuntu": [f"7.0.0-{number}-generic" for number in (9, 12, 14, 15, 16)],
+    "debian": [f"6.12.{number}+deb13-amd64" for number in (9, 43, 48, 57, 63)],
+}[DISTRIBUTION]
+OLDEST, OTHER, NEWEST, COMING, BROKEN = ALL
+KERNELS = (OLDEST, OTHER, NEWEST)
+MAKER = {
+    "ubuntu": "Canonical Kernel Team <kernel-team@lists.ubuntu.com>",
+    "debian": "Debian Kernel Team <debian-kernel@lists.debian.org>",
+}
 # With this, dnf keeps several of them, and removes the oldest one when there are too many.
 SEVERAL = "Provides: installonlypkg(kernel)"
 SPEC = """\
@@ -47,8 +49,8 @@ Not a real kernel.
 """
 
 
-def sh(*argv: str) -> str:
-    done = subprocess.run(argv, capture_output=True, text=True, check=False)
+def sh(*argv: str, stdin: str = "") -> str:
+    done = subprocess.run(argv, input=stdin, capture_output=True, text=True, check=False)
     if done.returncode != 0:
         sys.exit(f"{argv} exited with code {done.returncode}:\n{done.stdout}\n{done.stderr}")
     return done.stdout
@@ -87,7 +89,7 @@ def _deb(folder: Path, name: str, files: list[str], more: str = "") -> None:
     (tree / "DEBIAN").mkdir(parents=True)
     (tree / "DEBIAN/control").write_text(
         f"Package: {name}\nVersion: 7.0.0\nArchitecture: amd64\n"
-        f"Maintainer: Canonical Kernel Team <kernel-team@lists.ubuntu.com>\n{more}"
+        f"Maintainer: {MAKER[DISTRIBUTION]}\n{more}"
         "Description: A made-up package for Tuxly's tests\n"
     )
     for file in files:
@@ -155,6 +157,68 @@ def update_kernels(helper, ask, folder: Path) -> None:
     print(f"Kernels: {COMING} came, and the others stayed. {BROKEN} is known to be incomplete.")
 
 
+def archived_logs() -> dict[str, int]:
+    """The logs that journald has put away, each with its size on the disk."""
+    files = glob.glob("/run/log/journal/**/*@*.journal", recursive=True)
+    files += glob.glob("/var/log/journal/**/*@*.journal", recursive=True)
+    return {file: os.stat(file).st_blocks * 512 for file in files}
+
+
+def write_logs() -> None:
+    """Some real logs. journald runs here, and puts its file away each time it is told to."""
+    for number in range(4):
+        # Random, so that it can't be compressed much.
+        lines = "".join(f"{os.urandom(12_000).hex()}\n" for _ in range(500))
+        end = f"the end of log {number}"
+        sh("systemd-cat", "-t", "tuxly-logs", stdin=f"{lines}{end}\n")
+        for _ in range(150):
+            if end in sh("journalctl", "-t", "tuxly-logs", "-n", "1", "-o", "cat"):
+                break
+            time.sleep(0.2)
+        else:
+            sys.exit("journald did not write the logs.")
+        if number < 3:
+            sh("journalctl", "--rotate")
+
+
+def shrink_logs(helper, ask) -> None:
+    write_logs()
+    before = archived_logs()
+    assert len(before) >= 3, before
+    # The real limit is far more than anyone wants to write here.
+    helper.LOGS_TO_KEEP = "12M"
+    message = ask("shrink_logs")
+    after = archived_logs()
+    freed = sum(before.values()) - sum(after.values())
+    assert freed > 0 and after.keys() < before.keys(), (before, after, message)
+    # The newest entries are in the active file, which is never removed.
+    assert "the end of log 3" in sh("journalctl", "-t", "tuxly-logs", "-n", "1", "-o", "cat")
+    print(
+        f"Logs: {len(before) - len(after)} of {len(before)} archived files were removed, and "
+        f"{freed / 1024**2:.1f} MiB freed. The active one is still there."
+    )
+
+
+def refresh_without_internet(helper, ask) -> None:
+    """apt itself ends without an error then."""
+    settings = Path("/etc/apt/apt.conf.d/zz-tuxly-no-internet")
+    nowhere = "http://127.0.0.1:1"
+    settings.write_text(
+        f'Acquire::http::Proxy "{nowhere}";\nAcquire::https::Proxy "{nowhere}";\n'
+        'Acquire::Retries "0";\n'
+    )
+    try:
+        plain = helper.execute(["apt-get", "update"])
+        ask("refresh_packages")
+    except helper.Unfinished as error:
+        assert "NOT all lists" in str(error) and "No answer from: http" in str(error), error
+        print(f"Lists: apt ended with code {plain.returncode}, and Tuxly says: {error}")
+    else:
+        sys.exit("Nobody noticed that there is no internet.")
+    finally:
+        settings.unlink()
+
+
 def load_helper():
     spec = importlib.util.spec_from_file_location("tuxly_helper", HELPER)
     module = importlib.util.module_from_spec(spec)
@@ -185,6 +249,7 @@ def main() -> None:
 
     # Updates: exactly the ones that were shown, and no others.
     if manager == "apt-get":
+        refresh_without_internet(helper, ask)
         ask("refresh_packages")
     planned = helper.preview(manager, helper.UPGRADE[manager])
     refused(
@@ -247,8 +312,7 @@ def main() -> None:
     assert cached() == []
     print(f"Package cache: {len(before)} files were removed.")
 
-    # There are too few logs here to remove any, so this only shows that the command is right.
-    print(f"Logs: {ask('shrink_logs') or 'no message'}")
+    shrink_logs(helper, ask)
 
 
 if __name__ == "__main__":

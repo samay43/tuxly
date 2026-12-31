@@ -539,9 +539,11 @@ def test_a_repository_is_added_with_its_key(helper, repository, monkeypatch):
     assert "gpgcheck=1" in content
     assert Path(key_path).read_bytes() == b"armored key"
     monkeypatch.setattr(helper, "find_program", lambda name: name == "apt-get")
+    updated = []
+    monkeypatch.setattr(helper, "download_lists", lambda: updated.append(1))
     ask(helper, "add_repository", name="vscode")
     assert Path(entry["apt"][1]).read_bytes() == b"binary key"
-    assert helper.calls[-1] == ["apt-get", "update"]
+    assert updated == [1]
     # Adding it again keeps the old file.
     reply = ask(helper, "add_repository", name="vscode")
     assert Path(reply["backup"]).read_text() == entry["apt"][2]
@@ -552,15 +554,12 @@ def test_a_repository_stays_added_if_its_list_can_not_be_downloaded(
 ):
     entry, _ = repository
     monkeypatch.setattr(helper, "find_program", lambda name: name == "apt-get")
-    real = helper.run
 
-    def run(argv, *rest):
-        if argv[0] == "apt-get":
-            raise helper.Failed("No network")
-        return real(argv, *rest)
+    def execute(argv, timeout=0):
+        return subprocess.CompletedProcess(argv, 100, "E: No network", None)
 
-    monkeypatch.setattr(helper, "run", run)
-    with pytest.raises(helper.Unfinished, match="^Added .*wasn't downloaded. No network"):
+    monkeypatch.setattr(helper, "execute", execute)
+    with pytest.raises(helper.Unfinished, match="(?s)^Added .*No network"):
         ask(helper, "add_repository", name="vscode")
     assert Path(entry["apt"][0]).exists()
 

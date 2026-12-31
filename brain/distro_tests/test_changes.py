@@ -206,7 +206,7 @@ def _helper_commands(helper, monkeypatch, action: str, request: dict) -> list[li
         return ""
 
     def execute(argv, *args):
-        if argv[0] != "smartctl":
+        if argv[0] != "smartctl" and argv[-1] != "update":
             return real_execute(argv, *args)
         changes.append(argv)
         return subprocess.CompletedProcess(argv, 0, "{}", "")

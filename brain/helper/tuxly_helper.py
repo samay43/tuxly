@@ -343,7 +343,25 @@ def refresh_packages():
     """dnf does this by itself when its lists are old."""
     if package_manager() != "apt-get":
         raise Refused("Only apt needs this.")
-    return run(["apt-get", "update"], PACKAGE_TIMEOUT)
+    return download_lists()
+
+
+# "Err:1 http://archive.ubuntu.com/ubuntu resolute InRelease", and a warning with the whole address
+UNREACHED = re.compile(r"^(?:Err:\d+|[WE]: Failed to fetch) (\S+?)(?:/dists/\S*)?(?: |$)", re.M)
+
+
+def download_lists():
+    """apt only warns about a source that didn't answer, keeps its old list, and calls it done."""
+    done = execute(["apt-get", "-o", "APT::Update::Error-Mode=any", "update"], PACKAGE_TIMEOUT)
+    output = done.stdout.strip()[-MAX_OUTPUT_CHARS:]
+    if sources := sorted(set(UNREACHED.findall(output))):
+        raise Unfinished(
+            f"NOT all lists of packages could be downloaded, so they may be old. No answer from: "
+            f"{', '.join(sources[:10])}. Is there an internet connection?"
+        )
+    if done.returncode != 0:
+        raise Failed(f"apt-get exited with code {done.returncode}.\n{output}")
+    return output
 
 
 def upgrade_packages(changes, without_kernel):
@@ -850,9 +868,9 @@ def add_repository(name):
     backup = put_file(path, content.encode(), current[path])
     if manager == "apt":
         try:
-            run(["apt-get", "update"])
-        except Failed as error:
-            raise Unfinished(f"Added {path}, but its list wasn't downloaded. {error}") from None
+            download_lists()
+        except (Failed, Unfinished) as error:
+            raise Unfinished(f"Added {path}. {error}") from None
     return f"Added {path}, with its signing key in {key_path}.", backup
 
 
