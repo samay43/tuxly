@@ -30,7 +30,7 @@ This example installs `tree`, a small program that shows folders as a tree. Go t
 Both show what they are going to do. But they don't ask in the same way:
 
 - `dnf` always asks. If you only press Enter, that means **no**.
-- `apt` only asks if it would change more than what you named. Otherwise it starts at once. If you only press Enter, that means **yes**.
+- `apt` asks before it removes something. When you install something, it only asks if it would change more than what you named. Otherwise it starts at once. If you only press Enter, that means **yes**.
 
 So on Ubuntu and Debian, use `--simulate` first when you aren't sure. It changes nothing.
 
