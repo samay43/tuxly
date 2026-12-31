@@ -80,7 +80,7 @@ def test_the_packages_of_an_old_kernel():
 
 SAME = (
     "boot_files", "read_kernels", "kernel_age", "is_whole", "sort_kernels", "lost_kernels",
-    "check_kernels",
+    "check_kernels", "belongs_to", "other_changes",
 )  # fmt: skip
 
 
@@ -88,7 +88,14 @@ def test_both_copies_are_the_same():
     for name in SAME:
         assert inspect.getsource(getattr(kernels, name)) == inspect.getsource(getattr(HELPER, name))
     constants = {name for name in vars(kernels) if name.isupper()}
-    assert constants >= {"FEDORA", "APT_MAKERS", "DNF_NEEDED", "BOOT_FILES", "KERNEL_QUERIES"}
+    assert constants >= {
+        "FEDORA",
+        "APT_MAKERS",
+        "DNF_NEEDED",
+        "BOOT_FILES",
+        "KERNEL_QUERIES",
+        "REMOVE_KERNELS",
+    }
     for name in constants:
         assert getattr(kernels, name) == getattr(HELPER, name), name
 

@@ -23,6 +23,7 @@ from tuxly_brain.tools import (
     Plan,
     PlanStep,
     ToolFailed,
+    ToolRefused,
     change_service,
     config_files,
     download,
@@ -400,6 +401,10 @@ def test_what_can_not_be_backed_up_can_not_be_planned(system, monkeypatch):
         btrfs-progs dbus-broker device-mapper-multipath multipath-tools multipath-tools-boot
     """.split()
     system.packages |= set(important)
+    with pytest.raises(ToolRefused, match="kernel that is needed"):
+        system_packages.system_packages("remove", ["kernel-core"], "x")
+    # The rest is about what would happen without that.
+    monkeypatch.setattr(system_packages, "guard_kernels", lambda *a: None)
     for package in important:
         change = system_packages.system_packages("remove", [package], "x")
         assert change.risk == "high", package

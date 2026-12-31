@@ -175,6 +175,13 @@ def test_a_package_manager_that_does_not_answer_changes_nothing(system):
     assert system.calls == []
 
 
+def test_a_list_of_kernels_that_can_not_be_read_is_not_an_empty_one(system):
+    system.answers["rpm"] = (1, "", "the database is locked")
+    with pytest.raises(system.Refused, match="can't be listed.*locked"):
+        ask(system, "upgrade_packages", changes=UPGRADE)
+    assert system.calls == []
+
+
 # Old kernels
 
 THREE = fedora(F44, F45, NEW) + FEDORA_REST

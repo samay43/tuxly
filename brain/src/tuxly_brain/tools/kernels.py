@@ -162,6 +162,28 @@ def check_kernels(manager, changes, output, running, files):
         raise Refused("This would remove a kernel that is needed to fall back on.")
 
 
+REMOVE_KERNELS = {
+    "dnf": ["remove", "--no-autoremove"],
+    "apt-get": ["remove", "--no-auto-remove"],
+}
+
+
+def belongs_to(change, releases):
+    """Is this the removal of something that is only there for one of these kernels?"""
+    sign, name, version = change.split(" ")
+    # A driver that was built for one kernel has the version of that in its name.
+    return sign == "-" and any(
+        version.partition(":")[2] == release or name.endswith(f"-{release}") for release in releases
+    )
+
+
+def other_changes(manager, changes, old):
+    """What is not a part of these old kernels, and so must not go with them."""
+    # On Ubuntu, the headers have a package for all flavours: linux-headers-7.0.0-9.
+    shared = [release.rpartition("-")[0] for release in old] if manager == "apt-get" else []
+    return [change for change in changes if not belongs_to(change, [*old, *shared])]
+
+
 # --- Only here ---
 
 
@@ -172,7 +194,7 @@ def running_kernel() -> str:
 def installed_kernels(manager: str) -> str:
     """The lines about packages that can belong to a kernel."""
     result = run_command(KERNEL_QUERIES[manager])
-    if not result.stdout.strip() and "no packages found" not in result.stderr:
+    if result.returncode != 0 and "no packages found" not in result.stderr:
         raise Refused(f"the installed kernels can't be listed. {result.note}")
     return result.stdout
 

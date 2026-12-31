@@ -26,7 +26,7 @@ from pathlib import Path
 
 # Raise this when the requests change. Tuxly then asks for the helper to be installed again.
 VERSION = 4
-MAX_REQUEST_BYTES = 256 * 1024
+MAX_REQUEST_BYTES = 1024 * 1024
 MAX_FILE_BYTES = 64 * 1024
 MAX_OUTPUT_CHARS = 8000
 MAX_PACKAGES = 20
@@ -371,8 +371,8 @@ def boot_files(release):
 
 def installed_kernels(manager):
     """The lines about packages that can belong to a kernel."""
-    _, output, problem = look(KERNEL_QUERIES[manager])
-    if not output.strip() and "no packages found" not in problem:
+    code, output, problem = look(KERNEL_QUERIES[manager])
+    if code != 0 and "no packages found" not in problem:
         raise Refused(f"The installed kernels can't be listed. {problem}")
     return output
 
@@ -486,12 +486,6 @@ def check_kernels(manager, changes, output, running, files):
         raise Refused("This would remove a kernel that is needed to fall back on.")
 
 
-def guard_kernels(manager, changes):
-    if lost_kernels(manager, changes)[0]:
-        output = installed_kernels(manager)
-        check_kernels(manager, changes, output, running_kernel(), boot_files)
-
-
 REMOVE_KERNELS = {
     "dnf": ["remove", "--no-autoremove"],
     "apt-get": ["remove", "--no-auto-remove"],
@@ -505,6 +499,19 @@ def belongs_to(change, releases):
     return sign == "-" and any(
         version.partition(":")[2] == release or name.endswith(f"-{release}") for release in releases
     )
+
+
+def other_changes(manager, changes, old):
+    """What is not a part of these old kernels, and so must not go with them."""
+    # On Ubuntu, the headers have a package for all flavours: linux-headers-7.0.0-9.
+    shared = [release.rpartition("-")[0] for release in old] if manager == "apt-get" else []
+    return [change for change in changes if not belongs_to(change, [*old, *shared])]
+
+
+def guard_kernels(manager, changes):
+    if lost_kernels(manager, changes)[0]:
+        output = installed_kernels(manager)
+        check_kernels(manager, changes, output, running_kernel(), boot_files)
 
 
 def remove_kernels(releases, changes):
@@ -521,9 +528,7 @@ def remove_kernels(releases, changes):
     arguments = [*REMOVE_KERNELS[manager], *packages]
     planned = preview(manager, arguments)
     require_same(planned, changes)
-    shared = [release.rpartition("-")[0] for release in old] if manager == "apt-get" else []
-    strange = [change for change in planned if not belongs_to(change, [*old, *shared])]
-    if strange:
+    if strange := other_changes(manager, planned, old):
         raise Refused(f"This would also change something else: {', '.join(strange[:10])}.")
     guard_kernels(manager, planned)
     before = {release: boot_files(release) for release in keep}
