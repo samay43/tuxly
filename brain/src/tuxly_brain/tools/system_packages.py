@@ -18,7 +18,7 @@ from .base import (
     ToolInputError,
 )
 from .changing import REASON, check_reason, shorten
-from .kernels import guard_kernels
+from .kernels import DNF_NEEDED, guard_kernels
 from .root_helper import ask_helper
 from .runner import SEARCH_PATH, run_command
 from .scan import human_size
@@ -198,9 +198,14 @@ def preview(
             elif kind in DNF_INCOMING and len(columns) > 3:
                 name, arch, version, source = columns[:4]
                 incoming.append(Incoming(name, f"{version}.{arch}", source))
-        # Most of them are the older version of the same package. The others are gone afterwards.
+        # Most of them are the older version of the same package. The others are gone afterwards. So
+        # is a kernel, if dnf is set up to have only one of them.
         brought = {package.name for package in incoming}
-        removed += [package for package in replaced if package.name not in brought]
+        removed += [
+            package
+            for package in replaced
+            if package.name not in brought or DNF_NEEDED.fullmatch(package.name)
+        ]
         plan = "\n".join([plan, *DNF_SIZES.findall(result.stderr)])
     else:
         changes = result.returncode == 0 and re.search(r"^(?:Inst|Remv) ", output, re.M)

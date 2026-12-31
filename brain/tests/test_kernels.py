@@ -5,7 +5,7 @@ import inspect
 from pathlib import Path
 
 import pytest
-from kernel_cases import CASES, F44, F45, LOSSES, U1, U2, U3, Case, files_of, installed, ubuntu
+from kernel_cases import CASES, F44, F45, LOSSES, NEW, U1, U2, U3, Case, files_of, installed, ubuntu
 
 from tuxly_brain.tools import kernels
 from tuxly_brain.tools.base import ToolRefused
@@ -49,7 +49,8 @@ def test_which_kernels_are_old(name, side, refused):
 def test_other_changes_can_not_take_a_needed_kernel(name, side, refused):
     loss = LOSSES[name]
     files = files_of(Case(*loss[:3]))
-    arguments = (loss.manager, loss.changes, loss.installed, loss.running, files)
+    owners = side.read_owners(loss.manager, loss.owned)
+    arguments = (loss.manager, loss.changes, loss.installed, loss.running, files, owners)
     if not loss.why:
         side.check_kernels(*arguments)
         return
@@ -80,7 +81,8 @@ def test_the_packages_of_an_old_kernel():
 
 SAME = (
     "boot_files", "read_kernels", "kernel_age", "is_whole", "sort_kernels", "lost_kernels",
-    "check_kernels", "belongs_to", "other_changes",
+    "check_kernels", "belongs_to", "read_owners", "check_update", "check_boot_room",
+    "other_changes",
 )  # fmt: skip
 
 
@@ -110,7 +112,52 @@ def test_files_are_looked_up_and_empty_ones_do_not_count(tmp_path, monkeypatch):
     assert kernels.boot_files(F44) == set()
 
 
+@SIDES
+def test_an_update_removes_no_kernel(side, refused):
+    side.check_update("dnf", [f"+ kernel-core 0:{NEW}", "- oldnet 0:1-1.fc45.noarch"])
+    side.check_update("apt-get", [f"+ linux-image-{U3} 7.0.0-14.14"])
+    # Also if there would be enough others.
+    for manager, change in (
+        ("dnf", f"- kernel-core 0:{F44}"),
+        ("dnf", f"- kernel-debug-modules 0:{F44}"),
+        ("apt-get", f"- linux-image-{U1} 7.0.0-9.9"),
+    ):
+        with pytest.raises(refused, match="must not remove any"):
+            side.check_update(manager, [change])
+
+
+@SIDES
+def test_a_new_kernel_has_to_fit(side, refused, tmp_path, monkeypatch):
+    MIB = 1024**2
+    monkeypatch.setattr(side, "BOOT", str(tmp_path))
+    for name, size in ((f"initramfs-{F45}.img", 192), (f"vmlinuz-{F45}", 18), ("other", 900)):
+        with (tmp_path / name).open("wb") as file:
+            file.truncate(size * MIB)
+    free = [0]
+    room = lambda path: type("Room", (), {"f_bavail": free[0], "f_frsize": MIB})  # noqa: E731
+    monkeypatch.setattr(side.os, "statvfs", room)
+    # Two new ones: 2 * 210, and the biggest file once more.
+    for count, needed in ((1, 402), (2, 612)):
+        free[0] = needed
+        side.check_boot_room(count, F45)
+        free[0] = needed - 1
+        with pytest.raises(refused, match=f"{needed - 1} MiB free.*{needed} MiB.*old_kernels"):
+            side.check_boot_room(count, F45)
+    side.check_boot_room(0, F45)
+    # Nothing to compare with, but some room is needed.
+    free[0] = 100
+    with pytest.raises(refused, match="only 100 MiB"):
+        side.check_boot_room(1, "7.5.0-mine")
+    monkeypatch.setattr(side, "BOOT", str(tmp_path / "gone"))
+    with pytest.raises(refused, match="can't be checked"):
+        side.check_boot_room(1, F45)
+
+
 def test_a_list_that_can_not_be_read_is_not_an_empty_one(commands, monkeypatch):
     commands.reply("rpm", stderr="database is locked", code=1)
     with pytest.raises(ToolRefused, match="locked"):
         kernels.guard_kernels("dnf", [f"- kernel-core 0:{F44}"])
+    # rpm can't be started at all.
+    commands.reply("rpm", error=FileNotFoundError("rpm"))
+    with pytest.raises(ToolRefused, match="can't be listed"):
+        kernels.guard_kernels("dnf", ["- vlc 0:1-1.x86_64"])

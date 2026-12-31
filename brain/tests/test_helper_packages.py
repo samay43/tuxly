@@ -11,8 +11,9 @@ from test_helper import helper  # noqa: F401
 
 from tuxly_brain.tools import system_packages
 
-# As dnf prints it on Fedora 45, but shorter. An update removes the oldest kernel by itself.
-DNF_UPGRADE = f"""\
+# As dnf prints it on Fedora 45, but shorter. With its own settings, an update removes the oldest
+# kernel.
+DNF_ROTATES = f"""\
 Package                    Arch   Version                  Repository          Size
 Removing:
  kernel                    x86_64 0:7.3.4-200.fc44         updates         0.0   B
@@ -34,7 +35,7 @@ Transaction Summary:
  Installing:         2 packages
  Removing:           3 packages
 """
-UPGRADE = [
+ROTATED = [
     "+ ImageMagick 1:7.1.2.38-2.fc45.x86_64",
     f"+ kernel 0:{NEW}",
     f"+ kernel-core 0:{NEW}",
@@ -44,6 +45,10 @@ UPGRADE = [
     f"- kmod-nvidia-{F44} 3:620.70.06-1.fc44.x86_64",
     "- oldnet 0:1-1.fc45.noarch",
 ]
+# With installonly_limit=0, which Tuxly always uses.
+DNF_UPGRADE = "Upgrading:\n" + DNF_ROTATES.partition("Upgrading:\n")[2]
+UPGRADE = [change for change in ROTATED if F44 not in change]
+KEEP_ALL = "--setopt=installonly_limit=0"
 APT_UPGRADE = f"""\
 Reading package lists...
 The following NEW packages will be installed:
@@ -60,16 +65,24 @@ Remv old:i386 [1.0~rc1]
 def system(helper, monkeypatch):  # noqa: F811
     """A made-up computer. `answers` has what its package manager says to a question."""
     helper.answers = {"rpm": (0, fedora(F44, F45) + FEDORA_REST, ""), "dnf": (1, DNF_UPGRADE, "")}
+    # On other distributions, one of the files is missing. That is an error for rpm.
+    helper.owners = (1, f"kernel-core 0:{F45}\nerror: file /x: No such file or directory\n", "")
     helper.asked = []
+    helper.new_kernels = []
 
     def look(argv, timeout=0):
         helper.asked.append(argv)
+        if argv[1] in ("-qf", "--search"):
+            return helper.owners
         return helper.answers[argv[0]]
 
     helper.release = F45
     helper.missing = set()
     monkeypatch.setattr(helper, "look", look)
     monkeypatch.setattr(helper, "running_kernel", lambda: helper.release)
+    monkeypatch.setattr(
+        helper, "check_boot_room", lambda count, running: helper.new_kernels.append(count)
+    )
     monkeypatch.setattr(
         helper, "boot_files", lambda release: set() if release in helper.missing else DNF_FILES
     )
@@ -83,10 +96,11 @@ def ask(helper, action, **fields):  # noqa: F811
 def use_apt(system, monkeypatch, plan, kernels):
     monkeypatch.setattr(system, "find_program", lambda name: name == "apt-get")
     system.answers = {"apt-get": (0, plan, ""), "dpkg-query": (0, kernels, "")}
+    system.owners = (1, f"linux-image-{U3}: /boot/vmlinuz-{U3}\n", "")
     system.release = U3
 
 
-@pytest.mark.parametrize(("manager", "output"), [("dnf", DNF_UPGRADE), ("apt-get", APT_UPGRADE)])
+@pytest.mark.parametrize(("manager", "output"), [("dnf", DNF_ROTATES), ("apt-get", APT_UPGRADE)])
 def test_tuxly_and_the_helper_read_a_plan_alike(helper, commands, manager, output):  # noqa: F811
     """Otherwise every update would be refused, or a difference would not be noticed."""
     commands.reply(manager, stdout=output, code=int(manager == "dnf"))
@@ -97,7 +111,7 @@ def test_tuxly_and_the_helper_read_a_plan_alike(helper, commands, manager, outpu
     theirs = helper.parse_changes(manager, output)
     assert sorted(ours) == theirs
     if manager == "dnf":
-        assert theirs == UPGRADE
+        assert theirs == ROTATED
     else:
         assert theirs == [
             "+ libc6 2.43-2ubuntu1.1",
@@ -110,8 +124,10 @@ def test_tuxly_and_the_helper_read_a_plan_alike(helper, commands, manager, outpu
 
 def test_an_update_is_exactly_what_was_approved(system):
     ask(system, "upgrade_packages", changes=UPGRADE[::-1])
-    assert system.asked[0] == ["dnf", "--assumeno", "--refresh", "upgrade"]
-    assert system.calls == [["dnf", "-y", "--setopt=cacheonly=metadata", "upgrade"]]
+    assert system.asked[0] == ["dnf", "--assumeno", "--refresh", KEEP_ALL, "upgrade"]
+    assert system.calls == [["dnf", "-y", "--setopt=cacheonly=metadata", KEEP_ALL, "upgrade"]]
+    # There has to be room for the one that comes.
+    assert system.new_kernels == [1]
     system.calls.clear()
     more = [*UPGRADE, "+ surprise 0:1-1.fc45.x86_64"]
     newer = [UPGRADE[0].replace("38-2", "38-3"), *UPGRADE[1:]]
@@ -125,7 +141,7 @@ def test_an_update_with_apt(system, monkeypatch):
     use_apt(system, monkeypatch, APT_UPGRADE.partition("Remv")[0], ubuntu(U1, U2))
     planned = system.parse_changes("apt-get", APT_UPGRADE.partition("Remv")[0])
     ask(system, "upgrade_packages", changes=planned)
-    assert system.asked == [["apt-get", "--simulate", "upgrade", "--with-new-pkgs"]]
+    assert system.asked[0] == ["apt-get", "--simulate", "upgrade", "--with-new-pkgs"]
     [command] = system.calls
     assert command[:2] == ["apt-get", "-y"] and command[-2:] == ["upgrade", "--with-new-pkgs"]
     # A question about a config file would end it in the middle.
@@ -146,23 +162,70 @@ def test_only_changes_can_be_approved(system, changes):
     assert system.calls == []
 
 
-def test_an_update_never_takes_a_needed_kernel(system):
-    # Running the one that dnf would remove.
-    system.release = F44
-    with pytest.raises(system.Refused, match="remove the running kernel"):
-        ask(system, "upgrade_packages", changes=UPGRADE)
-    # The new kernel is left out, so nothing would be there to fall back on.
-    system.release = F45
-    without = "".join(line for line in DNF_UPGRADE.splitlines(True) if "7.3.10-300" not in line)
-    system.answers["dnf"] = (1, without, "")
-    with pytest.raises(system.Refused, match="needed to fall back on"):
-        ask(system, "upgrade_packages", changes=[c for c in UPGRADE if NEW not in c])
+def test_an_update_never_takes_a_kernel(system):
+    """Also if dnf ignores the option, and if enough others would be left."""
+    system.answers["dnf"] = (1, DNF_ROTATES, "")
+    system.answers["rpm"] = (0, fedora(F44, "7.3.6-200.fc45.x86_64", F45), "")
+    with pytest.raises(system.Refused, match=f"would remove the kernel {F44}"):
+        ask(system, "upgrade_packages", changes=ROTATED)
     assert system.calls == []
+
+
+def test_a_kernel_that_does_not_fit_is_not_installed(system, monkeypatch, tmp_path):
+    def too_full(count, running):
+        raise system.Refused("/boot has only 1 MiB free")
+
+    monkeypatch.setattr(system, "check_boot_room", too_full)
+    with pytest.raises(system.Refused, match="only 1 MiB"):
+        ask(system, "upgrade_packages", changes=UPGRADE)
+    assert system.calls == []
+
+
+@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize("broken", [NEW, F45])
+def test_an_incomplete_kernel_is_said_loudly(system, monkeypatch, broken, fails):
+    def change_packages(argv):
+        system.answers["rpm"] = (0, fedora(F44, F45, NEW), "")
+        system.missing = {broken}
+        if fails:
+            raise system.Failed("No space left on device")
+        return "Complete!"
+
+    monkeypatch.setattr(system, "change_packages", change_packages)
+    with pytest.raises(system.Failed) as error:
+        ask(system, "upgrade_packages", changes=UPGRADE)
+    text = str(error.value)
+    assert text.startswith("No space left" if fails else "Complete!")
+    assert f"DON'T RESTART YET. The kernel {broken} is incomplete" in text
+
+
+def test_a_complete_kernel_is_nothing_to_worry_about(system, monkeypatch):
+    def change_packages(argv):
+        system.answers["rpm"] = (0, fedora(F44, F45, NEW), "")
+        return "Complete!"
+
+    monkeypatch.setattr(system, "change_packages", change_packages)
+    assert ask(system, "upgrade_packages", changes=UPGRADE)["message"] == "Complete!"
+    # It isn't among the known ones, so nobody has looked at its files.
+    monkeypatch.setattr(system, "change_packages", lambda argv: "Complete!")
+    system.answers["rpm"] = (0, fedora(F44, F45), "")
+    message = ask(system, "upgrade_packages", changes=UPGRADE)["message"]
+    assert f"NOT CHECKED: whether the new kernel {NEW} is complete" in message
+
+
+def test_a_failure_without_a_new_kernel_stays_what_it_was(system, monkeypatch):
+    def change_packages(argv):
+        raise system.Failed("No network")
+
+    monkeypatch.setattr(system, "change_packages", change_packages)
+    with pytest.raises(system.Failed, match="^No network$"):
+        ask(system, "upgrade_packages", changes=UPGRADE)
 
 
 @pytest.mark.parametrize("action", ["install_packages", "remove_packages"])
 def test_nothing_else_takes_a_needed_kernel_either(system, action):
     system.release = F44
+    system.answers["dnf"] = (1, DNF_ROTATES, "")
     with pytest.raises(system.Refused, match="remove the running kernel"):
         ask(system, action, packages=["harmless"])
     assert not [argv for argv in system.calls if "-y" in argv]
@@ -176,10 +239,11 @@ def test_a_package_manager_that_does_not_answer_changes_nothing(system):
 
 
 def test_a_list_of_kernels_that_can_not_be_read_is_not_an_empty_one(system):
+    system.answers["dnf"] = (1, DNF_ROTATES, "")
     system.answers["rpm"] = (1, "", "the database is locked")
     with pytest.raises(system.Refused, match="can't be listed.*locked"):
-        ask(system, "upgrade_packages", changes=UPGRADE)
-    assert system.calls == []
+        ask(system, "remove_packages", packages=["harmless"])
+    assert not [argv for argv in system.calls if "-y" in argv]
 
 
 # Old kernels

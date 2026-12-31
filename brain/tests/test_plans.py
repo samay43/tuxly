@@ -103,6 +103,8 @@ class System:
             case ["rpm", "-qa", *_]:
                 versions = {name: 2 if name in self.updated else 1 for name in self.packages}
                 return 0, "\n".join(f"{name} 0:{v}-1.fc45.x86_64" for name, v in versions.items())
+            case ["rpm", "-qf", *_]:
+                return 0, "kernel-core 0:7.3.8-300.fc45.x86_64"
             case ["rpm", "-q", *_, name]:
                 return int(name not in self.packages), name
             case ["/usr/bin/python3", "-c", "import ensurepip, venv"]:

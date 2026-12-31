@@ -173,13 +173,17 @@ def files_of(case: Case):
 
 
 class Loss(NamedTuple):
-    """A change that would take kernels away. `why` is empty if that is fine."""
+    """A change that would take kernels away. `why` is empty if that is fine.
+
+    `owned` is what the package manager says about the files of the running kernel.
+    """
 
     manager: str
     installed: str
     running: str
     changes: tuple[str, ...]
     why: str = ""
+    owned: str = ""
 
 
 def gone(*releases: str, part: str = "kernel-core") -> tuple[str, ...]:
@@ -191,9 +195,44 @@ def come(release: str) -> str:
 
 
 RUNNING, FALLBACK = "remove the running kernel", "needed to fall back on"
+READ = "can't be read"
 LOSSES = {
+    "the version can't be read": Loss("dnf", fedora(F44, F45, NEW), NEW, ("- kernel-core ",), READ),
+    "the version has no epoch": Loss(
+        "dnf", fedora(F44, F45, NEW), NEW, (f"- kernel-core {F44}",), READ
+    ),
+    "one with another name that owns the running one": Loss(
+        "dnf",
+        fedora(F44, F45),
+        "7.4.1-acme1",
+        ("- kernel-acme 0:7.4.1-1.acme.x86_64",),
+        RUNNING,
+        "kernel-acme 0:7.4.1-1.acme.x86_64\n"
+        "error: file /boot/vmlinuz-7.4.1-acme1: No such file or directory\n",
+    ),
+    "Debian, an unsigned one that is running": Loss(
+        "apt-get",
+        ubuntu(D1, D2, maker=DEBIAN),
+        D3,
+        (f"- linux-image-{D3}-unsigned 6.12.43-1",),
+        RUNNING,
+        f"linux-image-{D3}-unsigned: /boot/vmlinuz-{D3}\n",
+    ),
+    "Ubuntu, one of several owners": Loss(
+        "apt-get",
+        ubuntu(U1, U2, U3),
+        U3,
+        ("- acme-boot:amd64 1.0",),
+        RUNNING,
+        f"linux-modules-{U3}, acme-boot:amd64: /lib/modules/{U3}/modules.builtin\n",
+    ),
     "nothing about kernels": Loss("dnf", fedora(F45), F45, ("- vlc 1:3.0-1.fc45.x86_64",)),
-    "the usual update": Loss("dnf", fedora(F44, F45), F45, (*gone(F44), come(NEW))),
+    "a new one is nothing to fall back on yet": Loss(
+        "dnf", fedora(F44, F45), F45, (*gone(F44), come(NEW)), FALLBACK
+    ),
+    "the oldest of three, and a new one": Loss(
+        "dnf", fedora(F44, F45, NEW), NEW, (*gone(F44), come(NEWEST))
+    ),
     "the last fallback": Loss("dnf", fedora(F44, F45), F45, gone(F44), FALLBACK),
     "the running one": Loss("dnf", fedora(F44, F45, NEW), F44, gone(F44), RUNNING),
     "the running one, though a new one comes": Loss(
@@ -213,8 +252,8 @@ LOSSES = {
     "the running one is gone, and one of two goes": Loss(
         "dnf", fedora(F45, NEW), F44, gone(F45), FALLBACK
     ),
-    "the running one is gone, and one of two is replaced": Loss(
-        "dnf", fedora(F45, NEW), F44, (*gone(F45), come(NEWEST))
+    "the running one is gone, and one of three goes": Loss(
+        "dnf", fedora(F45, NEW, NEWEST), F44, gone(F45)
     ),
     "the running one is gone, and the only one is replaced": Loss(
         "dnf", fedora(F45), F44, (*gone(F45), come(NEWEST)), FALLBACK

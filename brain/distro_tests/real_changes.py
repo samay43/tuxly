@@ -23,6 +23,13 @@ KERNELS = (
     else ("7.0.0-9-generic", "7.0.0-12-generic", "7.0.0-14-generic")
 )
 OLDEST, OTHER, NEWEST = KERNELS
+COMING, BROKEN = (
+    ("7.4.1-300.fc45.x86_64", "7.4.2-300.fc45.x86_64")
+    if FEDORA
+    else ("7.0.0-15-generic", "7.0.0-16-generic")
+)
+# With this, dnf keeps several of them, and removes the oldest one when there are too many.
+SEVERAL = "Provides: installonlypkg(kernel)"
 SPEC = """\
 Name: {name}
 Version: {version}
@@ -90,13 +97,17 @@ def _deb(folder: Path, name: str, files: list[str], more: str = "") -> None:
     sh("dpkg-deb", "--build", "--root-owner-group", str(tree), str(folder / f"{name}.deb"))
 
 
+def _kernel(folder: Path, kernel: str, files: list[str]) -> None:
+    if FEDORA:
+        _rpm(folder, "kernel-core", kernel, files, SEVERAL)
+    else:
+        _deb(folder, f"linux-image-{kernel}", files)
+
+
 def install_kernels(folder: Path) -> None:
     """Three kernels, and a driver that was built for the oldest one."""
     for kernel in KERNELS:
-        if FEDORA:
-            _rpm(folder, "kernel-core", kernel, _files(kernel))
-        else:
-            _deb(folder, f"linux-image-{kernel}", _files(kernel))
+        _kernel(folder, kernel, _files(kernel))
     driver = [f"/usr/lib/modules/{OLDEST}/extra/test.ko"]
     if FEDORA:
         needs = f"Requires: kernel-core = {OLDEST.removesuffix('.x86_64')}"
@@ -106,6 +117,42 @@ def install_kernels(folder: Path) -> None:
     else:
         _deb(folder, f"test-driver-{OLDEST}", driver, f"Depends: linux-image-{OLDEST}\n")
         sh("dpkg", "--install", *glob.glob(f"{folder}/*.deb"))
+
+
+def update_kernels(helper, ask, folder: Path) -> None:
+    """An update that brings a new kernel. This one comes from a file and not from a repository."""
+    manager = helper.package_manager()
+    options = helper.UPGRADE[manager]
+
+    def comes(kernel: str, files: list[str]) -> str:
+        _kernel(folder, kernel, files)
+        [file] = [*folder.glob(f"RPMS/*/*{kernel}*.rpm"), *folder.glob(f"*{kernel}*.deb")]
+        kept = [option for option in options if option.startswith("--setopt")]
+        helper.UPGRADE[manager] = [*kept, "install", str(file)]
+        return str(file)
+
+    file = comes(COMING, _files(COMING))
+    if FEDORA:
+        # So that this proves something: dnf does remove one if it is not told otherwise.
+        usual = helper.preview("dnf", ["--setopt=installonly_limit=2", "install", file])
+        assert f"- kernel-core 0:{OTHER}" in usual, usual
+    planned = helper.preview(manager, helper.UPGRADE[manager])
+    assert len(planned) == 1 and planned[0].startswith("+ "), planned
+    message = ask("upgrade_packages", changes=planned)
+    assert "NOT CHECKED" not in message, message
+    for kernel in (OTHER, NEWEST, COMING):
+        assert helper.is_whole(kernel, NEWEST, helper.boot_files), kernel
+    # One without the file that the computer needs first.
+    comes(BROKEN, [file for file in _files(BROKEN) if "init" not in file])
+    planned = helper.preview(manager, helper.UPGRADE[manager])
+    try:
+        ask("upgrade_packages", changes=planned)
+    except helper.Failed as error:
+        assert f"DON'T RESTART YET. The kernel {BROKEN} is incomplete" in str(error), error
+    else:
+        sys.exit("Nobody noticed that the new kernel is incomplete.")
+    helper.UPGRADE[manager] = options
+    print(f"Kernels: {COMING} came, and the others stayed. {BROKEN} is known to be incomplete.")
 
 
 def load_helper():
@@ -169,6 +216,8 @@ def main() -> None:
     refused("kernel", "remove_packages", packages=[package])
     assert all(helper.boot_files(kernel) for kernel in (OTHER, NEWEST))
     print(f"Kernels: {OLDEST} was removed, {OTHER} and {NEWEST} are still there.")
+    with tempfile.TemporaryDirectory() as folder:
+        update_kernels(helper, ask, Path(folder))
 
     # The package cache
     def cached() -> list[str]:

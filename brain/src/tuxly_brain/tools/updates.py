@@ -17,8 +17,10 @@ from .changing import CHANGE_TIMEOUT, shorten
 from .flathub import APP_ID
 from .kernels import (
     boot_files,
+    check_update,
     guard_kernels,
     installed_kernels,
+    is_whole,
     kernel_age,
     lost_kernels,
     read_kernels,
@@ -45,7 +47,8 @@ from .system_packages import (
 # The lists of all repositories can have to be downloaded first.
 UPDATE_TIMEOUT = 10 * 60
 MAX_LISTED = 60
-OPTIONS = {"dnf": (), "apt-get": ("--with-new-pkgs",)}
+# dnf would remove the oldest kernel when a new one comes. 0 means that it keeps all of them.
+OPTIONS = {"dnf": ("--setopt=installonly_limit=0",), "apt-get": ("--with-new-pkgs",)}
 APT_LISTS = Path("/var/lib/apt/lists")
 REBOOT_FILE = Path("/run/reboot-required")
 # The program of Ubuntu that writes the file above. Without it, no file means nothing.
@@ -99,13 +102,13 @@ def _asked_to_restart() -> tuple[bool | None, list[str], str]:
 
 
 def _newer_kernel() -> str:
-    """The newest installed kernel, if it is newer than the one that is running."""
+    """The newest installed kernel, if it is newer than the one that is running. Else nothing."""
     manager = package_manager()
     try:
         kernels = read_kernels(manager, installed_kernels(manager))
     except ToolRefused:
         return ""
-    newest = max((each for each in kernels if boot_files(each)), key=kernel_age, default="")
+    newest = max(kernels, key=kernel_age, default="")
     return newest if newest and kernel_age(newest) > kernel_age(running_kernel()) else ""
 
 
@@ -119,6 +122,11 @@ def restart_note() -> str:
         if kernel
         else ""
     )
+    if kernel and not is_whole(kernel, running_kernel(), boot_files):
+        return (
+            f"DON'T RESTART YET. The new kernel {kernel} is incomplete, so the computer might not "
+            "start with it. A full /boot can be the reason."
+        )
     if needed:
         because = f", because of {some(set(names))}" if names else ""
         return (
@@ -146,30 +154,14 @@ def _age_of_lists() -> str:
     )
 
 
-def _kernel_note(manager: str, plan: Preview) -> tuple[str, set[str]]:
-    """What the plan does to kernels, in words, and which kernels it removes."""
-    lost, new = lost_kernels(manager, as_changes(plan))
-    text = ""
-    if new:
-        text += f" It brings a new kernel, {', '.join(sorted(new))}, which needs a restart."
-    if lost:
-        text += (
-            f" It removes the old kernel {', '.join(sorted(lost))}. The running one, "
-            f"{running_kernel()}, stays."
-        )
-    return text, lost
-
-
-def _other_removals(plan: Preview, lost: set[str]) -> list[str]:
-    """What is removed and doesn't belong to one of these kernels."""
-    return [
-        package.name
-        for package in plan.removed
-        if not any(
-            package.name.endswith(f"-{release}") or package.version.endswith(f":{release}")
-            for release in lost
-        )
-    ]
+def _new_kernel(manager: str, plan: Preview) -> str:
+    new = lost_kernels(manager, as_changes(plan))[1]
+    if not new:
+        return ""
+    return (
+        f" It brings a new kernel, {', '.join(sorted(new))}, which needs a restart. The kernels "
+        "that are installed now all stay."
+    )
 
 
 def _how_far(plan: Preview, before: Installed) -> str:
@@ -199,14 +191,14 @@ def _how_far(plan: Preview, before: Installed) -> str:
 def update_system(reason: str) -> Change:
     manager = package_manager()
     plan = planned_updates(manager, fresh=True)
+    check_update(manager, as_changes(plan))
     guard_kernels(manager, as_changes(plan))
-    kernel_text, lost = _kernel_note(manager, plan)
-    ordinary = _other_removals(plan, lost)
+    ordinary = [package.name for package in plan.removed]
     important = [name for name in ordinary if IMPORTANT.fullmatch(name)]
     explanation = f"Installs updates for the system: {_count(plan)}."
     if source := where_from(manager, plan.incoming):
         explanation += f" {source}"
-    explanation += kernel_text
+    explanation += _new_kernel(manager, plan)
     if ordinary:
         explanation += f" It also REMOVES something else: {some(set(ordinary))}."
     if important:
@@ -251,7 +243,7 @@ def update_system(reason: str) -> Change:
             f"version. {restart_note()}"
         ).strip()
 
-    dnf = ["dnf", "-y", "upgrade"]
+    dnf = ["dnf", "-y", *OPTIONS["dnf"], "upgrade"]
     apt = ["apt-get", "-y", "upgrade", *OPTIONS["apt-get"]]
     return Change(
         command=shlex.join(dnf if manager == "dnf" else apt),
@@ -515,11 +507,10 @@ def _system_updates() -> str:
     except NothingToDo as error:
         return f"{error}{age}"
     lines = [f"{_count(plan)}: {_names([each.name for each in plan.incoming])}."]
-    kernels, lost = _kernel_note(manager, plan)
-    if kernels:
+    if kernels := _new_kernel(manager, plan):
         lines.append(kernels.strip())
-    if removed := _other_removals(plan, lost):
-        lines.append(f"Would also be removed: {_names(removed)}.")
+    if plan.removed:
+        lines.append(f"Would also be removed: {_names([each.name for each in plan.removed])}.")
     return "\n".join(lines) + age
 
 

@@ -7,7 +7,15 @@ from pathlib import Path
 
 import pytest
 from kernel_cases import DNF_FILES, F44, F45, FEDORA_REST, NEW, U1, U2, U3, fedora, ubuntu
-from test_helper_packages import APT_UPGRADE, DNF_UPGRADE, REMOVED, UPGRADE, table
+from test_helper_packages import (
+    APT_UPGRADE,
+    DNF_ROTATES,
+    DNF_UPGRADE,
+    KEEP_ALL,
+    REMOVED,
+    UPGRADE,
+    table,
+)
 
 from tuxly_brain.tools import (
     ToolFailed,
@@ -40,6 +48,10 @@ class Computer:
         for module in (cleanup, kernels, updates):
             monkeypatch.setattr(module, "running_kernel", lambda: self.running)
             monkeypatch.setattr(module, "boot_files", lambda release: DNF_FILES)
+        self.new_kernels = []
+        monkeypatch.setattr(
+            kernels, "check_boot_room", lambda count, running: self.new_kernels.append(count)
+        )
         monkeypatch.setattr(power, "SUPPLIES", tmp_path / "power")
         monkeypatch.setattr(space, "WAITS", 1)
         monkeypatch.setattr(space.time, "sleep", lambda seconds: None)
@@ -111,21 +123,28 @@ def test_the_card_of_an_update_says_what_matters(computer, helper_requests):
     computer.commands.reply("dnf", "--assumeno", "upgrade", stdout=DNF_UPGRADE, code=1)
     computer.installed([BEFORE, AFTER])
     change = plan("update_system")
-    assert change.command == "dnf -y upgrade"
+    assert change.command == f"dnf -y {KEEP_ALL} upgrade"
     # With the newest lists, as the helper does. It would refuse a plan from older ones.
-    assert computer.asked("dnf", "--assumeno")[0] == ["dnf", "--assumeno", "upgrade", "--refresh"]
+    assert computer.asked("dnf", "--assumeno")[0] == [
+        "dnf",
+        "--assumeno",
+        "upgrade",
+        KEEP_ALL,
+        "--refresh",
+    ]
     assert change.needs_root and change.risk == "high"
     # The whole plan, not a part of it.
-    assert "ImageMagick" in change.details and "kmod-nvidia" in change.details
+    assert "ImageMagick" in change.details and "oldnet" in change.details
     for text in (
         f"a new kernel, {NEW}, which needs a restart",
-        f"removes the old kernel {F44}. The running one, {F45}, stays",
+        "The kernels that are installed now all stay",
         "REMOVES something else: oldnet.",
         "Closing Tuxly doesn't stop it",
     ):
         assert text in change.explanation
     assert "CHARGER" not in change.explanation
     assert helper_requests == []
+    assert computer.new_kernels == [1]
     result = change.make()
     [request] = helper_requests
     assert request["action"] == "upgrade_packages" and sorted(request["changes"]) == UPGRADE
@@ -147,10 +166,22 @@ def test_an_update_without_removals_is_a_medium_risk(computer):
 
 
 def test_an_update_that_takes_a_needed_kernel_is_never_shown(computer):
-    computer.commands.reply("dnf", "--assumeno", "upgrade", stdout=DNF_UPGRADE, code=1)
-    computer.running = F44
-    with pytest.raises(ToolRefused, match="remove the running kernel"):
+    computer.commands.reply("dnf", "--assumeno", "upgrade", stdout=DNF_ROTATES, code=1)
+    with pytest.raises(ToolRefused, match=f"would remove the kernel {F44}"):
         plan("update_system")
+
+
+def test_no_restart_is_suggested_with_an_incomplete_kernel(computer, monkeypatch):
+    computer.kernels(fedora(F44, F45, NEW))
+    assert "A restart is needed before the new kernel is used" in updates.restart_note()
+    for module in (kernels, updates):
+        monkeypatch.setattr(
+            module, "boot_files", lambda release: set() if release == NEW else DNF_FILES
+        )
+    _dnf_says(computer, True, ["glibc"])
+    note = updates.restart_note()
+    assert note.startswith(f"DON'T RESTART YET. The new kernel {NEW} is incomplete")
+    assert "RESTART IS NEEDED" not in note
 
 
 def test_a_failure_in_the_middle_says_what_was_done(computer):
@@ -164,7 +195,7 @@ def test_a_failure_in_the_middle_says_what_was_done(computer):
     assert "dnf ended with code 1." in text
     assert "Of 4 planned packages, 1 are there now" in text
     assert "3 are NOT: kernel, kernel-core, newnet" in text
-    assert "not removed yet: kernel" in text and "only partly updated" in text
+    assert "not removed yet: oldnet" in text and "only partly updated" in text
     # Nothing at all was done.
     computer.installed(BEFORE)
     with pytest.raises(ToolFailed, match="the same as before"):

@@ -228,9 +228,13 @@ def parse_changes(manager, output):
         elif kind in DNF_INCOMING and len(words) > 3:
             incoming[words[0], words[1]] = f"+ {words[0]} {words[2]}.{words[1]}"
     if manager == "dnf":
-        # Most of them are the older version of the same package. The others are gone afterwards.
+        # Most of them are the older version of the same package. The others are gone afterwards. So
+        # is a kernel, if dnf is set up to have only one of them.
         names = {name for name, _ in incoming}
-        removed += [change for change in replaced if change.split(" ")[1] not in names]
+        for change in replaced:
+            name = change.split(" ")[1]
+            if name not in names or DNF_NEEDED.fullmatch(name):
+                removed.append(change)
     return sorted([*incoming.values(), *removed])
 
 
@@ -270,7 +274,13 @@ def remove_packages(packages):
 
 MAX_CHANGES = 5000
 CHANGE = re.compile(r"[+-] [A-Za-z0-9][A-Za-z0-9+._:-]{0,255} [A-Za-z0-9+._:~^-]{0,255}")
-UPGRADE = {"dnf": ["upgrade"], "apt-get": ["upgrade", "--with-new-pkgs"]}
+# dnf usually removes the oldest kernel when a new one comes. That could be the only one to fall
+# back on, before anybody knows whether the new one starts. 0 means that it keeps all of them. This
+# is only for one command, and dnf's own settings stay.
+UPGRADE = {
+    "dnf": ["--setopt=installonly_limit=0", "upgrade"],
+    "apt-get": ["upgrade", "--with-new-pkgs"],
+}
 # Nobody is there to answer when a package has a new version of a config file that the user has
 # changed, and apt would stop in the middle. The user's file stays, with the new one next to it.
 APT_KEEPS_CONFIG = [
@@ -313,11 +323,12 @@ def upgrade_packages(changes):
     # dnf has lists of its own for root, which can be older than those that the user saw.
     planned = preview(manager, ["--refresh", *arguments] if manager == "dnf" else arguments)
     require_same(planned, changes)
+    check_update(manager, planned)
     guard_kernels(manager, planned)
     if manager == "dnf":
         # From the lists of a moment ago, so that nothing newer can slip in.
-        return change_packages(["dnf", "-y", "--setopt=cacheonly=metadata", *arguments])
-    return change_packages(["apt-get", "-y", *APT_KEEPS_CONFIG, *arguments])
+        return change_and_check(["dnf", "-y", "--setopt=cacheonly=metadata", *arguments], planned)
+    return change_and_check(["apt-get", "-y", *APT_KEEPS_CONFIG, *arguments], planned)
 
 
 # Kernels
@@ -338,6 +349,21 @@ DNF_KERNEL = re.compile(r"kernel(-\S+)?-core(?<!-modules-core)")
 DNF_NEEDED = re.compile(r"kernel(-\S+)?-(core|modules)")
 APT_KERNEL = re.compile(r"linux-image-(?:unsigned-)?(\d\S*)(?<!-dbg)(?<!-dbgsym)")
 APT_NEEDED = re.compile(r"linux-(?:image|modules)-(?:unsigned-|extra-)?(\d\S*)")
+# Who made the running kernel, whatever the name of its package is.
+OWN_FILES = (
+    "/usr/lib/modules/{}/vmlinuz",
+    "/usr/lib/modules/{}/modules.builtin",
+    "/lib/modules/{}/modules.builtin",
+    "/boot/vmlinuz-{}",
+)
+OWNER_QUERIES = {
+    "dnf": ["rpm", "-qf", "--queryformat"]
+    + ["%{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\\n"],
+    "apt-get": ["dpkg-query", "--search"],
+}
+BOOT = "/boot"
+# In case the running kernel has no files there, so that nothing can be compared.
+USUAL_KERNEL_SIZE = 150 * 1024 * 1024
 BOOT_FILES = (
     "/boot/vmlinuz-{}",
     "/boot/initramfs-{}.img",
@@ -461,6 +487,8 @@ def lost_kernels(manager, changes):
         else:
             needed, kernel = APT_NEEDED.fullmatch(name), APT_KERNEL.fullmatch(name)
             release = needed[1] if needed else ""
+        if needed and not release:
+            raise Refused(f"The version of {name} can't be read, so it isn't certain what goes.")
         if sign == "-" and needed:
             lost.add(release)
         elif sign == "+" and kernel:
@@ -468,9 +496,27 @@ def lost_kernels(manager, changes):
     return lost, new
 
 
-def check_kernels(manager, changes, output, running, files):
-    """Refuse a change that takes the running kernel, or the last other one that works."""
-    lost, new = lost_kernels(manager, changes)
+def read_owners(manager, output):
+    """The packages of the running kernel, as they are written in a list of changes."""
+    if manager == "dnf":
+        return {line for line in output.splitlines() if len(line.split(" ")) == 2 and ":" in line}
+    # "linux-image-7.0.0-12-generic, other:amd64: /boot/vmlinuz-7.0.0-12-generic"
+    names = [line.rpartition(": /")[0] for line in output.splitlines()]
+    return {name.partition(":")[0] for line in names for name in line.split(", ") if name}
+
+
+def check_kernels(manager, changes, output, running, files, owners):
+    """Refuse a change that takes the running kernel, or the last other one that works.
+
+    One that would only come with this change doesn't count, because nobody knows yet whether the
+    computer starts with it.
+    """
+    for change in changes:
+        sign, name, version = change.split(" ")
+        package = f"{name} {version}" if manager == "dnf" else name.partition(":")[0]
+        if sign == "-" and package in owners:
+            raise Refused(f"This would remove the running kernel, {running}, or a part of it.")
+    lost, _ = lost_kernels(manager, changes)
     if not lost:
         return
     # The variants of Fedora's kernel have the same version as the usual one: 7.3.8-300+debug.
@@ -482,7 +528,7 @@ def check_kernels(manager, changes, output, running, files):
     }
     # The running one can be gone from the disk already. Then it can't be started again either.
     needed = 1 if is_whole(running, running, files) else 2
-    if len(left | new) < needed:
+    if len(left) < needed:
         raise Refused("This would remove a kernel that is needed to fall back on.")
 
 
@@ -501,6 +547,40 @@ def belongs_to(change, releases):
     )
 
 
+def check_update(manager, changes):
+    """An update brings new kernels, and leaves all the others alone."""
+    if lost := lost_kernels(manager, changes)[0]:
+        raise Refused(
+            f"This update would remove the kernel {', '.join(sorted(lost))}, and an update must "
+            "not remove any."
+        )
+
+
+def check_boot_room(count, running):
+    """Refuse if the files of this many new kernels would not fit. One would then be incomplete."""
+    if not count:
+        return
+    try:
+        sizes = [
+            os.lstat(os.path.join(BOOT, name)).st_size
+            for name in os.listdir(BOOT)
+            if running in name
+        ]
+        room = os.statvfs(BOOT)
+    except OSError as error:
+        raise Refused(f"It can't be checked whether a new kernel fits on {BOOT}: {error}") from None
+    # The biggest file is written next to the old ones first, so it needs its room twice.
+    needed = count * max(sum(sizes), USUAL_KERNEL_SIZE) + max(sizes, default=0)
+    free = room.f_bavail * room.f_frsize
+    if free < needed:
+        raise Refused(
+            f"{BOOT} has only {free // 1024**2} MiB free, and a new kernel needs about "
+            f"{needed // 1024**2} MiB there. Otherwise it could be incomplete, and the computer "
+            "might not start with it. Remove old kernels first. Tuxly has the action old_kernels "
+            "for that."
+        )
+
+
 def other_changes(manager, changes, old):
     """What is not a part of these old kernels, and so must not go with them."""
     # On Ubuntu, the headers have a package for all flavours: linux-headers-7.0.0-9.
@@ -508,10 +588,52 @@ def other_changes(manager, changes, old):
     return [change for change in changes if not belongs_to(change, [*old, *shared])]
 
 
+def kernel_owners(manager):
+    """Not every file is there everywhere, so an error code only means that one is missing."""
+    files = [file.format(running_kernel()) for file in OWN_FILES]
+    return read_owners(manager, look([*OWNER_QUERIES[manager], *files])[1])
+
+
 def guard_kernels(manager, changes):
-    if lost_kernels(manager, changes)[0]:
-        output = installed_kernels(manager)
-        check_kernels(manager, changes, output, running_kernel(), boot_files)
+    lost, new = lost_kernels(manager, changes)
+    if any(change.startswith("- ") for change in changes):
+        output = installed_kernels(manager) if lost else ""
+        owners = kernel_owners(manager)
+        check_kernels(manager, changes, output, running_kernel(), boot_files, owners)
+    check_boot_room(len(new), running_kernel())
+
+
+def change_and_check(argv, planned):
+    """Change packages, and look afterwards whether the computer can still start."""
+    manager = package_manager()
+    running = running_kernel()
+    before = boot_files(running)
+    new = lost_kernels(manager, planned)[1]
+    text, problem = "", None
+    try:
+        text = change_packages(argv)
+    except Failed as error:
+        problem = error
+    damaged = [] if before <= boot_files(running) else [running]
+    unknown = []
+    if new:
+        own = read_kernels(manager, installed_kernels(manager))
+        # After a failure, a new one that didn't come at all is no danger.
+        there = [release for release in sorted(new) if release in own]
+        damaged += [release for release in there if not is_whole(release, running, boot_files)]
+        unknown = [] if problem else sorted(new - own.keys())
+    if damaged:
+        raise Failed(
+            # Last, because the start of a long text can be cut.
+            f"{problem or text}\nDON'T RESTART YET. The kernel {', '.join(damaged)} is incomplete, "
+            f"so the computer might not start. A full {BOOT} can be the reason."
+        )
+    if problem:
+        raise problem
+    if unknown:
+        # A variant, or one that somebody else made. Its files can have other names.
+        text += f"\nNOT CHECKED: whether the new kernel {', '.join(unknown)} is complete."
+    return text
 
 
 def remove_kernels(releases, changes):
