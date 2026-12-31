@@ -43,10 +43,13 @@ from .system_packages import (
     as_changes,
     check_plan,
     installed_packages,
+    is_own,
     package_manager,
     preview,
     some,
+    waiting_note,
     where_from,
+    why_failed,
 )
 
 MAX_LISTED = 60
@@ -73,8 +76,45 @@ def planned_updates(
     options = [*options, *(["--refresh"] if fresh and manager == "dnf" else [])]
     try:
         return preview(manager, "upgrade", options=options, timeout=LISTS_TIMEOUT)
-    except NothingToDo:
-        raise NothingToDo("There are no updates for the system's packages.") from None
+    except NothingToDo as error:
+        start = "There are no updates for the system's packages"
+        end = f" that can be installed now. {error.note}" if error.note else "."
+        raise NothingToDo(f"{start}{end}", error.note) from None
+
+
+def _short(version: str) -> str:
+    """Without what is the same for nearly every package, so that a line isn't wrapped."""
+    return re.sub(r"\.(?:x86_64|noarch)(?=,|$)", "", re.sub(r"(^|, )0:", r"\1", version))
+
+
+def _shown(plan: Preview) -> str:
+    """The plan in one short line per package, with what isn't an ordinary update first."""
+    parts: dict[str, list[str]] = {}
+    for gone in sorted(plan.removed, key=lambda each: bool(each.replaced_by)):
+        old = f"{gone.name} {_short(gone.version)}".strip()
+        if gone.replaced_by:
+            parts.setdefault("Replaced by another package:", []).append(
+                f"{old} -> {gone.replaced_by}"
+            )
+        else:
+            parts.setdefault("REMOVED:", []).append(old)
+    for new in (True, False):
+        for each in plan.incoming:
+            if new is bool(each.old):
+                continue
+            old = f"{_short(each.old)} -> " if each.old else ""
+            # In quotes, because whoever runs a source for apt writes its label.
+            source = "" if is_own(each.source) else f", from {json.dumps(each.source)}"
+            parts.setdefault("New packages:" if new else "Updates:", []).append(
+                f"{each.name} {old}{_short(each.version)}{source}"
+            )
+    for waiting in plan.waiting:
+        parts[f"NOT updated now: {waiting.why}."] = list(waiting.names)
+    if plan.remarks:
+        parts["Also from the package manager:"] = list(plan.remarks)
+    return "\n".join(
+        line for title, rows in parts.items() for line in (title, *(f"  {row}" for row in rows))
+    )
 
 
 def _count(plan: Preview) -> str:
@@ -93,7 +133,7 @@ def _asked_to_restart() -> tuple[bool | None, list[str], str]:
             [answer] = json.loads(result.stdout)
             needed, packages = answer["reboot_required"], answer.get("packages", [])
         except (ValueError, KeyError, TypeError, AttributeError):
-            return None, [], f"dnf could not say it. {result.note}".strip()
+            return None, [], f"dnf could not say it. {why_failed(result)}".strip()
         if not isinstance(needed, bool) or not isinstance(packages, list):
             return None, [], "dnf gave no clear answer."
         names = [each.get("name") if isinstance(each, dict) else each for each in packages]
@@ -243,9 +283,12 @@ def update_system(reason: str) -> Change:
     plan, left_out = _system_plan(manager, fresh=True)
     check_update(manager, as_changes(plan), bool(left_out))
     guard_kernels(manager, as_changes(plan))
-    ordinary = [package.name for package in plan.removed]
-    important = [name for name in ordinary if IMPORTANT.fullmatch(name)]
-    explanation = f"Installs updates for the system: {_count(plan)}."
+    important = [each.name for each in plan.removed if IMPORTANT.fullmatch(each.name)]
+    # A package with a new name is nothing unusual, and a warning each time would not be read.
+    renamed = [each for each in plan.removed if each.replaced_by and each.name not in important]
+    ordinary = [each.name for each in plan.removed if each not in renamed]
+    size = f"{plan.download} to download" if plan.download else "size of the download NOT KNOWN"
+    explanation = f"Installs updates for the system: {_count(plan)}, {size}."
     if source := where_from(manager, plan.incoming):
         explanation += f" {source}"
     explanation += _new_kernel(manager, plan, left_out)
@@ -253,6 +296,11 @@ def update_system(reason: str) -> Change:
         explanation += f" It also REMOVES something else: {some(set(ordinary))}."
     if important:
         explanation += f" The system depends on {', '.join(important)}."
+    if renamed:
+        listed = [f"{each.name} is replaced by {each.replaced_by}" for each in renamed]
+        explanation += f" {some(set(listed))}."
+    if note := waiting_note(plan.waiting, plan.silent):
+        explanation += f" {note}"
     explanation += (
         " This can take long. Don't turn the computer off meanwhile. Closing Tuxly doesn't stop it."
     )
@@ -305,7 +353,7 @@ def update_system(reason: str) -> Change:
         needs_root=True,
         make=make,
         reason=reason,
-        details=plan.plan,
+        details=_shown(plan),
         log_details=True,
         needs_backup=bool(important),
     )
@@ -437,7 +485,7 @@ def flatpak_updates() -> list[FlatpakUpdate]:
         command = ["flatpak", "remote-ls", scope, "--updates", "--all", UPDATE_COLUMNS]
         result = run_command(command, LISTS_TIMEOUT)
         if result.returncode != 0:
-            raise ToolFailed(f"Updates of Flatpaks can't be listed. {result.note}")
+            raise ToolFailed(f"Updates of Flatpaks can't be listed. {why_failed(result)}")
         for entry in ENTRY.split(result.stdout):
             if entry.strip() and (update := _read_update(scope, entry, installed)):
                 found.append(update)
@@ -647,6 +695,8 @@ def _system_updates() -> str:
     lines = [f"{_count(plan)}: {_names([each.name for each in plan.incoming])}."]
     if kernels := _new_kernel(manager, plan, left_out):
         lines.append(kernels.strip())
+    if note := waiting_note(plan.waiting, plan.silent):
+        lines.append(note)
     if plan.removed:
         lines.append(f"Would also be removed: {_names([each.name for each in plan.removed])}.")
     return "\n".join(lines) + age

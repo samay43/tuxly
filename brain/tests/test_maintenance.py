@@ -134,13 +134,13 @@ def test_the_card_of_an_update_says_what_matters(computer, helper_requests):
         KEEP_ALL,
         "--refresh",
     ]
-    assert change.needs_root and change.risk == "high"
+    assert change.needs_root and change.risk == "medium"
     # The whole plan, not a part of it.
     assert "ImageMagick" in change.details and "oldnet" in change.details
     for text in (
         f"a new kernel, {NEW}, which needs a restart",
         "The kernels that are installed now all stay",
-        "REMOVES something else: oldnet.",
+        "oldnet is replaced by newnet.",
         "Closing Tuxly doesn't stop it",
     ):
         assert text in change.explanation
@@ -266,6 +266,156 @@ def test_nothing_to_update(computer):
     with pytest.raises(ToolFailed, match="No network"):
         plan("update_system")
     assert "Not known." in run_tool("maintenance_check", {"area": "updates"}).text
+
+
+# As apt-get prints them on Ubuntu. A long list goes on in the next line.
+APT_WAITS = """\
+Calculating upgrade...
+The following upgrades have been deferred due to phasing:
+  gnome-shell gnome-shell-common
+  mutter
+The following packages have been kept back:
+  libssl3t64 openssl
+"""
+# As dnf5 prints them on Fedora 45, with glibc-common left out on purpose.
+DNF_SKIPS = """\
+Package Arch   Version     Repository      Size
+Skipping packages with broken dependencies:
+ glibc  x86_64 0:2.44-3.fc45 updates    6.6 MiB
+
+Nothing to do.
+"""
+# A source that may be missing, and doesn't answer. dnf ends without an error then.
+DNF_NO_ANSWER = """\
+Updating and loading repositories:
+ Fedora 45 - x86_64                     100% | 120.0 KiB/s |  30.0 KiB |  00m00s
+ RPM Fusion for Fedora 45 - Free        ???% |   0.0   B/s |  -1.0   B |  ?     \n
+>>> Curl error (7): Could not connect to server for https://mirrors.rpmfusion.org/metalink
+Repositories loaded.
+"""
+
+
+@pytest.mark.parametrize(
+    ("manager", "out", "err", "texts"),
+    [
+        (
+            "apt-get",
+            f"{APT_WAITS}0 upgraded, 0 newly installed, 0 to remove and 5 not upgraded.\n",
+            "",
+            [
+                "3 waiting: gnome-shell, gnome-shell-common, mutter (the distribution gives them",
+                "2 waiting: libssl3t64, openssl (apt keeps them back",
+                "That is normal",
+            ],
+        ),
+        ("dnf", DNF_SKIPS, "", ["1 waiting: glibc (dnf skips them", "That is normal"]),
+        (
+            "dnf",
+            "Nothing to do.\n",
+            DNF_NO_ANSWER,
+            ["NOT KNOWN whether there are more: no answer from RPM Fusion for Fedora 45 - Free."],
+        ),
+    ],
+)
+def test_no_updates_is_only_said_if_none_wait(computer, manager, out, err, texts):
+    computer.use(manager)
+    computer.commands.reply(manager, stdout=out, stderr=err)
+    with pytest.raises(ToolFailed, match="no updates .* that can be installed now") as error:
+        plan("update_system")
+    listed = run_tool("maintenance_check", {"area": "updates"}).text
+    for text in texts:
+        assert text in str(error.value) and text in listed
+
+
+def test_the_card_says_which_updates_wait(computer):
+    computer.use("apt-get")
+    simulated = APT_UPGRADE.partition("Remv")[0].partition("\n")[2]
+    warning = "W: Something that Tuxly doesn't know.\n"
+    computer.commands.reply("apt-get", "--simulate", stdout=APT_WAITS + warning + simulated)
+    computer.commands.reply("apt-cache", code=100)
+    change = plan("update_system")
+    assert "3 waiting: gnome-shell" in change.explanation
+    assert "size of the download NOT KNOWN" in change.explanation
+    lines = change.details.splitlines()
+    assert "  mutter" in lines and "  openssl" in lines and f"  {warning.strip()}" in lines
+    assert "  libc6 2.43-2ubuntu1 -> 2.43-2ubuntu1.1" in "\n".join(lines)
+    assert "2 waiting: libssl3t64" in run_tool("maintenance_check", {"area": "updates"}).text
+
+
+# From a real plan of dnf5 on Fedora 45, but shorter.
+DNF_RENAMED = """\
+Package                Arch   Version             Repository     Size
+Upgrading:
+ 7zip                  x86_64 0:26.07-1.fc45      updates     3.3 MiB
+   replacing 7zip      x86_64 0:26.06-1.fc45      updates     3.3 MiB
+ mesa-libGL            i686   0:26.2-1.fc45       rpmfusion-free-updates 1 MiB
+   replacing mesa-libGL i686  0:26.1-1.fc45       updates       1 MiB
+Installing dependencies:
+ thrift0.25            x86_64 0:0.25.0-3.fc45     updates     5.6 MiB
+   replacing thrift    x86_64 0:0.24.0-1.fc45     fedora      5.5 MiB
+
+Transaction Summary:
+ Installing:         1 package
+"""
+SIZES = "Total size of inbound packages is 675 MiB. Need to download 675 MiB.\n"
+
+
+def test_a_package_with_a_new_name_is_not_a_removal(computer, monkeypatch):
+    monkeypatch.setattr(system_packages, "_release", lambda: {"ID": "fedora", "NAME": "Fedora"})
+    computer.commands.reply(
+        "dnf", "--assumeno", "upgrade", stdout=DNF_RENAMED, stderr=SIZES, code=1
+    )
+    change = plan("update_system")
+    assert change.risk == "medium" and "REMOVES" not in change.explanation
+    assert "thrift is replaced by thrift0.25." in change.explanation
+    # At the start, before anything long.
+    assert change.explanation.startswith(
+        "Installs updates for the system: 3 packages, 675 MiB to download."
+    )
+    assert change.details.splitlines() == [
+        "Replaced by another package:",
+        "  thrift 0.24.0-1.fc45 -> thrift0.25",
+        "New packages:",
+        "  thrift0.25 0.25.0-3.fc45",
+        "Updates:",
+        "  7zip 26.06-1.fc45 -> 26.07-1.fc45",
+        '  mesa-libGL 26.1-1.fc45.i686 -> 26.2-1.fc45.i686, from "rpmfusion-free-updates"',
+    ]
+    # Really gone, without anything in its place.
+    gone = DNF_RENAMED.replace(
+        "\nTransaction", "Removing:\n player x86_64 0:1-1.fc45 fedora 1 MiB\n\nTransaction"
+    )
+    computer.commands.reply("dnf", "--assumeno", "upgrade", stdout=gone, code=1)
+    change = plan("update_system")
+    assert change.risk == "high" and "REMOVES something else: player." in change.explanation
+    assert change.details.splitlines()[:2] == ["REMOVED:", "  player 1-1.fc45"]
+    # Something that the system needs is a different matter, whatever takes its place.
+    needed = DNF_RENAMED.replace("replacing thrift ", "replacing sudo ")
+    computer.commands.reply("dnf", "--assumeno", "upgrade", stdout=needed, code=1)
+    change = plan("update_system")
+    assert change.risk == "high" and "REMOVES something else: sudo" in change.explanation
+
+
+def test_no_internet_is_one_sentence(computer):
+    """dnf repeats the same line for each try, which would fill all that the model may read."""
+    curl = "Curl error (7): Could not connect to server for https://mirrors.fedoraproject.org/x"
+    last = f'Failed to download metadata (metalink: "x") for repository "updates": {curl}'
+    errors = f">>> {curl}\n" * 60 + last
+    computer.commands.reply("dnf", "--assumeno", "upgrade", stderr=errors, code=1)
+    computer.commands.reply("dnf", "needs-restarting", stderr=errors, code=1)
+    with pytest.raises(ToolFailed) as error:
+        plan("update_system")
+    for text in (str(error.value), updates.restart_note()):
+        assert "can't be downloaded. Is there an internet connection? Failed to" in text
+        assert len(text) < 500
+    _flatpak(computer)
+    offline = (
+        "error: Unable to load summary from remote flathub: While fetching "
+        "https://dl.flathub.org/repo/summary.idx: [7] Could not connect to server"
+    )
+    computer.commands.reply("flatpak", "remote-ls", stderr=offline, code=1)
+    with pytest.raises(ToolFailed, match="Is there an internet connection"):
+        plan("update_flatpaks")
 
 
 def test_an_update_whose_kernels_are_not_known_was_still_made(computer):
