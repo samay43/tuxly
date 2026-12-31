@@ -58,6 +58,8 @@ def test_flatpak_knows_the_columns(ran):
     for argv in (
         ["remote-ls", "--user", "--updates", "--columns=ref,origin,commit,download-size"],
         ["list", "--user", "--columns=ref,active"],
+        # Not asked for a place without any apps, as here.
+        ["pin", "--user"],
     ):
         assert run_command(["flatpak", *argv]).returncode == 0
     broken = run_command(["flatpak", "list", "--user", "--columns=ref,tuxly-gone"])

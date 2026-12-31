@@ -97,6 +97,10 @@ def unused_runtimes() -> list[Runtime]:
             if len(fields) != 3 or not REF.fullmatch(fields[0]):
                 raise ToolFailed("The installed Flatpaks can't be listed: the answer is not clear.")
             rows.append((scope, *fields))
+        if not any(row[0] == scope for row in rows):
+            # Nothing to remove. Flatpak would even want to set up this place first.
+            pins[scope] = []
+            continue
         result = run_command(["flatpak", "pin", scope])
         if result.returncode != 0:
             raise ToolFailed(f"The runtimes that have to stay can't be listed. {result.note}")

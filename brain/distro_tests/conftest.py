@@ -122,12 +122,14 @@ def own_folders(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def helper():
+def helper(own_folders):
     """The program that makes changes as root. Here it is only a module, without any rights."""
     source = Path(__file__).parent.parent / "helper" / "tuxly_helper.py"
     spec = importlib.util.spec_from_file_location("tuxly_helper", source)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    # It is root's own folder, which this user can't open, and dnf needs one.
+    module.ENVIRONMENT["HOME"] = str(own_folders)
     return module
 
 

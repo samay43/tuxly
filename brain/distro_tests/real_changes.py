@@ -178,15 +178,10 @@ def main() -> None:
     if FEDORA:
         sh("dnf", "-y", "--setopt=keepcache=1", "install", "fakeroot")
     else:
-        sh(
-            "apt-get",
-            "-y",
-            "-o",
-            "APT::Keep-Downloaded-Packages=true",
-            "--download-only",
-            "install",
-            "fakeroot",
-        )
+        # Again, because the commands of the guide can have installed it already. The image is set
+        # up to throw downloads away.
+        keep = ("-o", "APT::Keep-Downloaded-Packages=true")
+        sh("apt-get", "-y", *keep, "--reinstall", "--download-only", "install", "fakeroot")
     before = cached()
     assert before, "Nothing was kept in the cache, so this would prove nothing."
     ask("clean_package_cache")

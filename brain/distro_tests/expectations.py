@@ -148,7 +148,7 @@ EXPECTED = (
     Expected(
         r"dnf needs-restarting --json",
         1,
-        r"\[\s*\{.*\"reboot_required\":\s*true.*\}\s*\]",
+        r"\[\s*\{[^{}]*\"reboot_required\":\s*true[^{}]*\}\s*\]",
         "it ends with an error code when a restart is needed, as after the setup of the container",
         always=False,
         on=("fedora",),
