@@ -97,10 +97,11 @@ export interface PlanProgress {
   undo: string;
 }
 
-/** A change, a plan or a step of one in the activity log. */
+/** A change, a reading, a plan or a step of one in the activity log. */
 export interface LoggedAction {
   id: string;
-  kind: "change" | "plan";
+  /** A `reading` changes nothing. It was asked about because the system wants the password. */
+  kind: "change" | "plan" | "reading";
   /** `running`: started, with no end so far. `unknown`: nobody saw how it ended. */
   state:
     | "waiting"

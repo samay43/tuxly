@@ -21,7 +21,7 @@ from .tools.redact import redact
 # As many as the window shows. The rest is in an export.
 RECENT = 30
 # Left out for the window: what only Tuxly needs, and what can be long.
-NOT_SENT = {"tool", "plan", "process", "status", "details", "lines_left_out"}
+NOT_SENT = {"tool", "plan", "process", "status", "details", "lines_left_out", "only_reads"}
 
 # Where the window can export to. The terminal can write anywhere.
 FOLDERS = {"home": "", "documents": "Documents", "downloads": "Downloads"}
@@ -38,9 +38,21 @@ class FileExists(ExportError):
 # As text
 
 
+# For what only reads. It never has an end that leaves something behind.
+READING = {
+    "declined": "Not approved: a no, or no answer in time. Nothing was read",
+    "stopped": "Stopped before it was started. Nothing was read",
+    "done": "Approved and read",
+    "failed": "Approved, but it could not be read",
+    "unknown": "Approved and started. How it ended is not known, but it only reads",
+}
+
+
 def describe_state(action: Action) -> str:
     """How it went, in words that claim no more than what is known."""
     entry = action.entry
+    if entry.only_reads and action.state in READING:
+        return READING[action.state]
     match action.state:
         case "waiting":
             return "Waiting for its turn"
@@ -114,7 +126,9 @@ def _lines(action: Action, title: str, indent: str) -> Iterable[str]:
 def as_text(actions: Sequence[Action]) -> str:
     lines: list[str] = []
     for action in actions:
-        kind = f"Plan with {len(action.steps)} steps" if action.steps else "Change"
+        kind = "Reading" if action.entry.only_reads else "Change"
+        if action.steps:
+            kind = f"Plan with {len(action.steps)} steps"
         lines += _lines(action, f"{_time(action.entry.asked_at)}  {kind}", "")
         for step in action.steps:
             text = step.entry.action
@@ -131,9 +145,9 @@ def as_text(actions: Sequence[Action]) -> str:
 def export_text(actions: Sequence[Action]) -> str:
     # Hidden again, because Tuxly may know more kinds of secrets now than when this was saved.
     return redact(
-        "Tuxly's activity log: what it asked to change on this computer, newest first.\n"
+        "Tuxly's activity log: what it asked you to approve on this computer, newest first.\n"
         f"Exported on {datetime.now().astimezone():%Y-%m-%d %H:%M:%S %Z}. "
-        f"Tuxly keeps the last {MAX_ACTIONS} changes and plans.\n"
+        f"Tuxly keeps the last {MAX_ACTIONS} of them.\n"
         "Text that looks like a password, token or key is hidden, but Tuxly can't recognise every "
         "secret. Read this before you share it.\n\n"
         f"{as_text(actions) or 'Nothing yet.'}\n"
@@ -229,7 +243,7 @@ def _new_name() -> str:
 def _as_json(action: Action) -> dict[str, Any]:
     entry = action.entry
     values = {name: value for name, value in vars(entry).items() if name not in NOT_SENT}
-    kind = "plan" if action.steps else "change"
+    kind = "plan" if action.steps else "reading" if entry.only_reads else "change"
     return {
         **values,
         "kind": kind,

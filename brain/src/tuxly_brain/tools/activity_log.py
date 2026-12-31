@@ -47,6 +47,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
             explanation TEXT NOT NULL,
             risk TEXT,
             needs_root INTEGER NOT NULL,
+            only_reads INTEGER NOT NULL,
             reason TEXT NOT NULL,
             details TEXT NOT NULL,
             lines_left_out INTEGER NOT NULL,
@@ -145,6 +146,8 @@ class Entry:
     explanation: str = ""
     risk: str | None = None
     needs_root: bool = False
+    # Asked about because the system wants the password for it, but it changes nothing.
+    only_reads: bool = False
     reason: str = ""
     details: str = ""
     # Lines that the person saw and that are not saved, because they can be the content of a file.
@@ -333,7 +336,7 @@ def load(limit: int = -1) -> list[Action]:
 
 def _entry(row: tuple[object, ...]) -> Entry:
     values = dict(zip(COLUMNS, row, strict=True))
-    for name in ("needs_root", "nothing_done", "stopped", "confirmed"):
+    for name in ("needs_root", "only_reads", "nothing_done", "stopped", "confirmed"):
         if values[name] is not None:
             values[name] = bool(values[name])
     return Entry(**values)  # type: ignore[arg-type]
@@ -407,7 +410,7 @@ class Recorded:
     def set(self, **values: object) -> None:
         with self.recording.lock:
             entry = replace(self.entry, **values)  # type: ignore[arg-type]
-            if entry.nothing_done or entry.status in NOTHING_CHANGED:
+            if entry.only_reads or entry.nothing_done or entry.status in NOTHING_CHANGED:
                 # Whoever sets it, and in whatever order: what is there now is the user's own.
                 entry = replace(entry, undo="", old_version="")
             self.recording.entries[self.index] = entry
@@ -419,6 +422,7 @@ class Recorded:
             explanation=change.explanation,
             risk=change.risk,
             needs_root=change.needs_root,
+            only_reads=change.only_reads,
             reason=change.reason,
             details=change.details if change.log_details else "",
             lines_left_out=0 if change.log_details else len(change.details.splitlines()),

@@ -1,6 +1,7 @@
 """The activity log, from the tools to the file, the terminal and the window's endpoints."""
 
 import asyncio
+import json
 import os
 import signal
 import sqlite3
@@ -37,7 +38,9 @@ from tuxly_brain.tools import (
     ChangeTool,
     ToolFailed,
     ToolRefused,
+    disk_health,
     memory_store,
+    root_helper,
     use_tool,
 )
 from tuxly_brain.tools.activity_log import (
@@ -128,6 +131,73 @@ def lock(monkeypatch):
     take.release = release
     yield take
     release()
+
+
+# What only reads, and is asked about because it needs the password
+
+
+@pytest.fixture
+def reading(monkeypatch):
+    """The health of a disk, with an answer that a test can choose, and no real disk behind it."""
+    monkeypatch.setattr(disk_health, "is_there", lambda program: True)
+    monkeypatch.setattr(disk_health, "check_helper", lambda action: None)
+    monkeypatch.setattr(disk_health, "_disks", lambda: {"sda": {}})
+
+    def read(helper=None, user=None):
+        message = json.dumps({"exit_status": 0, "report": {"smart_status": {"passed": True}}})
+        monkeypatch.setattr(
+            disk_health, "ask_helper", helper or (lambda *_, **__: root_helper.Reply(message))
+        )
+        user = user or User()
+        arguments = {"disk": "sda", "reason": "You asked for it."}
+        return asyncio.run(use_tool("disk_health", arguments, user.approve, user.report))
+
+    return read
+
+
+def is_only_a_reading(client):
+    """In the terminal, in an export and in the window."""
+    action = only()
+    assert action.entry.only_reads and action.undo == action.entry.old_version == ""
+    [sent] = client.get("/activity").json()["actions"]
+    assert sent["kind"] == "reading" and sent["undo"] == "" and "only_reads" not in sent
+    text = activity.as_text([action])
+    assert "  Reading\n" in text and "read" in sent["summary"]
+    # The explanation of the tool says that it changes nothing.
+    assert "change" not in text.replace(action.entry.explanation, "").lower()
+    return action.state
+
+
+def test_a_reading_is_logged_and_never_called_a_change(reading, client):
+    assert not reading().is_error
+    assert is_only_a_reading(client) == "done"
+    assert activity.describe_state(only()) == "Approved and read"
+    assert "/dev/sda" in only().entry.command and only().entry.result
+
+
+@pytest.mark.parametrize("error", [ToolFailed("No."), NothingDone("No."), ToolRefused("No.")])
+def test_a_reading_that_failed(reading, client, error):
+    assert reading(lambda *_, **__: fail(error)()).is_error
+    assert is_only_a_reading(client) == "failed" and only().entry.nothing_done
+
+
+def test_a_no_to_a_reading(reading, client):
+    assert reading(user=User("smartctl")).is_error
+    assert is_only_a_reading(client) == "declined"
+
+
+def test_a_reading_that_can_not_be_logged(reading, client, lock):
+    result = reading(user=User(before=lock))
+    lock.release()
+    assert result.is_error and "Nothing was read, because" in result.text
+
+
+@pytest.mark.parametrize("status", ["started", "unknown", "stopped", "done", "failed"])
+def test_a_reading_never_has_an_undo(status, client):
+    recorded = record_change("disk_health")
+    recorded.set(only_reads=True, status=status, process="", undo="delete it", old_version="/a")
+    recorded.recording.save()
+    is_only_a_reading(client)
 
 
 # Every way a change can end

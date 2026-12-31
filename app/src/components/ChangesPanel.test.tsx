@@ -123,6 +123,15 @@ test("a decision, a result and the end of the answer each load the log again", (
   expect(seen.size).toBe(5);
 });
 
+test("a reading is never called a change", () => {
+  const reading = change({ kind: "reading", summary: "Approved and read" });
+  expect(markOf(reading).text).toBe("Read");
+  expect(markOf(change({ kind: "reading", state: "failed" })).text).toBe("Failed");
+  const html = render(reading);
+  expect(html).toContain("Approved and read.");
+  expect(html).not.toMatch(/>[^<]*[Cc]hange/);
+});
+
 test("titles", () => {
   expect(titleOf(change({}))).toBe(CHANGE.command);
   expect(titleOf(change({ step: 2, action: "create a folder" }))).toBe("2. create a folder");

@@ -152,7 +152,7 @@ interface ChangesPanelProps {
   revision: string;
 }
 
-/** The activity log: what Tuxly asked to change, also in earlier chats. */
+/** The activity log: what Tuxly asked the user to approve, also in earlier chats. */
 export function ChangesPanel({ connection, revision }: ChangesPanelProps) {
   const [actions, setActions] = useState<LoggedAction[] | null>(null);
   const [problem, setProblem] = useState("");
@@ -198,7 +198,7 @@ export function ChangesPanel({ connection, revision }: ChangesPanelProps) {
           <Icon name="refresh" size={14} />
         </button>
       </div>
-      <p className="card-note">What Tuxly asked to change, also in earlier chats</p>
+      <p className="card-note">What Tuxly asked you to approve, also in earlier chats</p>
       {problem && (
         <p className="card-empty change-problem" role="alert">
           {revealHidden(problem)}

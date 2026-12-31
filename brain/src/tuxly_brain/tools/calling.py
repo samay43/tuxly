@@ -79,12 +79,13 @@ async def tell(report: Report | None, event: ChangeEnded | PlanStep) -> None:
 
 def begin(recorded: Recorded) -> None:
     """Log that this starts now. Raises NothingDone if it must not."""
+    nothing = "Nothing was read" if recorded.entry.only_reads else "Nothing was changed"
     if not recorded.begin():
-        raise NothingDone("Stopped before it was started. Nothing was changed.")
+        raise NothingDone(f"Stopped before it was started. {nothing}.")
     recording = recorded.recording
     if not recording.save() and recording.is_in_log:
         # Otherwise the log would go on saying that nobody has decided yet.
-        problem = f"Nothing was changed, because this can't be logged. {recording.problem}."
+        problem = f"{nothing}, because this can't be logged. {recording.problem}."
         recorded.end("failed", problem, nothing_done=True)
         raise NothingDone(problem)
 
@@ -134,7 +135,7 @@ def _make(change: Change, recorded: Recorded) -> str:
         raise
     except (ToolInputError, ToolRefused, ToolFailed) as error:
         # A refusal comes from a last look before the change.
-        nothing_done = isinstance(error, NothingDone | ToolRefused)
+        nothing_done = change.only_reads or isinstance(error, NothingDone | ToolRefused)
         recorded.end("failed", explain(error), nothing_done=nothing_done)
         raise
     except BaseException:

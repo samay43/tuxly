@@ -52,7 +52,7 @@ flowchart TD
 
 **Conversation.** What was said and checked in one chat, so that follow-ups such as "install it" work. Tuxly keeps it itself, so it works the same with every backend. Each question is sent with the earlier messages, answers and tool results, up to about 80,000 characters. When a chat gets longer, the tool results of older messages are shortened first, then the oldest messages are left out. The newest ones always stay. A backend whose model can read less sets a lower limit with `history_limit`. Secrets are hidden as in any tool result, and earlier results are marked as data, not as instructions.
 
-**Activity log.** Another SQLite file, `~/.local/share/tuxly/activity.db`, with every change that Tuxly asked about. [The activity log](#the-activity-log) explains it.
+**Activity log.** Another SQLite file, `~/.local/share/tuxly/activity.db`, with everything that Tuxly asked the user to approve. [The activity log](#the-activity-log) explains it.
 
 **Saved chats.** The chats of the window, in a file of their own. [Saved chats](#saved-chats) says what is in it.
 
@@ -68,7 +68,7 @@ flowchart TD
 |---|---|
 | `GET /health` | Says that the server is up, with its version |
 | `GET /system` | Reads system details directly, without a model, and returns them as data |
-| `GET /activity` | Returns the last 30 changes and plans from the [activity log](#the-activity-log) |
+| `GET /activity` | Returns the last 30 entries of the [activity log](#the-activity-log) |
 | `POST /activity/export` | Writes the whole log to a text file |
 | `GET /notice` | Returns what the user has to confirm before the first question |
 | `POST /notice/{id}` | Confirms it |
@@ -110,7 +110,7 @@ A detail that can't be read is `null`. `used_percent` is the number `df` shows. 
 | Field | Meaning |
 |---|---|
 | `id` | Stays the same |
-| `kind` | `change` or `plan` |
+| `kind` | `change`, `plan`, or `reading` for something that changes nothing |
 | `state` | See the table in [The activity log](#the-activity-log) |
 | `summary` | The state in a sentence, for people |
 | `goal`, `reason` | Written by the model |
@@ -513,6 +513,8 @@ If Tuxly or the computer stops in between, the entry says how far it got. Nothin
 | `waiting`, `not_run` | A step that the plan has not come to, or never came to |
 
 A plan has an entry, and so does each of its steps from the beginning. For a step, the log also has what Tuxly's check found and how to undo it. If the answer is stopped while a change is being made, the change goes on, and its real end is saved. An entry that says that nothing was changed never has an undo, because what is there now is the user's own. If the end is not certain, the undo starts with a warning to look first. A request that Tuxly refuses before asking, for example because of a wrong package name, is not in the log, because nobody was asked and nothing was going to happen.
+
+**What only reads.** The health of a disk is logged too, because the user is asked about it and gives their password for it. Such an entry has `only_reads`. It says "read" and never that something was changed, and it never has an undo.
 
 **When it can't be saved**, for example on a full disk:
 

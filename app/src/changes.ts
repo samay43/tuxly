@@ -15,7 +15,7 @@ export function markOf(action: LoggedAction): Mark {
     case "done":
       return action.confirmed === false
         ? { icon: "warning", text: "Not confirmed", tone: "warn" }
-        : { icon: "check", text: "Done", tone: "ok" };
+        : { icon: "check", text: action.kind === "reading" ? "Read" : "Done", tone: "ok" };
     case "failed":
       return { icon: "cross", text: "Failed", tone: "bad" };
     case "partial":
