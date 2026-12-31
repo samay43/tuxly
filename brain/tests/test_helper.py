@@ -36,7 +36,17 @@ def helper(monkeypatch):
         module.calls.append(argv)
         return "done"
 
+    module.previews = []
+    module.planned = ""
+
+    def look(argv, timeout=0):
+        """Only for the package manager's answer to what would change."""
+        module.previews.append(argv)
+        return 0, module.planned, ""
+
     monkeypatch.setattr(module, "run", run)
+    monkeypatch.setattr(module, "look", look)
+    monkeypatch.setattr(module, "change_packages", run)
     monkeypatch.setattr(module, "log", module.logged.append)
     monkeypatch.setattr(module, "find_program", lambda name: name == "dnf")
     return module
@@ -87,6 +97,7 @@ def test_apt_only_gets_names_that_exist(helper, monkeypatch):
         return "vlc\nvlc-bin"
 
     monkeypatch.setattr(helper, "run", run)
+    monkeypatch.setattr(helper, "change_packages", run)
     ask(helper, "install_packages", packages=["vlc"])
     ask(helper, "remove_packages", packages=["vlc"])
     ask(helper, "rebuild_boot_menu")
@@ -112,15 +123,15 @@ def test_apt_only_gets_names_that_exist(helper, monkeypatch):
         "[]",
         "5",
         "[" * 100_000,
-        '{"version": 3}',
-        '{"version": 3, "action": "run", "command": "id"}',
-        '{"version": 3, "action": "shell"}',
-        '{"version": 3, "action": ["reload_services"]}',
-        '{"version": 3, "action": "handle"}',
-        '{"version": 3, "action": "reload_services", "extra": 1}',
-        '{"version": 3, "action": "rebuild_boot_menu", "output": "/etc/passwd"}',
-        '{"version": 3, "action": "install_packages"}',
-        '{"version": 3, "action": "install_packages", "packages": ["vlc"], "options": ["-x"]}',
+        '{"version": 4}',
+        '{"version": 4, "action": "run", "command": "id"}',
+        '{"version": 4, "action": "shell"}',
+        '{"version": 4, "action": ["reload_services"]}',
+        '{"version": 4, "action": "handle"}',
+        '{"version": 4, "action": "reload_services", "extra": 1}',
+        '{"version": 4, "action": "rebuild_boot_menu", "output": "/etc/passwd"}',
+        '{"version": 4, "action": "install_packages"}',
+        '{"version": 4, "action": "install_packages", "packages": ["vlc"], "options": ["-x"]}',
     ],
 )
 def test_unknown_requests_are_refused(helper, request_text):
@@ -201,7 +212,7 @@ def test_odd_reports_say_nothing(helper, smartctl, output):
 
 
 def test_another_version_is_reported(helper):
-    for version in (0, 1, 2, 4, None, "3"):
+    for version in (0, 1, 3, 5, None, "4"):
         reply = helper.handle(json.dumps({"version": version, "action": "reload_services"}))
         assert reply["status"] == "outdated"
     assert helper.calls == []
