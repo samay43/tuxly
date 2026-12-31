@@ -543,6 +543,8 @@ def test_only_unused_runtimes_are_removed_by_their_exact_name(computer):
     command = ["flatpak", "uninstall", "--system", "--noninteractive", "--runtime", UNUSED]
     assert change.command == " ".join(command)
     assert change.details.strip() == f"1.0 GB  {UNUSED}, for all users"
+    # Nobody can see the apps that others have in their home folder.
+    assert "none of the apps for all users or for you uses" in change.explanation
     with pytest.raises(NotConfirmed, match="0 of 1 were removed. STILL THERE"):
         change.make()
     assert computer.asked("flatpak", "uninstall") == [command]

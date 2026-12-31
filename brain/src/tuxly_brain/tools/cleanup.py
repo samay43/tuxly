@@ -85,7 +85,7 @@ def _is_pinned(ref: str, patterns: Sequence[str]) -> bool:
 
 
 def unused_runtimes() -> list[Runtime]:
-    """Runtimes that no installed app needs. Raises ToolFailed if that isn't certain."""
+    """Runtimes that no app for all users or for this one needs. Raises ToolFailed if unsure."""
     rows = []
     pins: dict[str, list[str]] = {}
     for scope in SCOPES:
@@ -175,7 +175,7 @@ def list_cleanup() -> str:
             f"{human_size(_old_logs())} of old logs. The action keeps {human_size(LOGS_TO_KEEP)}."
         ),
     )
-    add("Flatpak runtimes that no installed app uses (flatpak_runtimes)", runtimes)
+    add("Flatpak runtimes that no app for all users or for you uses (flatpak_runtimes)", runtimes)
     parts.append(
         "The names in brackets are the actions of the tool maintenance. For ~/.cache, the user can "
         "delete the folder of one large app while that app is closed."
@@ -330,9 +330,10 @@ def remove_runtimes(reason: str) -> Change:
     ]
     system = any(each.scope == "--system" for each in unused)
     explanation = (
-        f"Removes {len(unused)} Flatpak runtime{'' if len(unused) == 1 else 's'} that no installed "
-        "app uses, with their translations. No app is removed. If an app needs one again, Flatpak "
-        "downloads it again."
+        f"Removes {len(unused)} Flatpak runtime{'' if len(unused) == 1 else 's'} that none of the "
+        "apps for all users or for you uses, with their translations. Apps that another user has "
+        "installed only for themselves can't be seen. No app is removed. If an app needs one "
+        "again, Flatpak downloads it again."
     )
     if system:
         explanation += (
@@ -457,7 +458,7 @@ def runtimes_removed() -> Effect:
             raise NotConfirmed(f"Still there: {some({each.ref for each in there})}.")
 
     return Effect(
-        action="remove the Flatpak runtimes that no app uses",
+        action="remove the Flatpak runtimes that no app for all users or for you uses",
         expected="they are gone",
         undo="install them again with `flatpak install`",
         check=check,
