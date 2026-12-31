@@ -20,6 +20,7 @@ from tuxly_brain.tools.disk_health import (
     COOL_DOWN,
     NO_PROMISE,
     NOT_KNOWN,
+    SAYS_LITTLE,
     explain,
 )
 from tuxly_brain.tools.redact import redact
@@ -106,6 +107,7 @@ def test_the_person_is_told_about_the_password_first(computer, monkeypatch):
     asked = answer(monkeypatch, "{}")
     result, (change,) = use(approved=False)
     assert result.is_error and asked == []
+    assert result.text.startswith("Nothing was read: the person said no")
     assert change.needs_root and change.only_reads and change.risk == "low"
     for part in (
         "sda (Disk, 1T)",
@@ -408,6 +410,30 @@ def test_a_disk_with_its_report_turned_off_that_calls_itself_healthy():
     text = explain(SHOWN, 0, report)
     assert text.startswith(f"No warning signs on {SHOWN} in what could be read.")
     assert "turned off, so it can miss problems" in text
+
+
+@pytest.mark.parametrize(
+    ("code", "report"),
+    [
+        (4, HEALTHY),
+        (0, {"smart_status": {"passed": True}}),
+        (0, HEALTHY | {"smart_support": {"available": True, "enabled": False}}),
+        (0, attribute(197, "Current_Pending_Sector", "20000000")),
+    ],
+)
+def test_an_incomplete_report_is_no_good_sign(code, report):
+    text = explain(SHOWN, code, report)
+    assert "incomplete" in text and SAYS_LITTLE in text
+    assert "good sign" not in text
+    assert "good sign" in explain(SHOWN, 0, HEALTHY)
+
+
+@pytest.mark.parametrize(("code", "advice"), [(8, BACKUP_NOW), (128, BACKUP_SOON)])
+def test_the_backup_comes_before_what_is_missing(code, advice):
+    report = {"smart_support": {"available": True, "enabled": False}}
+    text = explain(SHOWN, code, report)
+    assert text.index(advice) < text.index("incomplete") < text.index("turned off")
+    assert SAYS_LITTLE not in text and "good sign" not in text
 
 
 def test_the_text_about_usb_needs_a_disk_that_was_not_opened():

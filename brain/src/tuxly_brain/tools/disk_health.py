@@ -38,10 +38,12 @@ BACKUP_SOON = (
     "Back up the important files on it soon. This doesn't mean that it will fail, but the risk is "
     "higher. Check it again in a week or two: if the numbers rise, replace it."
 )
+# Only for a complete report. SAYS_LITTLE is for all others without a bad sign.
 NO_PROMISE = (
     "That is a good sign, but no promise: some disks fail without any warning. So keep a backup in "
     "any case."
 )
+SAYS_LITTLE = "So this says little about its health. Keep a backup in any case."
 COOL_DOWN = (
     "The temperature alone says little about the disk itself, but too much heat wears it out. "
     "Clean the vents and fans, don't cover the computer, let it cool down, and then check again. "
@@ -332,15 +334,18 @@ def explain(shown: str, code: int, report: dict[str, Any]) -> str:
     elif findings.heat:
         result, advice = f"The temperature of {shown} is not right.", []
     elif incomplete:
-        result, advice = f"No warning signs on {shown} in what could be read.", [NO_PROMISE]
+        result, advice = f"No warning signs on {shown} in what could be read.", []
     else:
         result, advice = f"No warning signs on {shown}.", [NO_PROMISE]
     if findings.heat:
         advice.append(COOL_DOWN)
+    # After the advice, because a backup is more urgent.
     if incomplete:
-        advice.insert(0, "Some of its data is missing or not clear, so this is incomplete.")
+        advice.append("Some of its data is missing or not clear, so this is incomplete.")
     if is_off:
-        advice.insert(1, TURNED_OFF)
+        advice.append(TURNED_OFF)
+    if incomplete and not bad:
+        advice.append(SAYS_LITTLE)
     return "\n".join([result, *_listed(bad), *advice, *also, *said])
 
 
