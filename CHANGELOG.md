@@ -6,6 +6,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Added
 
+- Find software by its everyday name, such as "VS Code" or "Zoom". Tuxly says where it comes from, why another source than the distribution is needed, and its version and size. This is the search of Flathub with a wider reach: `search_flathub` is now called `find_software`, and also looks in a short checked list and in the repositories of dnf or apt.
 - Use your own Claude API key instead of a login: set `ANTHROPIC_API_KEY`, or put it into a `.env` file in Tuxly's folder. Tuxly says before the first question what is sent and that your API account is charged, and the window waits until you confirm it. `TUXLY_API_MODEL` chooses another model.
 - Saved chats: the window lists your earlier chats, and you can read them again, continue or delete them. They are kept in a file on your computer that only you can read. Deleting a chat also removes its text from that file.
 - "Coming from Windows", a guide with five short chapters for programmers who are new to Linux: files, the terminal, installing software, permissions and dev tools. Its commands are run on Fedora and Ubuntu for every change.
@@ -13,7 +14,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 - Checks for sound, displays, Bluetooth and drivers. They name devices without a driver, and the package of your distribution that has missing firmware.
 - Name a Windows app, and Tuxly says what to use instead on Linux, how it differs, and installs the one you choose after you approve it. The suggestions come from a reviewed list of 70 common apps, and Tuxly says so when an app is not on it.
 - Read a project folder that you name in your question: Tuxly sees what kind of project it is, and whether its Python virtual environment is broken. It reads only manifest files such as `package.json` and `pyproject.toml`, never files with secrets, follows no links, and lists every file it read below the answer.
-- A reviewed list of 70 common Windows apps with Linux alternatives, how each one differs, and its exact package names. Tuxly doesn't use it in answers yet.
+- A reviewed list of 70 common Windows apps with Linux alternatives, how each one differs, and its exact package names.
 - Offline answers: with `--offline` or `TUXLY_OFFLINE=1`, `tuxly ask`, `tuxly chat` and `tuxly serve` use a model on your computer through Ollama. Nothing is sent to an online model. [Offline use](docs/offline.md) says which model, why, and what your computer needs.
 - Approve or deny changes in the window. A card in the chat shows the exact command, what it does, the model's reason and the risk, and stays there with what came of it. No answer within 10 minutes, Stop, or closing the window means no.
 - Plans for requests that need several changes, such as setting up a Python development environment, in the window and in the terminal. Tuxly shows all steps with their risk and how to undo them, asks before each one, checks that it worked, and stops at the first problem. What was done is saved as a note, with how to undo it.
@@ -35,6 +36,8 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Changed
 
+- Before an installation, the card says which packages don't come from the distribution itself, and shows the version and the size, also for apt and Flathub.
+- After installing or removing software, Tuxly looks at the list of installed packages or apps, and reports an error if nothing is different, even if the package manager reported none.
 - New config files and downloads get the permissions that your umask allows, instead of always being readable by other users.
 
 ### Fixed
