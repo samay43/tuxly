@@ -49,7 +49,7 @@ INTERNAL_ERROR = (
     "Something went wrong inside Tuxly. Try again, or restart Tuxly if it keeps failing."
 )
 # Never the error's own text, which has paths and other details. They go to the log.
-SETTINGS_PROBLEM = "Tuxly's memory can't be used. Run `tuxly memory show` to see why."
+SETTINGS_PROBLEM = "Tuxly's memory can't be used. Try again, or run `tuxly memory show` to see why."
 
 logger = logging.getLogger(__name__)
 
