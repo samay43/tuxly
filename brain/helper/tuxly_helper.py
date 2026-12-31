@@ -47,6 +47,10 @@ class Refused(Exception):
     """The request is not allowed."""
 
 
+class NoRoom(Refused):
+    """A new kernel doesn't fit."""
+
+
 class Failed(Exception):
     """The request is allowed, but didn't work."""
 
@@ -283,7 +287,7 @@ def make_changes(manager, arguments, changes, check=None, options=()):
     planned = preview(manager, ["--refresh", *arguments] if manager == "dnf" else arguments)
     require_same(planned, changes)
     if check:
-        check(manager, planned)
+        check(planned)
     guard_kernels(manager, planned)
     # From the lists of a moment ago, so that nothing newer can slip in.
     options = ["--setopt=cacheonly=metadata"] if manager == "dnf" else options
@@ -300,6 +304,12 @@ CHANGE = re.compile(r"[+-] [A-Za-z0-9][A-Za-z0-9+._:-]{0,255} [A-Za-z0-9+._:~^-]
 UPGRADE = {
     "dnf": ["--setopt=installonly_limit=0", "upgrade"],
     "apt-get": ["upgrade", "--with-new-pkgs"],
+}
+# For a computer whose /boot has no room for one more. Without its last option, apt leaves out what
+# would need a new package, and every version of the kernel is one.
+UPGRADE_WITHOUT_KERNEL = {
+    "dnf": ["--setopt=installonly_limit=0", "--exclude=kernel*", "upgrade"],
+    "apt-get": ["upgrade"],
 }
 # Nobody is there to answer when a package has a new version of a config file that the user has
 # changed, and apt would stop in the middle. The user's file stays, with the new one next to it.
@@ -336,10 +346,19 @@ def refresh_packages():
     return run(["apt-get", "update"], PACKAGE_TIMEOUT)
 
 
-def upgrade_packages(changes):
+def upgrade_packages(changes, without_kernel):
     check_changes(changes)
+    if not isinstance(without_kernel, bool):
+        raise Refused("without_kernel must be true or false.")
     manager = package_manager()
-    return make_changes(manager, UPGRADE[manager], changes, check_update, APT_KEEPS_CONFIG)
+    arguments = (UPGRADE_WITHOUT_KERNEL if without_kernel else UPGRADE)[manager]
+    return make_changes(
+        manager,
+        arguments,
+        changes,
+        lambda planned: check_update(manager, planned, without_kernel),
+        APT_KEEPS_CONFIG,
+    )
 
 
 # Kernels
@@ -566,9 +585,12 @@ def belongs_to(change, releases):
     )
 
 
-def check_update(manager, changes):
-    """An update brings new kernels, and leaves all the others alone."""
-    if lost := lost_kernels(manager, changes)[0]:
+def check_update(manager, changes, without_kernel):
+    """An update brings new kernels unless it is told not to, and leaves all the others alone."""
+    lost, new = lost_kernels(manager, changes)
+    if without_kernel and new:
+        raise Refused(f"The kernel {', '.join(sorted(new))} was to be left out, but would come.")
+    if lost:
         raise Refused(
             f"This update would remove the kernel {', '.join(sorted(lost))}, and an update must "
             "not remove any."
@@ -592,7 +614,7 @@ def check_boot_room(count, running):
     needed = count * max(sum(sizes), USUAL_KERNEL_SIZE) + max(sizes, default=0)
     free = room.f_bavail * room.f_frsize
     if free < needed:
-        raise Refused(
+        raise NoRoom(
             f"{BOOT} has only {free // 1024**2} MiB free, and a new kernel needs about "
             f"{needed // 1024**2} MiB there. Otherwise it could be incomplete, and the computer "
             "might not start with it. Remove old kernels first. Tuxly has the action old_kernels "
@@ -1091,7 +1113,7 @@ ACTIONS = {
     "install_packages": (install_packages, {"packages", "changes"}),
     "remove_packages": (remove_packages, {"packages", "changes"}),
     "refresh_packages": (refresh_packages, set()),
-    "upgrade_packages": (upgrade_packages, {"changes"}),
+    "upgrade_packages": (upgrade_packages, {"changes", "without_kernel"}),
     "remove_kernels": (remove_kernels, {"releases", "changes"}),
     "clean_package_cache": (clean_package_cache, set()),
     "shrink_logs": (shrink_logs, set()),

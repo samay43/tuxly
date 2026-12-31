@@ -142,7 +142,7 @@ Transaction Summary:
 
 
 def test_an_update_is_exactly_what_was_approved(system):
-    ask(system, "upgrade_packages", changes=UPGRADE[::-1])
+    ask(system, "upgrade_packages", changes=UPGRADE[::-1], without_kernel=False)
     assert system.asked[0] == ["dnf", "--assumeno", "--refresh", KEEP_ALL, "upgrade"]
     assert system.calls == [["dnf", "-y", "--setopt=cacheonly=metadata", KEEP_ALL, "upgrade"]]
     # There has to be room for the one that comes.
@@ -152,14 +152,14 @@ def test_an_update_is_exactly_what_was_approved(system):
     newer = [UPGRADE[0].replace("38-2", "38-3"), *UPGRADE[1:]]
     for approved in (UPGRADE[1:], more, newer):
         with pytest.raises(system.Refused, match="not what was approved any more"):
-            ask(system, "upgrade_packages", changes=approved)
+            ask(system, "upgrade_packages", changes=approved, without_kernel=False)
     assert system.calls == []
 
 
 def test_an_update_with_apt(system, monkeypatch):
     use_apt(system, monkeypatch, APT_UPGRADE.partition("Remv")[0], ubuntu(U1, U2))
     planned = system.parse_changes("apt-get", APT_UPGRADE.partition("Remv")[0])
-    ask(system, "upgrade_packages", changes=planned)
+    ask(system, "upgrade_packages", changes=planned, without_kernel=False)
     assert system.asked[0] == ["apt-get", "--simulate", "upgrade", "--with-new-pkgs"]
     [command] = system.calls
     assert command[:2] == ["apt-get", "-y"] and command[-2:] == ["upgrade", "--with-new-pkgs"]
@@ -175,7 +175,10 @@ def test_an_update_with_apt(system, monkeypatch):
     ],
 )  # fmt: skip
 def test_only_changes_can_be_approved(system, changes):
-    for action, more in (("upgrade_packages", {}), ("remove_kernels", {"releases": [F44]})):
+    for action, more in (
+        ("upgrade_packages", {"without_kernel": False}),
+        ("remove_kernels", {"releases": [F44]}),
+    ):
         with pytest.raises(system.Refused):
             ask(system, action, changes=changes, **more)
     assert system.calls == []
@@ -186,8 +189,27 @@ def test_an_update_never_takes_a_kernel(system):
     system.answers["dnf"] = (1, DNF_ROTATES, "")
     system.answers["rpm"] = (0, fedora(F44, "7.3.6-200.fc45.x86_64", F45), "")
     with pytest.raises(system.Refused, match=f"would remove the kernel {F44}"):
-        ask(system, "upgrade_packages", changes=ROTATED)
+        ask(system, "upgrade_packages", changes=ROTATED, without_kernel=False)
     assert system.calls == []
+
+
+def test_an_update_without_the_kernel(system, monkeypatch):
+    others = [change for change in UPGRADE if NEW not in change]
+    plan = "".join(line for line in DNF_UPGRADE.splitlines(True) if "7.3.10-300" not in line)
+    # dnf brings it all the same.
+    with pytest.raises(system.Refused, match="was to be left out"):
+        ask(system, "upgrade_packages", changes=UPGRADE, without_kernel=True)
+    system.answers["dnf"] = (1, plan, "")
+    ask(system, "upgrade_packages", changes=others, without_kernel=True)
+    left_out = [KEEP_ALL, "--exclude=kernel*", "upgrade"]
+    assert ["dnf", "--assumeno", "--refresh", *left_out] in system.asked
+    assert system.calls == [["dnf", "-y", "--setopt=cacheonly=metadata", *left_out]]
+    with pytest.raises(system.Refused, match="true or false"):
+        ask(system, "upgrade_packages", changes=others, without_kernel="--exclude=x")
+    # apt has a new package for each version, and doesn't bring any like this.
+    use_apt(system, monkeypatch, "Inst libc6 [1] (2 Ubuntu:26.04/x [amd64])\n", ubuntu(U1, U2))
+    ask(system, "upgrade_packages", changes=["+ libc6 2"], without_kernel=True)
+    assert system.asked[-1][:2] != ["apt-get", "-y"] and system.calls[-1][-1] == "upgrade"
 
 
 def test_a_kernel_that_does_not_fit_is_not_installed(system, monkeypatch, tmp_path):
@@ -196,7 +218,7 @@ def test_a_kernel_that_does_not_fit_is_not_installed(system, monkeypatch, tmp_pa
 
     monkeypatch.setattr(system, "check_boot_room", too_full)
     with pytest.raises(system.Refused, match="only 1 MiB"):
-        ask(system, "upgrade_packages", changes=UPGRADE)
+        ask(system, "upgrade_packages", changes=UPGRADE, without_kernel=False)
     assert system.calls == []
 
 
@@ -213,14 +235,14 @@ def test_an_incomplete_kernel_is_said_loudly(system, monkeypatch, broken, fails)
     monkeypatch.setattr(system, "change_packages", change_packages)
     # The change itself didn't fail in one of them.
     with pytest.raises(system.Failed if fails else system.Unfinished) as error:
-        ask(system, "upgrade_packages", changes=UPGRADE)
+        ask(system, "upgrade_packages", changes=UPGRADE, without_kernel=False)
     text = str(error.value)
     assert text.startswith("No space left" if fails else "Complete!")
     assert f"DON'T RESTART YET. The kernel {broken} is incomplete" in text
 
 
 REQUESTS = {
-    "upgrade_packages": {"changes": UPGRADE},
+    "upgrade_packages": {"changes": UPGRADE, "without_kernel": False},
     "install_packages": {"packages": ["harmless"], "changes": UPGRADE},
     "remove_packages": {"packages": ["harmless"], "changes": UPGRADE},
 }
@@ -266,7 +288,7 @@ def test_a_failure_of_dnf_is_not_lost_when_the_kernels_are_not_known(system, mon
 
     monkeypatch.setattr(system, "change_packages", change_packages)
     with pytest.raises(system.Unfinished, match="(?s)^No space left.*may have changed.*NOT KNOWN"):
-        ask(system, "upgrade_packages", changes=UPGRADE)
+        ask(system, "upgrade_packages", changes=UPGRADE, without_kernel=False)
 
 
 def test_a_complete_kernel_is_nothing_to_worry_about(system, monkeypatch):
@@ -275,11 +297,14 @@ def test_a_complete_kernel_is_nothing_to_worry_about(system, monkeypatch):
         return "Complete!"
 
     monkeypatch.setattr(system, "change_packages", change_packages)
-    assert ask(system, "upgrade_packages", changes=UPGRADE)["message"] == "Complete!"
+    assert (
+        ask(system, "upgrade_packages", changes=UPGRADE, without_kernel=False)["message"]
+        == "Complete!"
+    )
     # It isn't among the known ones, so nobody has looked at its files.
     monkeypatch.setattr(system, "change_packages", lambda argv: "Complete!")
     system.answers["rpm"] = (0, fedora(F44, F45), "")
-    message = ask(system, "upgrade_packages", changes=UPGRADE)["message"]
+    message = ask(system, "upgrade_packages", changes=UPGRADE, without_kernel=False)["message"]
     assert f"NOT CHECKED: whether the new kernel {NEW} is complete" in message
 
 
@@ -289,7 +314,7 @@ def test_a_failure_without_a_new_kernel_stays_what_it_was(system, monkeypatch):
 
     monkeypatch.setattr(system, "change_packages", change_packages)
     with pytest.raises(system.Failed, match="^No network$"):
-        ask(system, "upgrade_packages", changes=UPGRADE)
+        ask(system, "upgrade_packages", changes=UPGRADE, without_kernel=False)
 
 
 @pytest.mark.parametrize("action", ["install_packages", "remove_packages"])
@@ -322,7 +347,7 @@ def test_nothing_goes_if_the_owner_of_the_kernel_is_not_known(system):
 def test_a_package_manager_that_does_not_answer_changes_nothing(system):
     system.answers["dnf"] = (1, "", "Failed to download metadata for repo 'code'")
     with pytest.raises(system.Refused, match="Failed to download metadata"):
-        ask(system, "upgrade_packages", changes=UPGRADE)
+        ask(system, "upgrade_packages", changes=UPGRADE, without_kernel=False)
     assert system.calls == []
 
 

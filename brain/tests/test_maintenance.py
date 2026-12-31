@@ -50,9 +50,10 @@ class Computer:
             monkeypatch.setattr(module, "running_kernel", lambda: self.running)
             monkeypatch.setattr(module, "boot_files", lambda release: DNF_FILES)
         self.new_kernels = []
-        monkeypatch.setattr(
-            kernels, "check_boot_room", lambda count, running: self.new_kernels.append(count)
-        )
+        for module in (kernels, updates):
+            monkeypatch.setattr(
+                module, "check_boot_room", lambda count, running: self.new_kernels.append(count)
+            )
         monkeypatch.setattr(power, "SUPPLIES", tmp_path / "power")
         monkeypatch.setattr(space, "WAITS", 1)
         monkeypatch.setattr(space.time, "sleep", lambda seconds: None)
@@ -145,7 +146,7 @@ def test_the_card_of_an_update_says_what_matters(computer, helper_requests):
         assert text in change.explanation
     assert "CHARGER" not in change.explanation
     assert helper_requests == []
-    assert computer.new_kernels == [1]
+    assert set(computer.new_kernels) == {1}
     result = change.make()
     [request] = helper_requests
     assert request["action"] == "upgrade_packages" and sorted(request["changes"]) == UPGRADE
@@ -169,6 +170,44 @@ def test_an_update_without_removals_is_a_medium_risk(computer):
 def test_an_update_that_takes_a_needed_kernel_is_never_shown(computer):
     computer.commands.reply("dnf", "--assumeno", "upgrade", stdout=DNF_ROTATES, code=1)
     with pytest.raises(ToolRefused, match=f"would remove the kernel {F44}"):
+        plan("update_system")
+
+
+def _no_room(computer):
+    def check_boot_room(count, running):
+        if count:
+            raise kernels.NoRoom("/boot has only 1 MiB free. Tuxly has the action old_kernels.")
+
+    for module in (kernels, updates):
+        computer.monkeypatch.setattr(module, "check_boot_room", check_boot_room)
+
+
+def test_a_full_boot_does_not_end_all_updates(computer, helper_requests):
+    _no_room(computer)
+    without = "".join(line for line in DNF_UPGRADE.splitlines(True) if "7.3.10-300" not in line)
+    computer.commands.reply("dnf", "--assumeno", "upgrade", stdout=DNF_UPGRADE, code=1)
+    computer.commands.reply(
+        "dnf", "--assumeno", "upgrade", KEEP_ALL, "--exclude=kernel*", stdout=without, code=1
+    )
+    change = plan("update_system")
+    assert f"The new kernel {NEW} is LEFT OUT, because /boot has no room" in change.explanation
+    assert "kernel-core" not in change.details
+    assert change.command == f"dnf -y {KEEP_ALL} '--exclude=kernel*' upgrade"
+    assert "is LEFT OUT" in run_tool("maintenance_check", {"area": "updates"}).text
+    computer.installed([{}, versions([each for each in UPGRADE if NEW not in each], "+")])
+    change.make()
+    [request] = helper_requests
+    assert request["without_kernel"] is True and NEW not in str(request["changes"])
+    # Nothing else is left.
+    computer.commands.reply(
+        "dnf", "--assumeno", "upgrade", KEEP_ALL, "--exclude=kernel*", stdout="Nothing to do.\n"
+    )
+    with pytest.raises(ToolFailed, match="only update is the new kernel.*no room"):
+        plan("update_system")
+    # With an old one that can go, that is the better way.
+    computer.running = NEW
+    computer.kernels(fedora(F44, F45, NEW))
+    with pytest.raises(ToolRefused, match="old_kernels"):
         plan("update_system")
 
 

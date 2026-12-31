@@ -138,7 +138,7 @@ def update_kernels(helper, ask, folder: Path) -> None:
         assert f"- kernel-core 0:{OTHER}" in usual, usual
     planned = helper.preview(manager, helper.UPGRADE[manager])
     assert len(planned) == 1 and planned[0].startswith("+ "), planned
-    message = ask("upgrade_packages", changes=planned)
+    message = ask("upgrade_packages", changes=planned, without_kernel=False)
     assert "NOT CHECKED" not in message, message
     for kernel in (OTHER, NEWEST, COMING):
         assert helper.is_whole(kernel, NEWEST, helper.boot_files), kernel
@@ -146,7 +146,7 @@ def update_kernels(helper, ask, folder: Path) -> None:
     comes(BROKEN, [file for file in _files(BROKEN) if "init" not in file])
     planned = helper.preview(manager, helper.UPGRADE[manager])
     try:
-        ask("upgrade_packages", changes=planned)
+        ask("upgrade_packages", changes=planned, without_kernel=False)
     except helper.Unfinished as error:
         assert f"DON'T RESTART YET. The kernel {BROKEN} is incomplete" in str(error), error
     else:
@@ -187,9 +187,18 @@ def main() -> None:
     if manager == "apt-get":
         ask("refresh_packages")
     planned = helper.preview(manager, helper.UPGRADE[manager])
-    refused("not what was approved", "upgrade_packages", changes=[*planned, "+ tuxly-gone 1.0-1"])
+    refused(
+        "not what was approved",
+        "upgrade_packages",
+        changes=[*planned, "+ tuxly-gone 1.0-1"],
+        without_kernel=False,
+    )
+    # What a full /boot would leave out, which is no package that isn't a kernel's own.
+    fewer = helper.preview(manager, helper.UPGRADE_WITHOUT_KERNEL[manager])
+    assert set(fewer) <= set(planned), fewer
+    assert manager != "dnf" or all("kernel" in change for change in set(planned) - set(fewer))
     if planned:
-        ask("upgrade_packages", changes=planned)
+        ask("upgrade_packages", changes=planned, without_kernel=False)
         assert helper.preview(manager, helper.UPGRADE[manager]) == []
     print(f"Updates: {len(planned)} changes were made.")
 

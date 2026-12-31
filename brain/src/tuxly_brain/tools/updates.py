@@ -16,7 +16,10 @@ from .base import Change, Effect, NotConfirmed, NothingDone, ToolFailed, ToolRef
 from .changing import CHANGE_TIMEOUT, shorten
 from .flathub import APP_ID
 from .kernels import (
+    BOOT,
+    NoRoom,
     boot_files,
+    check_boot_room,
     check_update,
     guard_kernels,
     installed_kernels,
@@ -25,6 +28,7 @@ from .kernels import (
     lost_kernels,
     read_kernels,
     running_kernel,
+    sort_kernels,
 )
 from .power import battery_warning
 from .root_helper import ask_helper
@@ -48,6 +52,8 @@ from .system_packages import (
 MAX_LISTED = 60
 # dnf would remove the oldest kernel when a new one comes. 0 means that it keeps all of them.
 OPTIONS = {"dnf": ("--setopt=installonly_limit=0",), "apt-get": ("--with-new-pkgs",)}
+# If /boot has no room for a new one. The root helper has the same.
+WITHOUT_KERNEL = {"dnf": (*OPTIONS["dnf"], "--exclude=kernel*"), "apt-get": ()}
 APT_LISTS = Path("/var/lib/apt/lists")
 REBOOT_FILE = Path("/run/reboot-required")
 # The program of Ubuntu that writes the file above. Without it, no file means nothing.
@@ -55,13 +61,16 @@ REBOOT_WRITER = Path("/usr/share/update-notifier/notify-reboot-required")
 NOT_COVERED = "Upgrading to a new release of the distribution is not something Tuxly can do."
 
 
-def planned_updates(manager: str, *, fresh: bool = False) -> Preview:
+def planned_updates(
+    manager: str, *, fresh: bool = False, options: Sequence[str] | None = None
+) -> Preview:
     """What dnf or apt would do. Raises NothingToDo if everything is up to date.
 
     For something to approve, `fresh` makes dnf download its lists again. The root helper does the
     same, and would refuse a plan that was made from older lists. Only root can do it for apt.
     """
-    options = [*OPTIONS[manager], *(["--refresh"] if fresh and manager == "dnf" else [])]
+    options = OPTIONS[manager] if options is None else options
+    options = [*options, *(["--refresh"] if fresh and manager == "dnf" else [])]
     try:
         return preview(manager, "upgrade", options=options, timeout=LISTS_TIMEOUT)
     except NothingToDo:
@@ -158,7 +167,39 @@ def _age_of_lists() -> str:
     )
 
 
-def _new_kernel(manager: str, plan: Preview) -> str:
+def _system_plan(manager: str, *, fresh: bool) -> tuple[Preview, str]:
+    """What an update would do, and the new kernel that is left out of it, or empty.
+
+    Without this, a computer whose /boot has room for only two kernels would get no updates at all.
+    """
+    plan = planned_updates(manager, fresh=fresh)
+    new = lost_kernels(manager, as_changes(plan))[1]
+    try:
+        check_boot_room(len(new), running_kernel())
+        return plan, ""
+    except NoRoom:
+        try:
+            sort_kernels(manager, installed_kernels(manager), running_kernel(), boot_files)
+        except ToolRefused:
+            pass  # There is none that could go.
+        else:
+            raise
+    left_out = ", ".join(sorted(new))
+    try:
+        return planned_updates(manager, options=WITHOUT_KERNEL[manager]), left_out
+    except NothingToDo:
+        raise NothingToDo(
+            f"Nothing was changed. The only update is the new kernel {left_out}, and {BOOT} has no "
+            "room for it."
+        ) from None
+
+
+def _new_kernel(manager: str, plan: Preview, left_out: str) -> str:
+    if left_out:
+        return (
+            f" The new kernel {left_out} is LEFT OUT, because {BOOT} has no room for it and there "
+            "is no old kernel that could be removed."
+        )
     new = lost_kernels(manager, as_changes(plan))[1]
     if not new:
         return ""
@@ -199,15 +240,15 @@ def _how_far(plan: Preview, before: Installed) -> str:
 
 def update_system(reason: str) -> Change:
     manager = package_manager()
-    plan = planned_updates(manager, fresh=True)
-    check_update(manager, as_changes(plan))
+    plan, left_out = _system_plan(manager, fresh=True)
+    check_update(manager, as_changes(plan), bool(left_out))
     guard_kernels(manager, as_changes(plan))
     ordinary = [package.name for package in plan.removed]
     important = [name for name in ordinary if IMPORTANT.fullmatch(name)]
     explanation = f"Installs updates for the system: {_count(plan)}."
     if source := where_from(manager, plan.incoming):
         explanation += f" {source}"
-    explanation += _new_kernel(manager, plan)
+    explanation += _new_kernel(manager, plan, left_out)
     if ordinary:
         explanation += f" It also REMOVES something else: {some(set(ordinary))}."
     if important:
@@ -229,7 +270,9 @@ def update_system(reason: str) -> Change:
         except ToolFailed as error:
             raise NothingDone(f"Nothing was changed. {error}") from None
         try:
-            message = ask_helper("upgrade_packages", changes=as_changes(plan)).message
+            message = ask_helper(
+                "upgrade_packages", changes=as_changes(plan), without_kernel=bool(left_out)
+            ).message
         except NothingDone:
             raise
         except ToolFailed as error:
@@ -252,8 +295,9 @@ def update_system(reason: str) -> Change:
             f"version. {restart_note()}"
         ).strip()
 
-    dnf = ["dnf", "-y", *OPTIONS["dnf"], "upgrade"]
-    apt = ["apt-get", "-y", "upgrade", *OPTIONS["apt-get"]]
+    options = (WITHOUT_KERNEL if left_out else OPTIONS)[manager]
+    dnf = ["dnf", "-y", *options, "upgrade"]
+    apt = ["apt-get", "-y", "upgrade", *options]
     return Change(
         command=shlex.join(dnf if manager == "dnf" else apt),
         explanation=explanation,
@@ -597,11 +641,11 @@ def _system_updates() -> str:
     manager = package_manager()
     age = f"\n{_age_of_lists()}" if manager == "apt-get" else ""
     try:
-        plan = planned_updates(manager)
+        plan, left_out = _system_plan(manager, fresh=False)
     except NothingToDo as error:
         return f"{error}{age}"
     lines = [f"{_count(plan)}: {_names([each.name for each in plan.incoming])}."]
-    if kernels := _new_kernel(manager, plan):
+    if kernels := _new_kernel(manager, plan, left_out):
         lines.append(kernels.strip())
     if plan.removed:
         lines.append(f"Would also be removed: {_names([each.name for each in plan.removed])}.")

@@ -114,8 +114,8 @@ def test_files_are_looked_up_and_empty_ones_do_not_count(tmp_path, monkeypatch):
 
 @SIDES
 def test_an_update_removes_no_kernel(side, refused):
-    side.check_update("dnf", [f"+ kernel-core 0:{NEW}", "- oldnet 0:1-1.fc45.noarch"])
-    side.check_update("apt-get", [f"+ linux-image-{U3} 7.0.0-14.14"])
+    side.check_update("dnf", [f"+ kernel-core 0:{NEW}", "- oldnet 0:1-1.fc45.noarch"], False)
+    side.check_update("apt-get", [f"+ linux-image-{U3} 7.0.0-14.14"], False)
     # Also if there would be enough others.
     for manager, change in (
         ("dnf", f"- kernel-core 0:{F44}"),
@@ -123,7 +123,10 @@ def test_an_update_removes_no_kernel(side, refused):
         ("apt-get", f"- linux-image-{U1} 7.0.0-9.9"),
     ):
         with pytest.raises(refused, match="must not remove any"):
-            side.check_update(manager, [change])
+            side.check_update(manager, [change], False)
+    with pytest.raises(refused, match="was to be left out"):
+        side.check_update("dnf", [f"+ kernel-core 0:{NEW}"], True)
+    side.check_update("dnf", ["+ vlc 0:1-1.x86_64"], True)
 
 
 @SIDES

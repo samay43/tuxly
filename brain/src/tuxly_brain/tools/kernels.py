@@ -13,6 +13,11 @@ import re
 from .base import ToolRefused as Refused
 from .runner import run_command
 
+
+class NoRoom(Refused):
+    """A new kernel doesn't fit."""
+
+
 # --- The same as in helper/tuxly_helper.py ---
 
 FEDORA = "Fedora Project"
@@ -220,9 +225,12 @@ def belongs_to(change, releases):
     )
 
 
-def check_update(manager, changes):
-    """An update brings new kernels, and leaves all the others alone."""
-    if lost := lost_kernels(manager, changes)[0]:
+def check_update(manager, changes, without_kernel):
+    """An update brings new kernels unless it is told not to, and leaves all the others alone."""
+    lost, new = lost_kernels(manager, changes)
+    if without_kernel and new:
+        raise Refused(f"The kernel {', '.join(sorted(new))} was to be left out, but would come.")
+    if lost:
         raise Refused(
             f"This update would remove the kernel {', '.join(sorted(lost))}, and an update must "
             "not remove any."
@@ -246,7 +254,7 @@ def check_boot_room(count, running):
     needed = count * max(sum(sizes), USUAL_KERNEL_SIZE) + max(sizes, default=0)
     free = room.f_bavail * room.f_frsize
     if free < needed:
-        raise Refused(
+        raise NoRoom(
             f"{BOOT} has only {free // 1024**2} MiB free, and a new kernel needs about "
             f"{needed // 1024**2} MiB there. Otherwise it could be incomplete, and the computer "
             "might not start with it. Remove old kernels first. Tuxly has the action old_kernels "
