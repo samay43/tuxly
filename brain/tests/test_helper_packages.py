@@ -65,8 +65,8 @@ Remv old:i386 [1.0~rc1]
 def system(helper, monkeypatch):  # noqa: F811
     """A made-up computer. `answers` has what its package manager says to a question."""
     helper.answers = {"rpm": (0, fedora(F44, F45) + FEDORA_REST, ""), "dnf": (1, DNF_UPGRADE, "")}
-    # On other distributions, one of the files is missing. That is an error for rpm.
-    helper.owners = (1, f"kernel-core 0:{F45}\nerror: file /x: No such file or directory\n", "")
+    helper.owners = (0, f"kernel-core 0:{F45}\n", "")
+    monkeypatch.setattr(helper, "own_files", lambda release: ["/boot/vmlinuz"])
     helper.asked = []
     helper.new_kernels = []
 
@@ -239,6 +239,13 @@ def test_nothing_else_takes_a_needed_kernel_either(system, action):
     system.answers["dnf"] = (1, DNF_ROTATES, "")
     with pytest.raises(system.Refused, match="remove the running kernel"):
         ask(system, action, packages=["harmless"], changes=ROTATED)
+    assert not [argv for argv in system.calls if "-y" in argv]
+
+
+def test_nothing_goes_if_the_owner_of_the_kernel_is_not_known(system):
+    system.owners = (1, "", "error: rpmdb: database is locked")
+    with pytest.raises(system.Refused, match="can't be listed.*locked"):
+        ask(system, "remove_packages", packages=["harmless"], changes=UPGRADE)
     assert not [argv for argv in system.calls if "-y" in argv]
 
 

@@ -638,6 +638,7 @@ def made_up_computer(replies: dict[str, str]) -> Iterator[None]:
             mock.patch.object(cleanup, "boot_files", lambda _: {"/boot/vmlinuz-{}"}),
             mock.patch.object(updates, "boot_files", lambda _: {"/boot/vmlinuz-{}"}),
             mock.patch.object(kernels, "boot_files", lambda _: {"/boot/vmlinuz-{}"}),
+            mock.patch.object(kernels, "own_files", lambda _: ["/boot/vmlinuz"]),
             mock.patch.object(kernels, "check_boot_room", lambda *_: None),
             mock.patch.object(power, "SUPPLIES", Path(dmi) / "power"),
             mock.patch.object(system_packages, "ask_helper", helper),

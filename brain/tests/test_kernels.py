@@ -49,7 +49,7 @@ def test_which_kernels_are_old(name, side, refused):
 def test_other_changes_can_not_take_a_needed_kernel(name, side, refused):
     loss = LOSSES[name]
     files = files_of(Case(*loss[:3]))
-    owners = side.read_owners(loss.manager, loss.owned)
+    owners = side.read_owners(loss.manager, loss.owned or "file /x is not owned by any package", "")
     arguments = (loss.manager, loss.changes, loss.installed, loss.running, files, owners)
     if not loss.why:
         side.check_kernels(*arguments)
@@ -81,7 +81,7 @@ def test_the_packages_of_an_old_kernel():
 
 SAME = (
     "boot_files", "read_kernels", "kernel_age", "is_whole", "sort_kernels", "lost_kernels",
-    "check_kernels", "belongs_to", "read_owners", "check_update", "check_boot_room",
+    "check_kernels", "belongs_to", "own_files", "read_owners", "check_update", "check_boot_room",
     "other_changes",
 )  # fmt: skip
 
@@ -151,6 +151,18 @@ def test_a_new_kernel_has_to_fit(side, refused, tmp_path, monkeypatch):
     monkeypatch.setattr(side, "BOOT", str(tmp_path / "gone"))
     with pytest.raises(refused, match="can't be checked"):
         side.check_boot_room(1, F45)
+
+
+@SIDES
+def test_whose_the_running_kernel_is(side, refused, tmp_path, monkeypatch):
+    monkeypatch.setattr(side, "OWN_FILES", (f"{tmp_path}/a-{{}}", f"{tmp_path}/b-{{}}"))
+    (tmp_path / f"b-{F45}").touch()
+    assert side.own_files(F45) == [f"{tmp_path}/b-{F45}"]
+    # No owner is an answer, but no answer is not.
+    nobody = "dpkg-query: no path found matching pattern /boot/vmlinuz-x"
+    assert side.read_owners("apt-get", "", nobody) == set()
+    with pytest.raises(refused, match="can't be listed.*locked"):
+        side.read_owners("dnf", "", "error: database is locked")
 
 
 def test_a_list_that_can_not_be_read_is_not_an_empty_one(commands, monkeypatch):

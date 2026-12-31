@@ -161,8 +161,16 @@ def lost_kernels(manager, changes):
     return lost, new
 
 
-def read_owners(manager, output):
+def own_files(release):
+    """Files of this kernel that show whose it is. Not every distribution has all of them."""
+    return [file for each in OWN_FILES if os.path.lexists(file := each.format(release))]
+
+
+def read_owners(manager, output, problem):
     """The packages of the running kernel, as they are written in a list of changes."""
+    # A kernel that somebody has put there without a package has no owner, and that is no failure.
+    if not output.strip() and "no path found" not in problem:
+        raise Refused(f"The packages of the running kernel can't be listed. {problem}")
     if manager == "dnf":
         return {line for line in output.splitlines() if len(line.split(" ")) == 2 and ":" in line}
     # "linux-image-7.0.0-12-generic, other:amd64: /boot/vmlinuz-7.0.0-12-generic"
@@ -269,12 +277,10 @@ def installed_kernels(manager: str) -> str:
 
 
 def kernel_owners(manager: str) -> set[str]:
-    """Not every file is there everywhere, so an error code only means that one is missing."""
-    files = [file.format(running_kernel()) for file in OWN_FILES]
+    if not (files := own_files(running_kernel())):
+        return set()
     result = run_command([*OWNER_QUERIES[manager], *files])
-    if result.returncode is None:
-        raise Refused(f"the packages of the running kernel can't be listed. {result.note}")
-    return read_owners(manager, result.stdout)
+    return read_owners(manager, result.stdout, result.stderr or result.note)
 
 
 def guard_kernels(manager: str, changes: list[str]) -> None:

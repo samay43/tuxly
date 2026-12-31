@@ -58,7 +58,7 @@ The ordinary tests use sample output, so they can't show that a command works th
 1. All the ordinary tests, with the distribution's own Python.
 2. The checks in `brain/distro_tests/`, which run Tuxly's real read-only commands: every form in `allowlist.yaml`, every read-only tool, and the previews of `dnf` and `apt-get`. They fail if a program or an option is missing. Commands that would change something don't run: their options are looked up in the command's help. At the end, the list of packages and the files in `/boot`, `/etc`, `/opt`, `/usr` and the package managers' folders in `/var/lib` must be the same as before. Services, `/home` and the rest of `/var` are not compared.
 3. The commands in [`docs/guide/`](docs/guide/README.md), with `scripts/guide_commands.py`. They really install and remove small packages.
-4. What the root helper does for updates and cleanup, with `brain/distro_tests/real_changes.py`. It comes last, because it really updates the container, and removes a made-up old kernel from it.
+4. What the root helper does for updates and cleanup, with `brain/distro_tests/real_changes.py`. It comes last, because it really updates the container, installs made-up kernels, and removes an old one of them.
 
 | Container | What `latest` means | In December 2026 |
 |---|---|---|

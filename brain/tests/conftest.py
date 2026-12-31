@@ -64,6 +64,7 @@ def no_real_key(tmp_path, monkeypatch):
 @pytest.fixture
 def commands(monkeypatch):
     fake = FakeCommands()
+    monkeypatch.setattr("tuxly_brain.tools.kernels.own_files", lambda release: ["/boot/vmlinuz"])
     # Whose the running kernel is. Asked before anything is removed.
     fake.reply("rpm", "-qf", stdout="kernel-core 0:7.3.8-300.fc45.x86_64\n")
     fake.reply("dpkg-query", "--search", stdout="linux-image-7.0.0-14-generic: /boot/vmlinuz\n")

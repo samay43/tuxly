@@ -208,7 +208,7 @@ LOSSES = {
         ("- kernel-acme 0:7.4.1-1.acme.x86_64",),
         RUNNING,
         "kernel-acme 0:7.4.1-1.acme.x86_64\n"
-        "error: file /boot/vmlinuz-7.4.1-acme1: No such file or directory\n",
+        "file /boot/vmlinuz-7.4.1-acme1 is not owned by any package\n",
     ),
     "Debian, an unsigned one that is running": Loss(
         "apt-get",

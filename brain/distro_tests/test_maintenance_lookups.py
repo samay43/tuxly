@@ -7,7 +7,7 @@ from test_package_previews import MANAGERS, NEW
 
 from tuxly_brain.tools import ToolFailed, cleanup, kernels, updates
 from tuxly_brain.tools.runner import run_command
-from tuxly_brain.tools.system_packages import NothingToDo, as_changes, preview
+from tuxly_brain.tools.system_packages import NothingToDo, as_changes, installed_packages, preview
 
 APP = "org.example.App/x86_64/stable"
 
@@ -53,6 +53,21 @@ def test_kernels_are_looked_for(ran, distribution):
         cleanup.remove_old_kernels("A test.")
 
 
+def _own_the_package_manager(monkeypatch, distribution) -> str:
+    """A container has no kernel, so this asks who owns another file."""
+    name = {"fedora": "rpm", "ubuntu": "dpkg"}[distribution]
+    monkeypatch.setattr(kernels, "OWN_FILES", (f"/usr/bin/{name}",))
+    return name
+
+
+def test_the_owner_of_a_file_is_found(ran, distribution, monkeypatch):
+    name = _own_the_package_manager(monkeypatch, distribution)
+    [owner] = kernels.kernel_owners(MANAGERS[distribution])
+    # Written as in a plan, or it would never be found there.
+    [version] = installed_packages()[name]
+    assert owner == (f"{name} {version}" if distribution == "fedora" else name)
+
+
 def test_flatpak_knows_the_columns(ran):
     assert updates.flatpak_updates() == [] and cleanup.unused_runtimes() == []
     for argv in (
@@ -79,7 +94,9 @@ def test_flatpak_knows_the_options():
         assert _unknown_words(["flatpak", *argv]) == [], argv
 
 
-def test_a_missing_option_is_noticed(recorder, distribution):
+def test_a_missing_option_is_noticed(recorder, distribution, monkeypatch):
+    _own_the_package_manager(monkeypatch, distribution)
+    kernels.kernel_owners(MANAGERS[distribution])
     updates.flatpak_updates()
     cleanup.unused_runtimes()
     kernels.installed_kernels(MANAGERS[distribution])
