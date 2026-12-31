@@ -72,6 +72,10 @@ def maintenance_check(area: str) -> str:
 
 
 def _action(name: str) -> Action:
+    if isinstance(name, str) and name in AREAS:
+        raise ToolInputError(
+            f"{name} is an area of maintenance_check. action must be one of: {', '.join(ACTIONS)}"
+        )
     if not isinstance(name, str) or name not in ACTIONS:
         raise ToolInputError(f"action must be one of: {', '.join(ACTIONS)}")
     return ACTIONS[name]

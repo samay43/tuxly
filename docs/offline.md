@@ -61,7 +61,7 @@ The first answer takes the longest, because the model has to be loaded and read 
 
 A small model makes more mistakes than the online one, so read what it proposes before you agree. Tuxly still asks before every change. In the tests, the default model had these weaknesses:
 
-- **A missing Wi-Fi driver.** It doesn't recognise this reliably. In the last three rounds it did, but in earlier ones it sometimes blamed a switched-off radio. The packages and commands it suggested were wrong or doubtful every time. Look up the name of your Wi-Fi chip before you install something.
+- **A missing Wi-Fi driver.** It doesn't recognise this reliably, and sometimes blames a switched-off radio. It often proposes to install a package right away, and the name can be the wrong one for your chip. Say no, unless you have looked up your Wi-Fi chip and know that it needs this package.
 - **Things it can't know.** Asked how long the SSD has been in use, it often gave the time since the last start instead.
 - **After a no.** When the person had refused a change, it often asked again in its answer. In an earlier run it also proposed the same change a second time, and once a change nobody had asked for. Nothing happens without your yes.
 - **No answer.** In about 1 of 25 questions it kept checking until Tuxly stopped it after 15 steps.

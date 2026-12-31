@@ -1019,5 +1019,8 @@ def test_only_known_actions(computer, act):
     for action in ("remove_everything", "", None, ["trash"]):
         result, shown = act("maintenance", action=action, reason=WHY)
         assert result.is_error and shown == []
+    # An offline model mixed them up.
+    result, _ = act("maintenance", action="cleanup", reason=WHY)
+    assert "cleanup is an area of maintenance_check. action must be one of: ref" in result.text
     for area in ("trash", [], None):
         assert run_tool("maintenance_check", {"area": area}).is_error
