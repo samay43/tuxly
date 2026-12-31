@@ -52,7 +52,7 @@ EXPECTED_TOOLS = {
     "mcp__tuxly__recent_logs",
     "mcp__tuxly__run_plan",
     "mcp__tuxly__run_readonly",
-    "mcp__tuxly__search_flathub",
+    "mcp__tuxly__find_software",
     "mcp__tuxly__services",
     "mcp__tuxly__set_preference",
     "mcp__tuxly__system_overview",

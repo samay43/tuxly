@@ -161,9 +161,9 @@ EXPECTED = (
         on=("ubuntu",),
     ),
     Expected(
-        r"flatpak info (?:--user )?org\.example\.App",
+        r"flatpak info (?:--user )?[A-Za-z]+(?:\.[A-Za-z]+){2}$",
         1,
-        r"error: org\.example\.App/\S* not installed",
+        r"error: [A-Za-z.]+/\S* not installed",
         "no apps are installed",
     ),
     Expected(
@@ -202,6 +202,13 @@ EXPECTED = (
         100,
         rf"{_APT_PROGRESS}E: Unable to locate package {NO_SUCH_PACKAGE}",
         "there is no such package",
+        on=("ubuntu",),
+    ),
+    Expected(
+        r"apt-cache --no-all-versions show discord ",
+        100,
+        r"E: No packages found",
+        "the distribution doesn't have these apps, which Tuxly has to read as that",
         on=("ubuntu",),
     ),
     Expected(

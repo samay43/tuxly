@@ -35,7 +35,7 @@ def test_exactly_these_tools_are_registered():
         "recent_logs",
         "run_plan",
         "run_readonly",
-        "search_flathub",
+        "find_software",
         "services",
         "set_preference",
         "system_overview",

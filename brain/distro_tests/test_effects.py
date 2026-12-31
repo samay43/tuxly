@@ -147,12 +147,15 @@ def test_installed_packages_are_recognized(ran, distribution):
     """The other direction: a check that never finds anything would pass the tests above."""
     effect = STEP_TOOLS["system_packages"].effect(operation="install", packages=["bash"])
     effect.check("")
-    installed = system_packages._installed()
+    installed = system_packages.installed_packages()
     assert len(installed) > 100
     assert all(re.search(r"\d\.\d", version) for version in installed["bash"])
     if distribution == "fedora":
         # What a package provides, and not its name.
         assert system_packages._names_of("config(bash)") == {"bash"}
+    else:
+        assert system_packages._names_of("awk") & {"mawk", "gawk", "original-awk"}
+        assert system_packages._names_of(NO_SUCH_PACKAGE) == set()
 
 
 def test_a_clone_is_recognized(ran, own_folders):
