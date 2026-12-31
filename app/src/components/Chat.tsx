@@ -3,10 +3,12 @@ import type { ApprovalRequest } from "../brain";
 import { openApproval } from "../chat";
 import type { BrainState } from "../useBrain";
 import type { useChat } from "../useChat";
+import type { useNotice } from "../useNotice";
 import { useFollow } from "../useFollow";
 import { Composer } from "./Composer";
 import { EmptyState } from "./EmptyState";
 import { Icon } from "./Icon";
+import { NoticeCard } from "./NoticeCard";
 import { TurnView } from "./TurnView";
 
 function describe(request: ApprovalRequest): string {
@@ -19,15 +21,17 @@ function describe(request: ApprovalRequest): string {
 interface ChatProps {
   chat: ReturnType<typeof useChat>;
   brain: BrainState;
+  notice: ReturnType<typeof useNotice>;
   onRestart: () => void;
 }
 
-export function Chat({ chat, brain, onRestart }: ChatProps) {
+export function Chat({ chat, brain, notice: { notice, confirm }, onRestart }: ChatProps) {
   const { turns, answering } = chat;
-  const connected = brain.status === "connected";
+  // The brain itself refuses questions until the notice is confirmed. This only says so earlier.
+  const ready = brain.status === "connected" && !notice;
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const empty = turns.length === 0;
+  const empty = turns.length === 0 && !notice;
   const follow = useFollow(scroller, !empty);
 
   // The button that was pressed disappears, so the focus needs somewhere to go.
@@ -47,6 +51,14 @@ export function Chat({ chat, brain, onRestart }: ChatProps) {
     card?.scrollIntoView({ block: "nearest" });
   }
 
+  async function confirmNotice() {
+    if (!(await confirm())) return;
+    // The button is gone, so the focus needs somewhere to go. In small windows the page is shorter
+    // without the card, and would be scrolled past the end of the chat.
+    input.current?.focus({ preventScroll: true });
+    scroller.current?.parentElement?.scrollIntoView({ block: "end" });
+  }
+
   return (
     <main className="chat">
       {/* Focusable, so that the keyboard can scroll it. */}
@@ -59,7 +71,7 @@ export function Chat({ chat, brain, onRestart }: ChatProps) {
       >
         {empty ? (
           <EmptyState
-            disabled={!connected}
+            disabled={!ready}
             onAsk={(question) => andFocus(() => chat.send(question))}
           />
         ) : (
@@ -71,12 +83,13 @@ export function Chat({ chat, brain, onRestart }: ChatProps) {
                 turn={turn}
                 onDecide={(id, approved) => andFocus(() => chat.decide(id, approved))}
                 onRetry={
-                  connected && index === turns.length - 1
+                  ready && index === turns.length - 1
                     ? () => andFocus(chat.retry)
                     : undefined
                 }
               />
             ))}
+            {notice && <NoticeCard key={notice.id} notice={notice} onConfirm={confirmNotice} />}
           </div>
         )}
       </div>
@@ -104,7 +117,7 @@ export function Chat({ chat, brain, onRestart }: ChatProps) {
           <Composer
             ref={input}
             answering={answering}
-            connected={connected}
+            connected={ready}
             onSend={(question) => andFocus(() => chat.send(question))}
             onStop={() => andFocus(chat.stop)}
           />
@@ -114,7 +127,11 @@ export function Chat({ chat, brain, onRestart }: ChatProps) {
                 Tuxly is waiting for your decision
               </button>
             ) : (
-              <span>Tuxly asks you before it changes anything.</span>
+              <span>
+                {notice
+                  ? "Read and confirm the message above to ask a question."
+                  : "Tuxly asks you before it changes anything."}
+              </span>
             )}
             <span>Enter to send · Shift+Enter for a new line</span>
           </div>

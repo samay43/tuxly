@@ -13,8 +13,13 @@ from .backends.conversation import Conversation
 from .terminal import show_progress, terminal_approval
 
 CHARGE_WARNING = (
-    "warning: ANTHROPIC_API_KEY is set, so it will be used instead of your Claude login and the "
-    "API account will be charged. Run `unset ANTHROPIC_API_KEY` to use your login."
+    "Using Claude with your own API key, from ANTHROPIC_API_KEY or from Tuxly's .env file.\n"
+    "- Sent to Anthropic: your questions, the earlier messages of the chat, and what the checks "
+    "find, which can include log lines, IP addresses and file names. This can also be Tuxly's "
+    "notes about earlier problems, and parts of the files of a project that you name.\n"
+    "- Every answer is charged to your API account.\n"
+    "To use your Claude login instead, remove the key from both places. To send nothing, use "
+    "--offline."
 )
 
 OFFLINE_VARIABLE = "TUXLY_OFFLINE"
@@ -43,16 +48,27 @@ def create_backend(offline: bool) -> Backend:
     """The one place that chooses the model. It never changes by itself while Tuxly runs."""
     # Imported late so that --help and usage errors stay fast, and so that the code for the online
     # model is not even loaded for the offline one.
+    from .backends.claude_key import key_from_file, take_key
+
+    # Also for the offline model, which has no use for it.
+    key = take_key()
     if offline:
         from .backends.ollama import OllamaBackend
 
         backend = OllamaBackend()
         print(OFFLINE_NOTE.format(model=backend.model), file=sys.stderr)
         return backend
+    if not key:
+        key, warning = key_from_file()
+        if warning:
+            print(f"Warning: {warning}", file=sys.stderr)
+    if key:
+        from .backends.claude_api import ClaudeApiBackend
+
+        print(CHARGE_WARNING, file=sys.stderr)
+        return ClaudeApiBackend(key)
     from .backends.agent_sdk import AgentSdkBackend
 
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        print(CHARGE_WARNING, file=sys.stderr)
     return AgentSdkBackend()
 
 
@@ -215,6 +231,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         backend = create_backend(offline)
+        if args.command in ("ask", "chat"):
+            # It was just said in the terminal. The window has to show it, and ask.
+            backend.notice = None
         if args.command == "ask":
             return asyncio.run(ask(backend, args.question))
         if args.command == "chat":

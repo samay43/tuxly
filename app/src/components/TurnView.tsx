@@ -24,6 +24,7 @@ const TOOL_ICONS = {
 const ERROR_TITLES: Record<NonNullable<Turn["error"]>["kind"], string> = {
   offline: "Can’t reach the online model",
   login: "You need to log in first",
+  key: "Your API key doesn’t work",
   internal: "Something went wrong in Tuxly",
   other: "Tuxly couldn’t answer",
   cut_off: "This answer isn’t complete",

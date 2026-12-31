@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from tuxly_brain import cli, server
@@ -5,10 +7,12 @@ from tuxly_brain.backends import (
     Backend,
     BackendError,
     Done,
+    Notice,
     TextChunk,
     ToolEnded,
     ToolStarted,
     agent_sdk,
+    claude_api,
     ollama,
 )
 
@@ -70,12 +74,103 @@ def test_backend_error_sets_the_exit_code(capsys):
     assert "error: no connection" in capsys.readouterr().err
 
 
-def test_warns_about_an_api_key_without_printing_it(capsys, monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-secret")
-    cli.main(["ask", "hello"])
-    warning = capsys.readouterr().err
-    assert "ANTHROPIC_API_KEY is set" in warning
-    assert "sk-secret" not in warning
+class KeyBackend(FakeBackend):
+    def __init__(self, key):
+        KeyBackend.key = key
+
+
+@pytest.mark.parametrize("place", ["environment", "file"])
+def test_an_api_key_is_used_and_the_cost_is_said_before_anything_is_sent(
+    capsys, monkeypatch, no_real_key, place
+):
+    seen = []
+
+    class Watching(KeyBackend):
+        async def _events(self, request):
+            seen.append(capsys.readouterr().err)
+            yield Done("ok")
+
+    monkeypatch.setattr(claude_api, "ClaudeApiBackend", Watching)
+    if place == "environment":
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "made-up")
+    else:
+        no_real_key.write_text("ANTHROPIC_API_KEY=made-up\n")
+        no_real_key.chmod(0o600)
+    assert cli.main(["ask", "hello"]) == 0
+    assert KeyBackend.key == "made-up"
+    assert seen == [f"{cli.CHARGE_WARNING}\n"]
+    for part in ("charged to your API account", "notes about earlier problems", "a project"):
+        assert part in seen[0]
+    assert "made-up" not in seen[0]
+
+
+def test_a_warning_about_the_env_file_is_shown(capsys, monkeypatch, no_real_key):
+    monkeypatch.setattr(claude_api, "ClaudeApiBackend", KeyBackend)
+    no_real_key.write_text("ANTHROPIC_API_KEY=made-up\n")
+    no_real_key.chmod(0o644)
+    assert cli.main(["ask", "hello"]) == 0
+    assert "Warning: The permissions of" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("mode", ["offline", "key", "login"])
+def test_no_command_gets_a_key_whatever_model_answers(monkeypatch, commands, mode):
+    # Put together here, so that no scanner takes it for a real one.
+    secret = "-".join(["made", "up", "0123456789abcdef"])
+    used = []
+
+    class Checking(FakeBackend):
+        model = "small"
+
+        def __init__(self, key=""):
+            used.append(type(self).__name__)
+
+        async def _events(self, request):
+            await request.run_tool("services", {})
+            yield Done("ok")
+
+    for module, name in (
+        (ollama, "OllamaBackend"),
+        (claude_api, "ClaudeApiBackend"),
+        (agent_sdk, "AgentSdkBackend"),
+    ):
+        monkeypatch.setattr(module, name, type(name, (Checking,), {}))
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", secret)
+    if mode != "login":
+        monkeypatch.setenv("ANTHROPIC_API_KEY", secret)
+    monkeypatch.setenv("TUXLY_OFFLINE", str(int(mode == "offline")))
+
+    assert cli.main(["ask", "hello"]) == 0
+    expected = {"offline": "OllamaBackend", "key": "ClaudeApiBackend", "login": "AgentSdkBackend"}
+    assert used == [expected[mode]]
+    assert commands.calls
+    for _, options in commands.calls:
+        assert secret not in options["env"].values()
+    assert "ANTHROPIC_API_KEY" not in os.environ
+    # The login can come from here, so its backend still needs it.
+    assert os.environ["CLAUDE_CODE_OAUTH_TOKEN"] == secret
+
+
+def test_without_a_key_the_login_is_used_and_nothing_is_said(capsys, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "  ")
+    monkeypatch.setattr(claude_api, "ClaudeApiBackend", None)
+    assert cli.main(["ask", "hello"]) == 0
+    assert "API" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv, open_", [(["ask", "q"], False), (["chat"], False), (["serve"], True)]
+)
+def test_only_the_window_still_has_to_confirm_the_cost(chosen, monkeypatch, argv, open_):
+    class Costly(FakeBackend):
+        def __init__(self, key):
+            self.notice = Notice("It costs money", ())
+            backends.append(self)
+
+    backends = []
+    monkeypatch.setattr(claude_api, "ClaudeApiBackend", Costly)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "made-up")
+    assert cli.main(argv) == 0
+    assert (backends[0].notice is not None) == open_
 
 
 # Online or offline
@@ -123,6 +218,8 @@ def test_offline_is_chosen_the_same_way_everywhere(chosen, argv, monkeypatch, ca
         raise AssertionError("the online model was used")
 
     monkeypatch.setattr(agent_sdk, "AgentSdkBackend", never)
+    monkeypatch.setattr(claude_api, "ClaudeApiBackend", never)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "made-up")
     assert cli.main([argv[0], "--offline", *argv[1:]]) == 0
     for value in ("1", "true", " YES "):
         monkeypatch.setenv("TUXLY_OFFLINE", value)

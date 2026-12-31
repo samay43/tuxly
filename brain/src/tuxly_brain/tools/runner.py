@@ -15,6 +15,10 @@ from .redact import redact
 TIMEOUT_SECONDS = 10
 MAX_OUTPUT_CHARS = 8000
 
+# The keys and settings of Tuxly's online models, such as ANTHROPIC_API_KEY. No command that Tuxly
+# runs needs them, and an installer runs code from the internet.
+OWN_SETTINGS = ("ANTHROPIC_", "CLAUDE_")
+
 # Debian leaves the sbin folders, where rfkill lives, out of a normal user's PATH.
 SEARCH_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
@@ -30,6 +34,11 @@ class CommandResult:
     note: str = ""
     stderr: str = ""
     returncode: int | None = None
+
+
+def environment() -> dict[str, str]:
+    """What every program that a tool starts gets of Tuxly's own environment."""
+    return {name: value for name, value in os.environ.items() if not name.startswith(OWN_SETTINGS)}
 
 
 def _search_path(user_path: bool) -> str:
@@ -62,7 +71,12 @@ def run_command(
             errors="replace",
             timeout=timeout,
             # A fixed locale keeps the output in English, whatever the desktop language is.
-            env={**os.environ, "PATH": _search_path(user_path), "LC_ALL": "C.UTF-8", **(env or {})},
+            env={
+                **environment(),
+                "PATH": _search_path(user_path),
+                "LC_ALL": "C.UTF-8",
+                **(env or {}),
+            },
             # Some tools read settings from the folder they start in.
             cwd="/",
             check=False,

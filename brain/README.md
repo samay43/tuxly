@@ -33,6 +33,7 @@ pytest
 - `src/tuxly_brain/tools/activity_log.py`: keeps what Tuxly asked to change, and what came of it
 - `src/tuxly_brain/activity.py`: shows and exports that log, in the terminal and for the window
 - `src/tuxly_brain/terminal.py`: asks for approval in the terminal, and shows how far a plan is
+- `src/tuxly_brain/backends/claude_api.py`: the online backend for the user's own API key, which `claude_key.py` finds
 - `helper/`: the program that makes changes as root, and its polkit policy
 - `src/tuxly_brain/prompts/`: the system prompt, with one part for single questions and one for chats
 - `tests/`: the tests, which run no system commands and call no model
