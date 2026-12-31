@@ -77,6 +77,9 @@ def _is_event(event: Any) -> bool:
     shape = EVENTS.get(event["type"])
     if shape is None or not _fits(event, shape):
         return False
+    # Only there if the activity log doesn't have something, in a question or a result.
+    if not isinstance(event.get("not_logged", ""), str):
+        return False
     if event["type"] == "done":
         return isinstance(event.get("own_words", ""), str)
     if event["type"] != "approval":
@@ -86,6 +89,8 @@ def _is_event(event: Any) -> bool:
     return (
         request is not None
         and _fits(event, request)
+        # Chats that were saved before this field existed have none, and only had real changes.
+        and isinstance(event.get("only_reads", False), bool)
         and ("step" not in event or _fits(event["step"], STEP_OF_PLAN))
     )
 

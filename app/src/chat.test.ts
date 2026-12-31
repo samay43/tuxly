@@ -4,6 +4,7 @@ import {
   type ApprovalStatus,
   chatReducer,
   commandOf,
+  hasUnknownChange,
   openApproval,
   type ToolRun,
   type Turn,
@@ -90,6 +91,7 @@ const REQUEST: BrainEvent = {
   needs_root: true,
   reason: "You asked for it.",
   details: "",
+  only_reads: false,
 };
 const APPROVED: Extract<BrainEvent, { type: "approval_end" }> = {
   type: "approval_end",
@@ -209,6 +211,11 @@ test("what was said before a request stays above it until the final answer", () 
   expect(turn).toMatchObject({ before: "", text: "Installed." });
 });
 
+test("a result says if the activity log doesn’t have it", () => {
+  const turn = play(REQUEST, APPROVED, { ...MADE, not_logged: "The disk is full" });
+  expect(turn.approvals[0]).toMatchObject({ status: "done", notLogged: "The disk is full" });
+});
+
 const reopen = (...events: BrainEvent[]): Turn =>
   chatReducer([play()], { type: "load", turns: [{ id: 7, question: "old", events }] })[0]!;
 
@@ -281,4 +288,23 @@ test("a problem with saving is kept apart from the answer", () => {
     answer: "Ok.",
   });
   expect(turn).toMatchObject({ status: "done", text: "Ok.", saved: true, notSaved: "Disk full." });
+});
+
+test("a reading in a reopened chat is still a reading, however it was cut off", () => {
+  const reading = { ...REQUEST, only_reads: true } as BrainEvent;
+  const denied: BrainEvent = { type: "approval_end", id: "r1", outcome: "denied" };
+  const cases: [BrainEvent[], ApprovalStatus][] = [
+    [[reading], "lost"],
+    [[reading, { type: "stopped" }], "stopped"],
+    [[reading, denied], "denied"],
+    [[reading, APPROVED], "unknown"],
+    [[reading, APPROVED, MADE], "done"],
+  ];
+  for (const [events, status] of cases) {
+    const turn = reopen(...events);
+    expect(turn.approvals[0]).toMatchObject({ status, request: { only_reads: true } });
+    expect(hasUnknownChange(turn)).toBe(false);
+  }
+  expect(hasUnknownChange(reopen(REQUEST))).toBe(true);
+  expect(hasUnknownChange(reopen(REQUEST, APPROVED))).toBe(true);
 });

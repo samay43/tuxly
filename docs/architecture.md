@@ -1,6 +1,6 @@
 # Architecture
 
-🚧 This describes the planned design. So far the desktop window, the local server, the tools, the backend interface, the Claude Agent SDK backend and the Ollama backend exist. In the diagram, dashed boxes are not built yet.
+🚧 This describes the planned design. So far the desktop window, the local server, the tools, the backend interface and the backends for the Claude Agent SDK, the Claude API and Ollama exist. In the diagram, dashed boxes are not built yet.
 
 ```mermaid
 flowchart TD
@@ -34,9 +34,6 @@ flowchart TD
     interface <--> ollama
     interface <--> sdk
     interface <--> api
-
-    classDef planned stroke-dasharray: 5 5
-    class api planned
 ```
 
 ## The parts
@@ -55,7 +52,9 @@ flowchart TD
 
 **Conversation.** What was said and checked in one chat, so that follow-ups such as "install it" work. Tuxly keeps it itself, so it works the same with every backend. Each question is sent with the earlier messages, answers and tool results, up to about 80,000 characters. When a chat gets longer, the tool results of older messages are shortened first, then the oldest messages are left out. The newest ones always stay. A backend whose model can read less sets a lower limit with `history_limit`. Secrets are hidden as in any tool result, and earlier results are marked as data, not as instructions.
 
-**Saved chats.** The chats of the window, in a file of their own. [Saved chats](#saved-chats) says what is in it. A log of the activity will come later.
+**Activity log.** Another SQLite file, `~/.local/share/tuxly/activity.db`, with everything that Tuxly asked the user to approve. [The activity log](#the-activity-log) explains it.
+
+**Saved chats.** The chats of the window, in a file of their own. [Saved chats](#saved-chats) says what is in it.
 
 ## Talking to the brain
 
@@ -69,6 +68,10 @@ flowchart TD
 |---|---|
 | `GET /health` | Says that the server is up, with its version |
 | `GET /system` | Reads system details directly, without a model, and returns them as data |
+| `GET /activity` | Returns the last 30 entries of the [activity log](#the-activity-log) |
+| `POST /activity/export` | Writes the whole log to a text file |
+| `GET /notice` | Returns what the user has to confirm before the first question |
+| `POST /notice/{id}` | Confirms it |
 | `WebSocket /chat` | Answers questions, with events as they happen |
 | `GET /settings` | Returns the settings |
 | `PATCH /settings` | Changes a setting |
@@ -102,6 +105,46 @@ flowchart TD
 
 A detail that can't be read is `null`. `used_percent` is the number `df` shows. It leaves out the space reserved for root, so it can be higher than used divided by total. On Btrfs, `/` and `/home` often share one `device` and show the same numbers, so don't add them together.
 
+### Recent activity
+
+`GET /activity` returns `{"actions": [...]}`, newest first. Each action has these fields:
+
+| Field | Meaning |
+|---|---|
+| `id` | Stays the same |
+| `kind` | `change`, `plan`, or `reading` for something that changes nothing |
+| `state` | See the table in [The activity log](#the-activity-log) |
+| `summary` | The state in a sentence, for people |
+| `goal`, `reason` | Written by the model |
+| `action`, `command`, `explanation`, `risk`, `needs_root` | What was asked. `action` is only there for a step. |
+| `result` | What the tool reported. `nothing_done` is true if a failed change certainly changed nothing. |
+| `stopped` | The answer was stopped while the change was being made |
+| `confirmed`, `found` | What a check afterwards came to, or `null` without one, and what it found |
+| `undo` | For a step: how to undo it |
+| `old_version` | Where the backup of an edited file is |
+| `asked_at`, `decided_at`, `ended_at` | Times in UTC, or `null` |
+| `step`, `steps` | The number of a step, and the steps of a plan |
+
+`POST /activity/export` takes `{"folder": "home"}`, or `documents` or `downloads`, and answers with the `path` of the new file. Tuxly makes up its name from the time, and never replaces a file. A request can't name a path, so it can't choose what is written where. If the folder is a link, nothing is written. `tuxly activity export` can write anywhere, and asks before it replaces a file. A problem is a text in `error`.
+
+### What the user has to know first
+
+`GET /notice` returns `{"notice": null}`, or a notice such as:
+
+```json
+{
+  "notice": {
+    "id": "Vd3x...",
+    "title": "Every answer is charged to your Claude API account",
+    "facts": [{"label": "Which model answers", "text": "claude-opus-5-6, an online model from Anthropic. ..."}]
+  }
+}
+```
+
+The backend writes it, and the window only shows it. Until it is confirmed with `POST /notice/{id}`, the server answers every question with `rejected` and doesn't save it, and `Backend.ask` refuses it too. So nothing reaches the model, and a window that doesn't know about notices can't skip it. Saved chats can be read and deleted all the same. The reply to the `POST` has the same form as above, with what is still open: `null`, or the current notice if the ID was not the right one.
+
+The confirmation is never stored. The brain asks again each time it starts, and because it reads the key and the model only then, another key or model always means a new confirmation. In the terminal, `tuxly ask` and `tuxly chat` print the same facts before they send anything, and don't ask. That doesn't count for the window, which has its own brain.
+
 ### Chat messages
 
 Every message is a JSON object with a `type`. The window sends three kinds:
@@ -121,9 +164,9 @@ The brain sends:
 | `text` | `text` | The next piece of text |
 | `tool_start` | `id`, `name`, `label`, `makes_changes` | A tool was requested. `label` is meant for people, such as "checking disk usage". `makes_changes` is true for a tool that can change something, and so has to ask. |
 | `tool_end` | `id`, `name`, `label`, `duration_ms`, `is_error`, `makes_changes` | The tool with the same `id` has finished. `label` now says what was done, such as "checked disk usage". If `is_error` is true, it still says what the tool was trying to do. |
-| `approval` | `id`, `timeout_s`, `kind`, and what is asked | The user has to approve or deny something. The answer waits. |
+| `approval` | `id`, `timeout_s`, `kind`, and what is asked | The user has to approve or deny something. The answer waits. With `not_logged`, this can't be noted in the activity log, and the text says why. |
 | `approval_end` | `id`, `outcome` | The request is over, and can't be answered any more. `outcome` is `approved`, `denied`, `expired` or `stopped`. |
-| `approval_result` | `id`, `outcome`, `text` | How the approved change went: `done`, `failed`, or `unknown` if it was cut off. `text` is what the tool said about it. |
+| `approval_result` | `id`, `outcome`, `text` | How the approved change went: `done`, `failed`, or `unknown` if it was cut off. `text` is what the tool said about it. With `not_logged`, the activity log doesn't have this end, and the text says why. |
 | `plan_step` | `id`, `number`, `status`, `message`, `undo` | How far an approved plan is. `id` is the one of its `approval`. |
 | `done` | `answer` | The answer is complete |
 | `error` | `message`, `kind` | The answer failed. The message says what to do. |
@@ -136,6 +179,7 @@ The brain sends:
 |---|---|
 | `offline` | The online model can't be reached |
 | `login` | The user has to log in first |
+| `key` | The API key isn't accepted, or can't be one |
 | `internal` | Something is wrong inside Tuxly |
 | `other` | Anything else. The message explains it. |
 
@@ -170,10 +214,11 @@ A `change` has:
 | `needs_root` | Whether the system may ask for the password |
 | `reason` | Why the model wants it. The only text here that comes from the model. |
 | `details` | What exactly changes, such as the packages or the lines of a file. Can be empty. |
+| `only_reads` | Whether it changes nothing, and is only asked because the system then wants the password. The window then doesn't call it a change. |
 | `step` | Only for a step of a plan: the `id` of the request for that `plan`, the `number` of the step, the `total`, and the `difference` from what the plan showed, which can be empty |
 
 ```text
-← {"type": "approval", "id": "q0v3...", "timeout_s": 600, "kind": "change", "command": "dnf -y install vlc", "explanation": "Installs vlc from the repositories set up on this computer.", "risk": "low", "needs_root": true, "reason": "You asked for a video player.", "details": "..."}
+← {"type": "approval", "id": "q0v3...", "timeout_s": 600, "kind": "change", "command": "dnf -y install vlc", "explanation": "Installs vlc from the repositories set up on this computer. Everything is from Fedora Linux's own repositories.", "risk": "low", "needs_root": true, "reason": "You asked for a video player.", "details": "...", "only_reads": false}
 → {"type": "decision", "id": "q0v3...", "approved": true}
 ← {"type": "approval_end", "id": "q0v3...", "outcome": "approved"}
 ← {"type": "approval_result", "id": "q0v3...", "outcome": "done", "text": "Complete!"}
@@ -256,6 +301,15 @@ The mode chooses the last part of the instructions, `beginner.md` or `expert.md`
 
 Other programs running as the same user are not kept out, because they could read the token from the process that started the server.
 
+## The backend for an API key
+
+Without `--offline`, `create_backend` uses the user's own API key if there is one, and the Claude login if not. For the key, `backends/claude_api.py` uses the official `anthropic` package and runs the conversation with the tools itself, because each change waits for the user:
+
+- **The key** comes from `ANTHROPIC_API_KEY`, or else from `.env` in Tuxly's own folder. A `.env` in the folder where Tuxly was started is not read, because it could belong to someone else. The key is taken out of the environment when Tuxly starts, also for the offline model. No command, installer or root helper gets a variable that starts with `ANTHROPIC_` or `CLAUDE_`, whatever model answers. What Linux shows in `/proc/<pid>/environ` can't be changed, though: there, other programs of the same user can still read a key that was set in the environment. A key in `.env` isn't in there. Tuxly warns in the terminal if the permissions of `.env` let other users in, or if it can't be read. It is always sent to `api.anthropic.com`, whatever `ANTHROPIC_BASE_URL` says, and removed from error messages.
+- **Unfinished replies.** A tool only runs if the model really finished its request for it. If a reply was cut off or stopped by a safety check, nothing in it runs and the user gets an error.
+- **Trying again.** If the API can't be reached or is overloaded, the same request is sent up to two more times. That never happens once a part of the reply has arrived, because the text would appear twice. Tools that already ran are never repeated. When the API asks for a wait of more than 20 seconds, the user is told how long.
+- **Cost.** The user is told [before the first question](#what-the-user-has-to-know-first). The instructions, tools and earlier steps are marked for the API's cache, which makes reading them again much cheaper. The tokens of every request are recorded in `Turn.usage`, also when it was stopped, as the basis for a spending cap.
+
 ## Reading a project folder
 
 The `read_project` tool shows a model what kind of project is in a folder. The model asks for the folder, but Tuxly decides whether it may be read.
@@ -316,6 +370,7 @@ The helper is the only part that runs as root. It doesn't trust Tuxly, because a
 | Start, stop, restart, enable or disable a service | Services, sockets and timers only. Not the ones that open a root shell or turn the computer off. |
 | Write a file | `/etc/hosts`, `/etc/default/grub`, and files in `NetworkManager/conf.d` and `systemd/logind.conf.d`. The content is checked, the old version is backed up, and nothing is written if the file changed since it was shown. |
 | Rebuild the boot menu, reload systemd | No options |
+| Read the health of a disk | Only the name of a disk that is in the computer now. Always the same options, which only read. Changes nothing. |
 
 Files that could start programs as root, such as systemd units, udev rules or `sudoers`, can't be written. Reloading systemd has no tool yet.
 
@@ -323,7 +378,7 @@ Everything else runs as the user, without the helper:
 
 | Action | Limits |
 |---|---|
-| Flathub apps | For this user only. Shows whether Flathub has verified the app. |
+| Flathub apps | For this user only. Shows whether Flathub has verified the app, its version and its size. |
 | pip, npm and cargo packages | Names from the public registries only, installed in the home folder. Warns that they can run their own code. |
 | Edit the user's config files | Text files in `~/.config` and a few such as `~/.bashrc`. Files that could hold logins are refused. A backup goes to `~/.local/share/tuxly/backups`. |
 | Clone a repository | `https://` on github.com, gitlab.com and codeberg.org, into a new folder in the home folder |
@@ -331,7 +386,39 @@ Everything else runs as the user, without the helper:
 | Download a file | `https://` from the same websites, into `~/Downloads`. Never overwrites, opens or runs anything. |
 | Fix hardware | [A fixed list of fixes](#fixing-hardware), only for devices that the system reports |
 
-For system packages, the user also sees what else would be installed or removed, as worked out by dnf or apt. The path of each config file backup is saved as a note in Tuxly's memory.
+For system packages, the user also sees what else would be installed or removed, as worked out by dnf or apt, with versions, sizes and sources. Packages that don't come from the distribution itself are named. Afterwards, Tuxly looks at the list of installed packages, or of Flatpak apps, instead of trusting that no error was reported. For system packages it compares that list with the plan of dnf or apt: every package in it must be there in the planned version, and everything that it removes must be gone. A package that another one replaces counts as removed. If something is different, the tool raises `NotConfirmed`. The path of each config file backup is saved as a note in Tuxly's memory.
+
+### Finding software
+
+`find_software` changes nothing. It first looks in a short checked table in `tools/software.py`, which knows the everyday names of ten common apps and the best source for each. For VS Code and Chrome, it only says "its vendor's repository" if the package really comes from there. For any other name, it searches the repositories of dnf or apt, and Flathub. It says where each result comes from, and which tool installs it.
+
+The best source is the distribution's own repositories. When the table names another one, it also says why: VS Code and Chrome come from their vendors' repositories, and Discord, Spotify, Zoom and Steam from Flathub.
+
+Names and descriptions in the results are written by others. They are cut to one short line without control characters, and names that can't be a package or an app ID are left out. A result installs nothing: the model has to call `system_packages` or `flatpak_app` with the name, which is checked there again, and the user is asked.
+
+## Disk health
+
+Disks keep a report about themselves, called SMART. Only root may read it, so `disk_health` goes through the helper like a change does, although it changes nothing.
+
+**Asked first.** Without a question, the system's password prompt would appear for no visible reason. So the user first sees the command and why a password is needed, marked as reading and not as a change. What can be known without root is checked before that: whether the disk exists, whether it can have such a report, and whether `smartctl` and an up-to-date helper are installed. Only `disk_health` may be marked as reading. Tuxly refuses that mark on any other tool, because it promises that nothing was changed.
+
+**Only reads.** The helper always runs `smartctl` with the same options. None of them starts a test or changes a setting. Tuxly asks `smartctl` not to wake a sleeping disk, but some disks, above all over USB, may still wake up.
+
+**The same disk.** The question can wait for minutes, and another disk can get the same name in that time. So Tuxly compares the model and size with what the user saw, before and after reading. It can't tell two disks of the same model and size apart.
+
+**No serial numbers.** The helper passes on a fixed list of values, and nothing that identifies the disk. Serial numbers never leave it.
+
+**What Tuxly makes of it.** The exit code of `smartctl` is a set of bits, and each has its own meaning:
+
+| Result | When | Advice |
+|---|---|---|
+| Unknown | The disk was not opened or is asleep. Or it gave no overall result, and nothing else in its answer is a bad sign. | Nothing is known, neither good nor bad |
+| Failing | The disk says so itself, or a value that warns of a failure is at its limit now | Back up now, and plan to replace it |
+| Warning signs | Damaged or unreadable places, a value that was at its limit before, a self-test with errors, or an SSD past its expected life | Back up soon, and check again |
+| Too hot or too cold | Only the temperature is not right | Clean the vents, let it cool down, and check again |
+| No warning signs | Everything else. If a part could not be read, or a count is too large to be one, Tuxly says so. | Keep a backup in any case, because some disks fail without a warning |
+
+Bad signs come first: they also count when the disk gave no overall result. Errors in the disk's log and on the cable are mentioned, but alone they are not called a sign of a failing disk. Errors of SCSI disks that couldn't be corrected, and the wear of SATA SSDs, are not read yet.
 
 ## Fixing hardware
 
@@ -413,6 +500,42 @@ A `PlanStep` comes when a step of a plan starts and when it ends:
 | `declined` | The user said no, or didn't answer in time |
 
 Both are separate from the events of an answer, because a step has to be shown before the question about it. The terminal prints the steps, and the server [sends them to the window](#asking-for-approval).
+
+## The activity log
+
+Every change passes through `make_if_approved` in `tools/calling.py`, the only place that makes one. So that is also where it is logged, and a new tool can't forget it. A change is saved three times, always in the same entry:
+
+1. before the user is asked, with exactly what they see
+2. after a yes, before the change starts
+3. after it has ended, with what the tool reported
+
+If Tuxly or the computer stops in between, the entry says how far it got. Nothing has to be repaired at the next start: each entry names the process that wrote it, and when that one is gone, a change that was started counts as unknown.
+
+| `state` | Meaning |
+|---|---|
+| `asking` | The user has not decided yet |
+| `declined` | A no, or no answer in time. Nothing was changed. |
+| `stopped` | The answer was stopped, or Tuxly was closed, before the change started |
+| `running` | Started, with no end so far |
+| `done`, `failed` | What the tool reported |
+| `unknown` | Started, and nobody saw how it ended |
+| `partial` | A plan that was started, but ended before its last step was done |
+| `waiting`, `not_run` | A step that the plan has not come to, or never came to |
+
+A plan has an entry, and so does each of its steps from the beginning. For a step, the log also has what Tuxly's check found and how to undo it. If the answer is stopped while a change is being made, the change goes on, and its real end is saved. An entry that says that nothing was changed never has an undo, because what is there now is the user's own. If the end is not certain, the undo starts with a warning to look first. A request that Tuxly refuses before asking, for example because of a wrong package name, is not in the log, because nobody was asked and nothing was going to happen.
+
+**What only reads.** The health of a disk is logged too, because the user is asked about it and gives their password for it. Such an entry has `only_reads`. It says "read" and never that something was changed, and it never has an undo.
+
+**When it can't be saved**, for example on a full disk:
+
+- If not even the question can be saved, the user learns that before they decide. They can still say yes, because this may be the change that makes room.
+- If the question is in the log but the start can't be added, the change is not made. The log would go on saying that nothing had happened.
+- If the end can't be saved, the result stays what it is. The user and the model are told that it is missing in the log, and the model also that this is no reason to make the change again. The log says "started", and never "done".
+- What is missing is added with the next change that can be saved. Until then, or until Tuxly ends, a change that was not made because of this is still shown as waiting for a decision.
+
+**What is left out.** Text that looks like a secret is hidden before anything is saved, and once more in an export. The lines of an edited file are never saved, only how many there were. Of a very long result, only the end is saved, and of a very long list of what changes, only the beginning. The log keeps the last 2,000 changes and plans, and a plan goes together with its steps.
+
+**The file** has permissions for the user only, and so does the journal that SQLite puts next to it. It has a version number. A file from a newer Tuxly is left alone, and the user is told. The model has no tool to read or change the log.
 
 ## Design rules
 

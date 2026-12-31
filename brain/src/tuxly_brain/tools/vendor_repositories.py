@@ -43,6 +43,17 @@ REPOSITORIES = {
         ),
     },
 }
+# What dnf calls these repositories, also in the files that the vendors hand out themselves.
+DNF_IDS = {"vscode": "code", "chrome": "google-chrome"}
+
+
+def is_from_vendor(name: str, source: str) -> bool:
+    """Is this source of a package, as dnf or apt names it, the vendor's own repository?"""
+    if package_manager() == "dnf":
+        return source == DNF_IDS[name]
+    # "https://packages.microsoft.com/repos/code stable/main amd64"
+    address = REPOSITORIES[name]["apt-get"][0]
+    return source.split(" ")[0].rstrip("/") == address.rstrip("/")
 
 
 def add_vendor_repository(name: str, reason: str) -> Change:
@@ -75,6 +86,7 @@ def add_vendor_repository(name: str, reason: str) -> Change:
         needs_root=True,
         make=make,
         reason=check_reason(reason),
+        log_details=True,
         details=(
             f"Repository file: {path}\n"
             f"Signing key:     {key_path}\n"

@@ -1,0 +1,21 @@
+{
+ "device": {
+  "name": "/dev/sdg",
+  "info_name": "/dev/sdg",
+  "type": "scsi",
+  "protocol": "SCSI"
+ },
+ "model_name": "SEAGATE ST4000NM0043",
+ "smart_status": {
+  "passed": true
+ },
+ "temperature": {
+  "current": 34,
+  "drive_trip": 68
+ },
+ "scsi_grown_defect_list": 56,
+ "power_on_time": {
+  "hours": 43549,
+  "minutes": 33
+ }
+}

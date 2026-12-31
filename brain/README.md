@@ -31,8 +31,11 @@ pytest
 - `src/tuxly_brain/backends/`: the backend interface, the conversation of a chat, and the backends: `agent_sdk.py` (online) and `ollama.py` (offline)
 - `src/tuxly_brain/tools/alternatives.yaml`: Linux alternatives to Windows apps, with the rules for adding one
 - `src/tuxly_brain/tools/plans.py`: carries out several changes as one plan
+- `src/tuxly_brain/tools/activity_log.py`: keeps what Tuxly asked to change, and what came of it
+- `src/tuxly_brain/activity.py`: shows and exports that log, in the terminal and for the window
 - `src/tuxly_brain/terminal.py`: asks for approval in the terminal, and shows how far a plan is
-- `helper/`: the program that makes changes as root, and its polkit policy
+- `src/tuxly_brain/backends/claude_api.py`: the online backend for the user's own API key, which `claude_key.py` finds
+- `helper/`: the program that makes changes and reads the health of disks as root, and its polkit policy
 - `src/tuxly_brain/prompts/`: the system prompt, with one part for single questions and one for chats
 - `tests/`: the tests, which run no system commands and call no model
 - `evals/`: compares offline models on made-up problems. It needs a running Ollama, so CI doesn't run it.
@@ -52,6 +55,7 @@ It prints one line with the port and a token, which is new on every start. In a 
 TOKEN="paste the token here"
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8765/health
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8765/system
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8765/activity
 websockets "ws://127.0.0.1:8765/chat?token=$TOKEN"
 ```
 
@@ -67,7 +71,7 @@ Follow-up questions on the same connection see the earlier ones. Send `{"type": 
 
 ## Testing with a separate memory
 
-Set `XDG_DATA_HOME` to a temporary folder to keep your own memory and chats out of it:
+Set `XDG_DATA_HOME` to a temporary folder to keep your own memory, chats and activity log out of it:
 
 ```bash
 XDG_DATA_HOME=$(mktemp -d) tuxly ask "which Wi-Fi chip do I have?"
@@ -118,7 +122,7 @@ sudo rm /usr/local/libexec/tuxly-helper /usr/share/polkit-1/actions/io.github.sa
 
 Often no new tool is needed. The `run_readonly` tool runs any command listed in `tools/allowlist.yaml`, and the notes at the top of that file explain the format. Only add forms that can't change the system, and add the dangerous forms of the same command to the refused ones in `tests/test_run_readonly.py`.
 
-A tool that changes something is a `ChangeTool`. Its `plan` function checks the arguments and returns a `Change` with the exact command, an explanation and a risk, without doing anything. Tuxly writes these texts itself, so the model can't describe a change as something else. `use_tool` asks the user and then makes the change. For commands that run as the user, `commands_change` in `tools/changing.py` makes sure that what is shown is what runs. If it needs root, add an action to the helper too, and check everything there again.
+A tool that changes something is a `ChangeTool`. Its `plan` function checks the arguments and returns a `Change` with the exact command, an explanation and a risk, without doing anything. Tuxly writes these texts itself, so the model can't describe a change as something else. `use_tool` asks the user, makes the change, and notes both in the activity log. Set `log_details` only if `details` can never have the content of a file in them, or they would be saved. For commands that run as the user, `commands_change` in `tools/changing.py` makes sure that what is shown is what runs. If it needs root, add an action to the helper too, and check everything there again.
 
 To let plans use it, also give it an `effect`, a function that takes the same arguments without the reason. It returns an `Effect`: what should be true afterwards, a check that really looks at that, and how to undo it. Don't trust an exit code or a tool that returned no error, and add a case to `tests/test_plans.py` where the check fails. It is made again right after the yes, so it must only look and never change anything. If the tool stops before it did anything, raise `NothingDone`. If the change could keep the computer from starting, set `needs_backup` and provide a `backup`. The [part about plans](../docs/architecture.md#plans) explains the rest.
 

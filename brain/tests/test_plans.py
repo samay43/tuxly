@@ -33,6 +33,7 @@ from tuxly_brain.tools import (
     use_tool,
     vendor_repositories,
 )
+from tuxly_brain.tools.activity_log import record_change
 from tuxly_brain.tools.calling import make_if_approved
 from tuxly_brain.tools.root_helper import Reply
 
@@ -95,12 +96,12 @@ class System:
                 if operation == "install" and set(names) <= self.packages:
                     return 0, "Nothing to do."
                 title = "Installing:" if operation == "install" else "Removing:"
-                lines = "\n".join(f" {name} x86_64 1 fedora 1 MiB" for name in names)
+                lines = "\n".join(f" {name} x86_64 0:1-1.fc45 fedora 1 MiB" for name in names)
                 table = f"Package Arch Version\n{title}\n{lines}"
                 return 1, f"{table}\n\nTransaction Summary:\n Installing: 1"
             case ["rpm", "-qa", *_]:
                 versions = {name: 2 if name in self.updated else 1 for name in self.packages}
-                return 0, "\n".join(f"{name} 0:{v}-1.fc45" for name, v in versions.items())
+                return 0, "\n".join(f"{name} 0:{v}-1.fc45.x86_64" for name, v in versions.items())
             case ["rpm", "-q", *_, name]:
                 return int(name not in self.packages), name
             case ["/usr/bin/python3", "-c", "import ensurepip, venv"]:
@@ -407,7 +408,8 @@ def test_what_can_not_be_backed_up_can_not_be_planned(system, monkeypatch):
         assert result.is_error and "backup" in result.text
         assert user.shown == []
     # An installation can remove something too.
-    monkeypatch.setattr(system_packages, "preview", lambda *a: ("a table", ["old-player"]))
+    plan = system_packages.Preview("a table", [system_packages.Removed("old-player", "")], [])
+    monkeypatch.setattr(system_packages, "preview", lambda *a: plan)
     result, user = carry_out(PIP, LAST)
     assert result.is_error and "backup" in result.text
     assert user.shown == []
@@ -511,7 +513,7 @@ def test_things_that_change_while_a_plan_runs_are_noticed(system, home):
 
 def test_a_change_that_became_riskier_says_so(system, monkeypatch):
     checks = iter([(True, "Verified."), (False, "NOT verified.")])
-    monkeypatch.setattr("tuxly_brain.tools.flathub._verification", lambda app: next(checks))
+    monkeypatch.setattr("tuxly_brain.tools.flathub.verification", lambda app: next(checks))
     app = step("flatpak_app", operation="install", app_id=DISCORD)
     _, user = carry_out(app, LAST)
     assert (user.shown[0].steps[0].risk, user.shown[1].risk) == ("low", "medium")
@@ -857,14 +859,19 @@ def test_notes_stay_in_order(home, monkeypatch):
 
 
 def test_a_crash_while_making_a_change_is_reported(system, home, monkeypatch):
+    mkdir = Path.mkdir
+
     def crash(self, *arguments, **options):
-        raise RuntimeError("a bug")
+        if self.name == "dev":
+            raise RuntimeError("a bug")
+        mkdir(self, *arguments, **options)
 
     user = User()
     change = folders.create_folder("~/dev", "x")
     monkeypatch.setattr(Path, "mkdir", crash)
     with pytest.raises(RuntimeError, match="a bug"):
-        asyncio.run(make_if_approved(change, user.approve, user.report))
+        recorded = record_change("create_folder")
+        asyncio.run(make_if_approved(change, recorded, user.approve, user.report))
     [event] = user.reported
     assert isinstance(event, ChangeEnded)
     assert event.change is change and event.result is None
@@ -1074,7 +1081,7 @@ def test_checks_notice_changes_that_did_not_work(
 ):
     system.packages.add("vlc")
     system.units["sshd.service"] = system.unit(active="active", enabled="enabled")
-    monkeypatch.setattr("tuxly_brain.tools.flathub._verification", lambda app: (True, "Verified."))
+    monkeypatch.setattr("tuxly_brain.tools.flathub.verification", lambda app: (True, "Verified."))
     temporary_repository(monkeypatch, tmp_path)
     (home / ".bashrc").write_text("mine\n")
     misbehave(system, home, monkeypatch)
@@ -1216,7 +1223,7 @@ def test_a_download_is_compared_with_what_was_received(system, home, monkeypatch
 
 def test_every_kind_of_step_can_work(system, home, monkeypatch, tmp_path):
     """Otherwise the checks above could fail for another reason."""
-    monkeypatch.setattr("tuxly_brain.tools.flathub._verification", lambda app: (True, "Verified."))
+    monkeypatch.setattr("tuxly_brain.tools.flathub.verification", lambda app: (True, "Verified."))
     system.units["sshd.service"] = system.unit(active="active", enabled="enabled")
     url, path, key = temporary_repository(monkeypatch, tmp_path)
     helper = system.helper
@@ -1292,6 +1299,31 @@ def test_undoing_brings_back_the_version_from_before(system, home):
     assert "nothing to undo, because Tuxly sees no difference" in result.text
 
 
+def test_an_update_in_a_plan_that_changed_nothing_is_not_done(system, monkeypatch):
+    """The check of the step finds vlc. Only the tool itself knows which version was planned."""
+    system.packages.add("vlc")
+    incoming = [system_packages.Incoming("vlc", "0:2-1.fc45.x86_64", "updates")]
+    update = system_packages.Preview("a table", [], incoming)
+    monkeypatch.setattr(system_packages, "preview", lambda *a: update)
+    vlc = step("system_packages", operation="install", packages=["vlc"])
+    system.ignored.append("install_packages")
+    result, user = carry_out(vlc, LAST)
+    assert result.is_error and "Made, but the check failed" in result.text
+    assert "vlc is 0:1-1.fc45.x86_64 and not 0:2-1.fc45.x86_64" in result.text
+    assert "Done and checked" not in result.text
+    assert (1, "unconfirmed") in user.progress and (1, "done") not in user.progress
+
+
+def test_what_a_name_stands_for_is_checked_in_a_plan_too(system, monkeypatch):
+    system.packages.add("vim-enhanced")
+    monkeypatch.setattr(system_packages, "_names_of", lambda name: {"vim-enhanced"})
+    effect = system_packages.TOOL.effect(operation="remove", packages=["vim"])
+    with pytest.raises(ToolFailed, match="still installed: vim-enhanced"):
+        effect.check("")
+    system.packages.remove("vim-enhanced")
+    effect.check("")
+
+
 def test_packages_are_checked_with_apt_too(system, monkeypatch):
     system.programs = {"apt-get"}
     installed = ["bash"]
@@ -1300,9 +1332,12 @@ def test_packages_are_checked_with_apt_too(system, monkeypatch):
 
     def answer(argv):
         if argv[0] == "apt-get":
-            return 0, f"The following NEW packages\nInst {argv[-1]} (1)\n"
+            source = "Ubuntu:26.04/resolute [amd64]"
+            return 0, f"The following NEW packages\nInst {argv[-1]} (1.0 {source})\n"
         if argv[0] == "dpkg-query":
-            return 0, listed([*(f"ii \t{name}\t1.0" for name in installed), "rc \tvlc\t1.0"])
+            return 0, listed(
+                [*(f"ii \t{name}\t1.0\tall" for name in installed), "rc \tvlc\t1.0\tall"]
+            )
         return real(argv)
 
     monkeypatch.setattr(system, "answer", answer)
@@ -1321,9 +1356,10 @@ def test_packages_are_checked_with_apt_too(system, monkeypatch):
 # What a plan can be
 
 
-def test_every_change_tool_can_be_a_step_except_the_plan_itself():
+def test_every_tool_that_really_changes_something_can_be_a_step():
     changing = {name for name, tool in TOOLS.items() if isinstance(tool, ChangeTool)}
-    assert set(STEP_TOOLS) == changing - {"run_plan"}
+    # Reading the health of a disk changes nothing, so a plan has no use for it.
+    assert set(STEP_TOOLS) == changing - {"run_plan", "disk_health"}
     schema = TOOLS["run_plan"].input_schema["properties"]["steps"]["items"]
     assert set(schema["properties"]["tool"]["enum"]) == set(STEP_TOOLS)
 

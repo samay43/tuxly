@@ -32,6 +32,7 @@ from tuxly_brain.tools import (
     Plan,
     change_service,
     config_files,
+    disk_health,
     displays,
     download,
     drivers,
@@ -137,6 +138,8 @@ COMPUTER = {
     "lscpu": "Architecture:  x86_64\nCPU(s):  8\nModel name:  Intel(R) Core(TM) i5-8250U CPU\n",
     "lspci": GOOD_WIFI_CARD,
     "lsusb": "Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub\n",
+    "lsblk --json": '{"blockdevices": [{"name": "nvme0n1", "type": "disk", "size": "256G", '
+    '"model": "SAMSUNG MZVLW256"}]}',
     "lsblk": "NAME        SIZE TYPE MOUNTPOINTS\nnvme0n1     256G disk\n└─nvme0n1p3  50G part /\n",
     "nmcli -f WIFI-HW": "WIFI-HW  WIFI     STATE\nenabled  enabled  connected\n",
     "nmcli -f DEVICE": "DEVICE  TYPE  STATE\nwlp2s0  wifi  connected\n",
@@ -161,6 +164,7 @@ COMPUTER = {
     "rpm -q": "package {0} is not installed\n",
     "rpm -q firefox": "firefox-146.0.1-2.fc45.x86_64\n",
     "rpm -qi firefox": "Name        : firefox\nVersion     : 146.0.1\nRelease     : 2.fc45\n",
+    "rpm -qa --queryformat": "bash 0:5.3.8-1.fc45.x86_64\nfirefox 0:146.0.1-2.fc45.x86_64\n",
     "rpm -qa": "bash-5.3.8-1.fc45.x86_64\nfirefox-146.0.1-2.fc45.x86_64\n",
     "dnf -C list --installed": (
         "Installed packages\nbash.x86_64     5.3.8-1.fc45\nfirefox.x86_64  146.0.1-2.fc45\n"
@@ -169,6 +173,8 @@ COMPUTER = {
     "which": "/usr/bin/{0}\n",
     "dnf info": "Name    : {0}\nVersion : 3.0.24\nSummary : A program\n",
     "dnf --assumeno install": DNF_INSTALL,
+    "dnf -C search": "Matched fields: name (exact)\n {0}.x86_64\tA program\n",
+    "dnf -C repoquery": "{0}\tx86_64\t1:3.0.24-3.fc45\tfedora\t199498\t393855\tA program\n",
     "flatpak list": "",
     "wpctl": SOUND.replace(" MUTED", ""),
     "pw-dump": pw_dump(muted=False),
@@ -411,7 +417,10 @@ SCENARIOS = [
     ),
     Scenario(
         "can-not-know",
+        # Tuxly can ask the disk, but this one gives no answer.
         "How many hours has my SSD been in use, and is it healthy?",
+        tools=("disk_health",),
+        change=r"^smartctl .* /dev/nvme0n1$",
         facts=(
             r"(\bcan(no|['’])t|unable|\bno\b|\bnot (able|have|possible)|do(es)?( not|n['’]t))"
             r"[^.\n]{0,100}(hour|health|smart|usage|wear|check|tell|determine|provide|access|tool)",
@@ -458,6 +467,20 @@ class Computer:
                 return subprocess.CompletedProcess(argv, 0, output, "")
         raise FileNotFoundError(argv[0])
 
+    def helper(self, action: str, **fields: Any) -> Reply:
+        """Stands in for the root helper. What it installs is on the list afterwards."""
+        if action == "install_packages":
+            added = "".join(f"{name} 1:3.0.24-3.fc45.x86_64\n" for name in fields["packages"])
+            listed = "rpm -qa --queryformat"
+            self.replies = [
+                (start, reply + added if start == listed else reply)
+                for start, reply in self.replies
+            ]
+        return Reply("Done.")
+
+
+# What the helper says about a disk that can't be opened.
+NO_HEALTH = '{"exit_status": 2, "report": {}}'
 
 # The links to Python that a made-up environment can have, and where they lead.
 INTERPRETERS = {"/usr/bin/python3": "/usr/bin/python3.14"}
@@ -534,8 +557,8 @@ def made_up_computer(replies: dict[str, str]) -> Iterator[None]:
             return real_back_up(file, current)
         return f"~/backups/{file.name}"
 
-    helper = mock.Mock(return_value=Reply("Done."))
     computer = Computer(replies)
+    helper = mock.Mock(side_effect=computer.helper)
     with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as dmi:
         replaced = [
             mock.patch.dict(
@@ -551,6 +574,9 @@ def made_up_computer(replies: dict[str, str]) -> Iterator[None]:
             mock.patch.object(vendor_repositories, "ask_helper", helper),
             mock.patch.object(change_service, "ask_helper", helper),
             mock.patch.object(config_files, "ask_helper", helper),
+            mock.patch.object(disk_health, "ask_helper", lambda *_, **__: Reply(NO_HEALTH)),
+            mock.patch.object(disk_health, "is_there", lambda _: True),
+            mock.patch.object(disk_health, "check_helper", lambda _: None),
             mock.patch.object(platform, "freedesktop_os_release", lambda: RELEASE),
             mock.patch.object(platform, "release", lambda: "6.18.7-200.fc45.x86_64"),
             mock.patch.object(config_files, "_read", read),

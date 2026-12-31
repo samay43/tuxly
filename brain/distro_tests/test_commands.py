@@ -41,6 +41,7 @@ CASES = {
     "largest_files": ALL_FOLDERS,
     "disks_and_partitions": [{}],
     "cleanup_candidates": [{}],
+    "find_software": [{"query": "photo editor"}, {"query": "vlc"}, {"query": "discord"}],
     "machine_profile": [{"refresh": True}],
     "hardware_status": [{"area": area} for area in hardware_status.AREAS],
 }
@@ -52,7 +53,6 @@ NO_COMMANDS = {
     "list_folder": "only uses Python",
     "read_config_file": "only uses Python",
     "read_project": "only uses Python, and never runs anything from the folder",
-    "search_flathub": "only asks flathub.org",
     "find_alternative": "only reads its own list",
 }
 # The list allows no options for these, so there is nothing that could be missing.

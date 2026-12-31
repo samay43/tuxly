@@ -22,8 +22,9 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketDisconnect
 
-from . import __version__
+from . import __version__, activity
 from .backends import Backend, Done, Event, Failed, event_to_dict
+from .backends.base import NOTICE_OPEN
 from .chat_history import ChatHistory, ChatState, Recording
 from .chat_store import ChatDeletedError, HistoryError
 from .prompts import MODES, Mode
@@ -195,6 +196,7 @@ def _describe_change(change: Change, plan_id: str | None) -> dict[str, Any]:
         "needs_root": change.needs_root,
         "reason": change.reason,
         "details": change.details,
+        "only_reads": change.only_reads,
     }
     if change.part_of is not None:
         described["step"] = {
@@ -305,6 +307,8 @@ class Approvals:
         if described is None:
             logger.error("The window can't show this %s", type(asked).__name__)
             return False
+        if asked.not_logged:
+            described["not_logged"] = asked.not_logged
         async with self.lock:
             request_id = secrets.token_urlsafe(16)
             reply: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
@@ -339,7 +343,10 @@ class Approvals:
                 await self._tell(_progress(plan_id, event))
         elif request_id := self._id_of(event.change):
             self.approved = [entry for entry in self.approved if entry[0] is not event.change]
-            await self._tell(_result(request_id, event.result))
+            result = _result(request_id, event.result)
+            await self._tell(
+                {**result, "not_logged": event.not_logged} if event.not_logged else result
+            )
 
     def decide(self, decision: Decision) -> bool:
         """Pass on the user's answer. Returns False if no such request is open."""
@@ -440,6 +447,9 @@ class Chat:
                     await self._reject("This request is no longer open, so nothing was approved.")
             case Ask() if self.current is not None:
                 await self._reject("Tuxly is still answering. Wait, or send a stop message first.")
+            case Ask() if self.backend.notice is not None:
+                # The backend refuses it too, but by then the question would be saved.
+                await self._reject(NOTICE_OPEN)
             case Ask():
                 try:
                     self._start(message)
@@ -562,7 +572,7 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     app.add_middleware(
         CORSMiddleware,
         allow_origins=ALLOWED_ORIGINS,
-        allow_methods=["GET", "PATCH", "DELETE"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
 
@@ -591,6 +601,18 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
             logger.warning("The settings can't be saved: %s", error)
             return JSONResponse({"error": SETTINGS_PROBLEM}, status_code=503)
         return JSONResponse({"mode": change.mode, "problem": None})
+
+    activity.add_routes(app)
+
+    @app.get("/notice")
+    async def notice() -> dict[str, Any]:
+        return {"notice": asdict(backend.notice) if backend.notice else None}
+
+    @app.post("/notice/{notice_id}")
+    async def confirm_notice(notice_id: str) -> dict[str, Any]:
+        """Answers with the notice that is still open, if the ID was not the right one."""
+        backend.confirm(notice_id)
+        return await notice()
 
     @app.websocket("/chat")
     async def chat(websocket: WebSocket) -> None:

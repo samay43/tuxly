@@ -30,8 +30,7 @@ TOOL = Tool(
     description=(
         "List drives, partitions, filesystem types, labels and mount points, including "
         "partitions that are not mounted, such as a Windows one. 'ro' in the options means "
-        "mounted read-only. On Btrfs, a name in brackets after the device is the subvolume. "
-        "It does not report disk health."
+        "mounted read-only. On Btrfs, a name in brackets after the device is the subvolume."
     ),
     progress="listing disks and partitions",
     finished="listed disks and partitions",

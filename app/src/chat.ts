@@ -55,6 +55,8 @@ export interface Approval {
   status: ApprovalStatus;
   /** What the tool said about the finished change. */
   result?: string;
+  /** Why the activity log doesn't have the end of it, if that is so. */
+  notLogged?: string;
   /** How far a plan is. */
   steps?: StepRun[];
 }
@@ -113,9 +115,13 @@ function newTurn(id: number, question: string): Turn {
   };
 }
 
-/** Was a change cut off, so that nobody knows whether it was made? */
+/** Was a change cut off, so that nobody knows whether it was made? Reading can simply be repeated. */
 export function hasUnknownChange(turn: Turn): boolean {
-  return turn.approvals.some(({ status }) => status === "unknown" || status === "lost");
+  return turn.approvals.some(
+    ({ status, request }) =>
+      (status === "unknown" || status === "lost") &&
+      !(request.kind === "change" && request.only_reads),
+  );
 }
 
 /** The request that the user has to decide about now, if there is one. */
@@ -294,8 +300,8 @@ function applyEvent(turn: Turn, event: BrainEvent): Turn {
       return updateStep(ended, event.id, outcome === "approved" ? "making" : "denied");
     }
     case "approval_result": {
-      const { outcome, text: result } = event;
-      const ended = updateApproval(turn, event.id, () => ({ status: outcome, result }));
+      const { outcome, text: result, not_logged: notLogged } = event;
+      const ended = updateApproval(turn, event.id, () => ({ status: outcome, result, notLogged }));
       return updateStep(ended, event.id, outcome === "unknown" ? "unknown" : "checking");
     }
     case "plan_step":

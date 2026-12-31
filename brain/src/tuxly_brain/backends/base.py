@@ -1,20 +1,32 @@
 """The interface every model backend implements."""
 
 import asyncio
+import secrets
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing, nullcontext
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, ClassVar, Literal
 
 from ..prompts import DEFAULT_MODE, Mode, load_system_prompt
 from ..tools import TOOLS, Approve, ChangeTool, Label, Report, ToolResult, use_tool
 from ..tools.named_folders import messages_of_the_person
-from .conversation import MAX_HISTORY, Conversation, Turn
+from .conversation import MAX_HISTORY, Conversation, Turn, Usage
 
-# Why there is no answer: the model can't be reached, the user has to log in, something is wrong
-# inside Tuxly, or anything else.
-ErrorKind = Literal["offline", "login", "internal", "other"]
+# Why there is no answer: the model can't be reached, the user has to log in, their API key doesn't
+# work, something is wrong inside Tuxly, or anything else.
+ErrorKind = Literal["offline", "login", "key", "internal", "other"]
+
+OFFLINE_HINT = (
+    "Could not reach the online model, which needs an internet connection. "
+    "If the offline model is set up on this computer, start Tuxly with --offline to use it."
+)
+
+NOTICE_OPEN = (
+    "Nothing was sent. First, Tuxly has to tell you what is sent to the online model, and what "
+    "that costs. Confirm this in the window, then ask again. If you don't see it, close Tuxly and "
+    "open it again."
+)
 
 
 class BackendError(Exception):
@@ -75,6 +87,24 @@ class Failed:
     kind: ErrorKind = "other"
 
 
+@dataclass(frozen=True)
+class Fact:
+    label: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Notice:
+    """What the user has to know before anything is sent, such as that it costs money.
+
+    The ID makes sure that they confirm this text, and not an older one.
+    """
+
+    title: str
+    facts: tuple[Fact, ...]
+    id: str = field(default_factory=lambda: secrets.token_urlsafe(16))
+
+
 Event = TextChunk | ToolStarted | ToolEnded | Done | Failed
 
 
@@ -108,11 +138,13 @@ class Request:
 
     `prompt` is the question, with the conversation before it if there is one. `run_tool` is the
     only way to run a tool: it asks for approval and remembers the result for follow-ups.
+    A backend that costs money per request calls `record_usage` after each one.
     """
 
     prompt: str
     system_prompt: str
     run_tool: RunTool
+    record_usage: Callable[[Usage], None] = lambda usage: None
 
 
 def _files_read(files: list[str]) -> str:
@@ -160,6 +192,15 @@ class Backend(ABC):
     `request.run_tool`. It contains no tool logic of its own, and remembers nothing.
     """
 
+    # Until this is None, no question gets to the model. It is never stored, so the user is told
+    # again after each start, and with that also whenever the key or the model is another one.
+    notice: Notice | None = None
+
+    def confirm(self, notice_id: str) -> None:
+        """The user has understood the notice with this ID."""
+        if self.notice is not None and self.notice.id == notice_id:
+            self.notice = None
+
     def history_limit(self, question: str) -> int:
         """How many characters of the earlier conversation fit in front of this question."""
         return MAX_HISTORY
@@ -184,6 +225,9 @@ class Backend(ABC):
         events, because a step has to be shown before the question about it, and events can arrive
         after that. `mode` only changes how the answer is written.
         """
+        if self.notice is not None:
+            yield Failed(NOTICE_OPEN)
+            return
         if conversation is None:
             turn, prompt = Turn(question), question
         else:
@@ -196,6 +240,7 @@ class Backend(ABC):
             run_tool=_remembering(
                 turn, approve, report, [turn.question for turn in turns], files_read
             ),
+            record_usage=turn.usage.append,
         )
         try:
             async with aclosing(self._events(request)) as events:

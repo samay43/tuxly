@@ -13,8 +13,19 @@ from test_server_approvals import CHAT, TOKEN, WAIT, ask, decide
 from test_server_plans import Planning, plan_of, read
 
 from tuxly_brain import chat_events, chat_store, server
-from tuxly_brain.backends import Backend, BackendError, Done, TextChunk, ToolEnded, ToolStarted
-from tuxly_brain.tools import PlanStep
+from tuxly_brain.backends import (
+    Backend,
+    BackendError,
+    Done,
+    Notice,
+    TextChunk,
+    ToolEnded,
+    ToolStarted,
+)
+from tuxly_brain.backends.base import NOTICE_OPEN
+from tuxly_brain.chat_history import recall
+from tuxly_brain.tools import PlanStep, disk_health
+from tuxly_brain.tools.root_helper import Reply
 
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
@@ -59,7 +70,7 @@ def answer(client, question, chat="a", saved=False):
     """`saved`: the window shows the chat as a saved one."""
     with client.websocket_connect(CHAT) as websocket:
         websocket.send_json({"type": "ask", "question": question, "chat": chat, "saved": saved})
-        return read(websocket, "done", "error")
+        return read(websocket, "done", "error", "rejected")
 
 
 def chats(client):
@@ -235,6 +246,53 @@ def test_the_model_knows_what_was_decided_before_a_restart(planning, home, appro
     assert "mkdir" in card["arguments"]
     expected = "Approved and made. Created ~/a." if approved else "The person said no."
     assert card["result"].startswith(expected)
+
+
+@pytest.fixture
+def reading(planning, monkeypatch):
+    """A question about the health of a disk, which has no real disk behind it."""
+    client, backend = planning
+    backend.calls = [("disk_health", {"disk": "sda", "reason": "x"})]
+    monkeypatch.setattr(disk_health, "is_there", lambda program: True)
+    monkeypatch.setattr(disk_health, "check_helper", lambda action: None)
+    monkeypatch.setattr(disk_health, "_disks", lambda: {"sda": {}})
+    message = json.dumps({"exit_status": 8, "report": {}})
+    monkeypatch.setattr(disk_health, "ask_helper", lambda *_, **__: Reply(message))
+    return client
+
+
+@pytest.mark.parametrize(
+    ("saved", "expected"),
+    [
+        (["denied"], "The person said no. Nothing was read."),
+        (["expired"], "The person didn't answer in time. Nothing was read."),
+        (["stopped"], "Stopped before the person decided. Nothing was read."),
+        (["approved", "done"], "Approved and read. sda"),
+        (["approved", "failed"], "Approved, but it failed. sda"),
+        (["approved", "unknown"], "It is not known whether it was read. sda"),
+        # Cut off, before or after the decision.
+        (["approved"], "It is not known whether it was read."),
+        ([], "It is not known whether it was read."),
+    ],
+)
+def test_a_saved_reading_is_never_called_a_change(reading, saved, expected):
+    with reading.websocket_connect(CHAT) as websocket:
+        ask(websocket, "is it failing?")
+        decide(websocket, read(websocket, "approval")[-1])
+        read(websocket, "done")
+    [turn] = turns(reading)
+    [card, *_] = turn["events"]
+    assert card["only_reads"] is True
+
+    ends = [{"type": "approval_end", "id": card["id"], "outcome": name} for name in saved[:1]]
+    ends += [
+        {"type": "approval_result", "id": card["id"], "outcome": name, "text": "sda"}
+        for name in saved[1:]
+    ]
+    recalled = recall(chat_store.SavedTurn(turn["id"], turn["question"], [card, *ends]))
+    text = str(recalled.tools)
+    assert expected in text and "a reading" in text
+    assert "change" not in text.replace(card["command"], "")
 
 
 def test_a_plan_is_saved_without_its_arguments(planning, home, memory_folder):
@@ -520,6 +578,11 @@ APPROVAL = {"type": "approval", "id": "r", "timeout_s": 600, "kind": "change",
         '{"type": "approval", "id": "r", "timeout_s": 1, "kind": "plan", "goal": "", "steps": [1]}',
         json.dumps({**APPROVAL, "step": {}}),
         json.dumps({**APPROVAL, "kind": []}),
+        # The window would try to show it as text.
+        json.dumps({**APPROVAL, "not_logged": {}}),
+        '{"type": "approval_result", "id": "r", "outcome": "done", "text": "", "not_logged": [1]}',
+        # Would make the card say that nothing was changed.
+        json.dumps({**APPROVAL, "only_reads": "no"}),
     ],
 )
 def test_an_event_that_can_not_be_read_cuts_the_turn_off(client, bad):
@@ -544,6 +607,40 @@ def test_every_value_that_is_sent_can_be_read_again():
     assert events["approval_end"]["outcome"] == set(get_args(server.Outcome))
     assert events["plan_step"]["status"] == set(get_args(get_type_hints(PlanStep)["status"]))
     assert events["error"]["kind"] >= {"offline", "other"}
+
+
+# Together with a notice that has to be confirmed first
+
+
+def test_a_question_refused_because_of_the_notice_is_not_saved(client, backend):
+    answer(client, "one")
+    before = turns(client)
+    backend.notice = Notice("It costs money", ())
+    # In a new chat, in one that is saved, and in one that was opened again.
+    for chat, saved in (("new", False), ("a", False), ("a", True)):
+        assert answer(client, "two", chat, saved) == [{"type": "rejected", "message": NOTICE_OPEN}]
+    assert [chat["id"] for chat in chats(client)] == ["a"]
+    assert turns(client) == before
+    assert len(backend.prompts) == 1
+
+    # Afterwards the chat goes on, and the model hears nothing of the refused questions.
+    client.post(f"/notice/{backend.notice.id}")
+    assert answer(client, "three", saved=True)[-1]["type"] == "done"
+    assert [turn["question"] for turn in turns(client)] == ["one", "three"]
+    assert "one" in backend.prompts[-1]
+    assert "two" not in backend.prompts[-1]
+
+
+def test_a_saved_chat_can_be_read_before_the_notice_is_confirmed(client, home):
+    answer(client, "one")
+    restarted = Scripted()
+    restarted.notice = Notice("It costs money", ())
+    with window(restarted) as other:
+        assert turns(other) == turns(client)
+        assert answer(other, "two", saved=True)[-1]["type"] == "rejected"
+        other.post(f"/notice/{restarted.notice.id}")
+        assert answer(other, "two", saved=True)[-1]["type"] == "done"
+    assert "Answer to one" in restarted.prompts[0]
 
 
 # Protection

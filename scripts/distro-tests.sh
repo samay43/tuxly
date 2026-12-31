@@ -28,7 +28,7 @@ fedora_packages=(
   python3 python3-pip nodejs nodejs-npm git-core docker-cli podman gcc make
   java-latest-openjdk-headless rust cargo /usr/bin/ruby php-cli golang
   # For the root helper
-  gnupg2 grub2-tools
+  gnupg2 grub2-tools smartmontools
   # For this script
   tar
 )
@@ -39,7 +39,7 @@ ubuntu_packages=(
   pipewire pipewire-bin mutter mutter-common-bin ubuntu-drivers-common
   python3 python3-pip python3-venv nodejs npm git docker.io podman gcc make
   default-jre-headless rustc cargo ruby php-cli golang-go
-  gpg gpg-agent grub2-common
+  gpg gpg-agent grub2-common smartmontools
   tar
 )
 # sudo-rs is what an installed Ubuntu uses for sudo.
