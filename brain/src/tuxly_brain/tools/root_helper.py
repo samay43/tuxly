@@ -16,7 +16,7 @@ from .base import NothingDone, ToolFailed
 from .redact import redact
 from .runner import environment
 
-VERSION = 3
+VERSION = 4
 PKEXEC = "/usr/bin/pkexec"
 HELPER = "/usr/local/libexec/tuxly-helper"
 # Actions that change nothing. What went wrong with them must not sound like a change.
@@ -101,4 +101,6 @@ def ask_helper(action: str, **fields: Any) -> Reply:
         raise _outdated(action)
     if status == "refused":
         raise _nothing_done(action, f"Tuxly's helper refused. {message}")
+    if status == "unfinished":
+        raise ToolFailed(message)
     raise ToolFailed(message if reading else f"The change failed. {message}")

@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 
 # Raise this when the requests change. Tuxly then asks for the helper to be installed again.
-VERSION = 3
+VERSION = 4
 MAX_REQUEST_BYTES = 256 * 1024
 MAX_FILE_BYTES = 64 * 1024
 MAX_OUTPUT_CHARS = 8000
@@ -49,6 +49,10 @@ class Refused(Exception):
 
 class Failed(Exception):
     """The request is allowed, but didn't work."""
+
+
+class Unfinished(Exception):
+    """It is still being done, so nobody knows how it will end."""
 
 
 def find_program(name):
@@ -76,6 +80,27 @@ def execute(argv, timeout=COMMAND_TIMEOUT):
         raise Failed(f"{argv[0]} is not installed.") from None
     except subprocess.TimeoutExpired:
         raise Failed(f"{argv[0]} did not finish within {timeout} seconds.") from None
+
+
+def look(argv, timeout=COMMAND_TIMEOUT):
+    """Run a command that changes nothing. Returns its exit code, output and error messages."""
+    try:
+        done = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            env=ENVIRONMENT,
+            cwd="/",
+            timeout=timeout,
+            check=False,
+        )
+    except FileNotFoundError:
+        raise Refused(f"{argv[0]} is not installed.") from None
+    except subprocess.TimeoutExpired:
+        raise Refused(f"{argv[0]} did not answer within {timeout} seconds.") from None
+    return done.returncode, done.stdout, done.stderr.strip()[-2000:]
 
 
 def run(argv, timeout=COMMAND_TIMEOUT):
@@ -126,24 +151,407 @@ def is_installed(name):
     return True
 
 
+def package_manager():
+    for name in ("dnf", "apt-get"):
+        if find_program(name):
+            return name
+    raise Failed("This distribution is not supported yet.")
+
+
+# So that the computer doesn't fall asleep or turn off meanwhile, and so that logging out doesn't
+# take the package manager with it: in a scope of its own, it is no longer a part of the session.
+KEEP_GOING = [
+    "systemd-run", "--scope", "--quiet", "--collect",
+    "systemd-inhibit", "--what=shutdown:sleep:idle:handle-lid-switch", "--mode=block",
+    "--who=Tuxly", "--why=Software is being installed or removed",
+]  # fmt: skip
+
+
+def change_packages(argv):
+    """Let the package manager change something. Nothing here ever stops it halfway."""
+    # Only where systemd runs the system, which is not the case in a container.
+    keep_going = KEEP_GOING if os.path.isdir("/run/systemd/system") else []
+    # Into a file, because writing to a pipe would end it once nobody is there to read.
+    with tempfile.TemporaryFile() as output:
+        try:
+            process = subprocess.Popen(
+                [*keep_going, *argv],
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                env=ENVIRONMENT,
+                cwd="/",
+                start_new_session=True,
+            )
+        except FileNotFoundError as error:
+            raise Failed(f"{error.filename} is not installed.") from None
+        try:
+            code = process.wait(PACKAGE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            raise Unfinished(
+                f"{argv[0]} is still running after {PACKAGE_TIMEOUT // 3600} hours. Tuxly doesn't "
+                "stop it, because that could break the system, but no longer waits for it."
+            ) from None
+        output.seek(0)
+        text = output.read().decode("utf-8", "replace").strip()[-MAX_OUTPUT_CHARS:]
+    if code != 0:
+        raise Failed(f"{argv[0]} exited with code {code}.\n{text}")
+    return text
+
+
+# The headings that dnf puts above what it would bring. It also lists what it skips, for example.
+DNF_INCOMING = ("Installing", "Upgrading", "Downgrading", "Reinstalling")
+
+
+def parse_changes(manager, output):
+    """What a preview says: "+ name version" for what would come, "- name version" for what goes.
+
+    Tuxly makes the same list from what it shows to the user, so that the two can be compared.
+    """
+    incoming, removed, replaced = {}, [], []
+    kind = ""
+    for line in output.splitlines():
+        words = line.split()
+        if manager != "dnf":
+            if found := re.match(r"Inst (\S+) (?:\[\S+\] )?\((\S+) ", line):
+                incoming[found[1]] = f"+ {found[1]} {found[2]}"
+            elif words[:1] == ["Remv"]:
+                removed.append(f"- {words[1]} {''.join(words[2:3]).strip('[]')}")
+        elif line.endswith(":"):
+            kind = words[0].rstrip(":")
+        elif not line.startswith(" ") or not words:
+            continue
+        elif kind == "Removing":
+            removed.append(dnf_removed(words))
+        elif kind in DNF_INCOMING and words[0] == "replacing" and len(words) > 1:
+            replaced.append(dnf_removed(words[1:]))
+        elif kind in DNF_INCOMING and len(words) > 3:
+            incoming[words[0], words[1]] = f"+ {words[0]} {words[2]}.{words[1]}"
+    if manager == "dnf":
+        # Most of them are the older version of the same package. The others are gone afterwards.
+        names = {name for name, _ in incoming}
+        removed += [change for change in replaced if change.split(" ")[1] not in names]
+    return sorted([*incoming.values(), *removed])
+
+
+def dnf_removed(words):
+    version = f"{words[2]}.{words[1]}" if len(words) > 2 else ""
+    return f"- {words[0]} {version}"
+
+
+def preview(manager, arguments):
+    """Ask the package manager what would change. This changes nothing."""
+    option = "--assumeno" if manager == "dnf" else "--simulate"
+    code, output, problem = look([manager, option, *arguments], PACKAGE_TIMEOUT)
+    # dnf ends with an error here, because --assumeno answers no.
+    if code != 0 and not (manager == "dnf" and "Transaction Summary:" in output):
+        raise Refused(f"{manager} can't say what would change.\n{problem or output[-2000:]}")
+    return parse_changes(manager, output)
+
+
 def install_packages(packages):
     check_packages(packages)
-    if find_program("dnf"):
-        return run(["dnf", "-y", "install", *packages], PACKAGE_TIMEOUT)
-    if find_program("apt-get"):
+    manager = package_manager()
+    if manager == "apt-get":
         require_exact_names(packages, apt_knows)
-        return run(["apt-get", "-y", "install", *packages], PACKAGE_TIMEOUT)
-    raise Failed("This distribution is not supported yet.")
+    guard_kernels(manager, preview(manager, ["install", *packages]))
+    return change_packages([manager, "-y", "install", *packages])
 
 
 def remove_packages(packages):
     check_packages(packages)
     require_exact_names(packages, is_installed)
-    if find_program("dnf"):
-        return run(["dnf", "-y", "remove", *packages], PACKAGE_TIMEOUT)
-    if find_program("apt-get"):
-        return run(["apt-get", "-y", "remove", *packages], PACKAGE_TIMEOUT)
-    raise Failed("This distribution is not supported yet.")
+    manager = package_manager()
+    guard_kernels(manager, preview(manager, ["remove", *packages]))
+    return change_packages([manager, "-y", "remove", *packages])
+
+
+# Updates
+
+MAX_CHANGES = 5000
+CHANGE = re.compile(r"[+-] [A-Za-z0-9][A-Za-z0-9+._:-]{0,255} [A-Za-z0-9+._:~^-]{0,255}")
+UPGRADE = {"dnf": ["upgrade"], "apt-get": ["upgrade", "--with-new-pkgs"]}
+# Nobody is there to answer when a package has a new version of a config file that the user has
+# changed, and apt would stop in the middle. The user's file stays, with the new one next to it.
+APT_KEEPS_CONFIG = [
+    "-o",
+    "Dpkg::Options::=--force-confdef",
+    "-o",
+    "Dpkg::Options::=--force-confold",
+]
+
+
+def check_changes(approved):
+    if not isinstance(approved, list) or not 1 <= len(approved) <= MAX_CHANGES:
+        raise Refused(f"changes must be a list of 1 to {MAX_CHANGES} changes.")
+    if not all(isinstance(change, str) and CHANGE.fullmatch(change) for change in approved):
+        raise Refused("A change is not valid.")
+
+
+def require_same(planned, approved):
+    """Never do anything else than what the user has seen."""
+    if planned == sorted(approved):
+        return
+    different = sorted(set(planned) ^ set(approved))
+    raise Refused(
+        "This is not what was approved any more, so it has to be shown again. Different now: "
+        f"{', '.join(different[:10])}{' and more' if len(different) > 10 else ''}."
+    )
+
+
+def refresh_packages():
+    """dnf does this by itself when its lists are old."""
+    if package_manager() != "apt-get":
+        raise Refused("Only apt needs this.")
+    return run(["apt-get", "update"], PACKAGE_TIMEOUT)
+
+
+def upgrade_packages(changes):
+    check_changes(changes)
+    manager = package_manager()
+    arguments = UPGRADE[manager]
+    # dnf has lists of its own for root, which can be older than those that the user saw.
+    planned = preview(manager, ["--refresh", *arguments] if manager == "dnf" else arguments)
+    require_same(planned, changes)
+    guard_kernels(manager, planned)
+    if manager == "dnf":
+        # From the lists of a moment ago, so that nothing newer can slip in.
+        return change_packages(["dnf", "-y", "--setopt=cacheonly=metadata", *arguments])
+    return change_packages(["apt-get", "-y", *APT_KEEPS_CONFIG, *arguments])
+
+
+# Kernels
+#
+# Without a kernel that works, the computer doesn't start any more. So whatever Tuxly or an old plan
+# says, all of this is worked out again from the system as it is right before the change.
+# tools/kernels.py has the same rules, for what the user is shown. tests/kernel_cases.py has the
+# cases that both have to pass, so change them together.
+
+FEDORA = "Fedora Project"
+APT_MAKERS = ("<kernel-team@lists.ubuntu.com>", "<debian-kernel@lists.debian.org>")
+# The packages of one version of Fedora's kernel. Not its variants, such as kernel-debug-core.
+DNF_PARTS = re.compile(
+    r"kernel(-core|-modules(-core|-extra|-internal)?|-devel(-matched)?|-uki-virt(-addons)?)?"
+)
+# What holds a kernel, from anyone and in any variant, and what it can't start without.
+DNF_KERNEL = re.compile(r"kernel(-\S+)?-core(?<!-modules-core)")
+DNF_NEEDED = re.compile(r"kernel(-\S+)?-(core|modules)")
+APT_KERNEL = re.compile(r"linux-image-(?:unsigned-)?(\d\S*)(?<!-dbg)(?<!-dbgsym)")
+APT_NEEDED = re.compile(r"linux-(?:image|modules)-(?:unsigned-|extra-)?(\d\S*)")
+BOOT_FILES = (
+    "/boot/vmlinuz-{}",
+    "/boot/initramfs-{}.img",
+    "/boot/initrd.img-{}",
+    "/lib/modules/{}/vmlinuz",
+    "/lib/modules/{}/modules.dep",
+)
+KERNEL_QUERIES = {
+    "dnf": ["rpm", "-qa", "--queryformat"]
+    + ["%{NAME}\\t%{VERSION}-%{RELEASE}.%{ARCH}\\t%{VENDOR}\\n", "kernel*"],
+    "apt-get": ["dpkg-query", "--show"]
+    + ["--showformat=${Package}\\t${db:Status-Status}\\t${Maintainer}\\n", "linux-*"],
+}
+
+
+def running_kernel():
+    return os.uname().release
+
+
+def boot_files(release):
+    """Which of its files are there, and not empty."""
+    there = set()
+    for file in BOOT_FILES:
+        try:
+            if os.stat(file.format(release)).st_size > 0:
+                there.add(file)
+        except OSError:
+            pass
+    return there
+
+
+def installed_kernels(manager):
+    """The lines about packages that can belong to a kernel."""
+    _, output, problem = look(KERNEL_QUERIES[manager])
+    if not output.strip() and "no packages found" not in problem:
+        raise Refused(f"The installed kernels can't be listed. {problem}")
+    return output
+
+
+def read_kernels(manager, output):
+    """The kernels that the distribution made, by version, each with its packages.
+
+    One that someone else made is never removed, and doesn't count as a kernel to fall back on.
+    """
+    rows = [line.split("\t") for line in output.splitlines() if line.count("\t") == 2]
+    if manager == "dnf":
+        return {
+            release: sorted(
+                f"{name}-{version}"
+                for name, version, maker in rows
+                if version == release and maker == FEDORA and DNF_PARTS.fullmatch(name)
+            )
+            for release in {row[1] for row in rows if (row[0], row[2]) == ("kernel-core", FEDORA)}
+        }
+    names = {name: maker for name, status, maker in rows if status == "installed"}
+    kernels = {found[1]: names[name] for name in names if (found := APT_KERNEL.fullmatch(name))}
+    own = {}
+    for release in kernels:
+        if not kernels[release].endswith(APT_MAKERS):
+            continue
+        endings = [f"-{release}"]
+        # Ubuntu's linux-headers-7.0.0-12 is shared by linux-headers-7.0.0-12-generic and others.
+        shared = release.rpartition("-")[0]
+        if re.search(r"-\d+$", shared) and not any(
+            other.startswith(f"{shared}-") for other in kernels if other != release
+        ):
+            endings.append(f"-{shared}")
+        own[release] = sorted(
+            name
+            for name in names
+            if name.endswith(tuple(endings)) and names[name].endswith(APT_MAKERS)
+        )
+    return own
+
+
+def kernel_age(release):
+    """For sorting by version. A "~" comes before everything, as in 7.0~rc6."""
+    return [-1 if part == "~" else int(part) for part in re.findall(r"~|\d+", release)]
+
+
+def is_whole(release, running, files):
+    """Is the kernel itself there, with every file that the running one has?"""
+    there = files(release)
+    return any("vmlinuz" in file for file in there) and files(running) <= there
+
+
+def sort_kernels(manager, output, running, files):
+    """Which kernels to keep, and the packages of each old one. Refuses if that is not certain."""
+    own = read_kernels(manager, output)
+    if running not in own:
+        raise Refused(
+            f"The running kernel, {running}, is not one of the installed kernels of this "
+            "distribution, so it isn't certain which others are needed. If kernels were just "
+            "updated or removed, restart first."
+        )
+    others = sorted((release for release in own if release != running), key=kernel_age)
+    whole = [release for release in others if is_whole(release, running, files)]
+    if not whole:
+        raise Refused("There is no other complete kernel to fall back on, so all of them stay.")
+    keep = [running, whole[-1]]
+    # One that is newer than both could be in the middle of being installed.
+    newest = max(kernel_age(release) for release in keep)
+    old = {
+        release: own[release]
+        for release in others
+        if release not in keep and kernel_age(release) < newest
+    }
+    if not old:
+        raise Refused("There are no old kernels: only the running one and its fallback.")
+    return keep, old
+
+
+def lost_kernels(manager, changes):
+    """The kernels that couldn't start any more after these changes, and those that would come."""
+    lost, new = set(), set()
+    for change in changes:
+        sign, name, version = change.split(" ")
+        if manager == "dnf":
+            release = version.partition(":")[2]
+            needed, kernel = DNF_NEEDED.fullmatch(name), DNF_KERNEL.fullmatch(name)
+        else:
+            needed, kernel = APT_NEEDED.fullmatch(name), APT_KERNEL.fullmatch(name)
+            release = needed[1] if needed else ""
+        if sign == "-" and needed:
+            lost.add(release)
+        elif sign == "+" and kernel:
+            new.add(release)
+    return lost, new
+
+
+def check_kernels(manager, changes, output, running, files):
+    """Refuse a change that takes the running kernel, or the last other one that works."""
+    lost, new = lost_kernels(manager, changes)
+    if not lost:
+        return
+    # The variants of Fedora's kernel have the same version as the usual one: 7.3.8-300+debug.
+    if running in lost or running.partition("+")[0] in lost:
+        raise Refused(f"This would remove the running kernel, {running}, or a part of it.")
+    own = read_kernels(manager, output)
+    left = {
+        release for release in own.keys() - lost - {running} if is_whole(release, running, files)
+    }
+    # The running one can be gone from the disk already. Then it can't be started again either.
+    needed = 1 if is_whole(running, running, files) else 2
+    if len(left | new) < needed:
+        raise Refused("This would remove a kernel that is needed to fall back on.")
+
+
+def guard_kernels(manager, changes):
+    if lost_kernels(manager, changes)[0]:
+        output = installed_kernels(manager)
+        check_kernels(manager, changes, output, running_kernel(), boot_files)
+
+
+REMOVE_KERNELS = {
+    "dnf": ["remove", "--no-autoremove"],
+    "apt-get": ["remove", "--no-auto-remove"],
+}
+
+
+def belongs_to(change, releases):
+    """Is this the removal of something that is only there for one of these kernels?"""
+    sign, name, version = change.split(" ")
+    # A driver that was built for one kernel has the version of that in its name.
+    return sign == "-" and any(
+        version.partition(":")[2] == release or name.endswith(f"-{release}") for release in releases
+    )
+
+
+def remove_kernels(releases, changes):
+    """`releases` and `changes` are what the user has seen. Both have to be true still."""
+    check_changes(changes)
+    if not isinstance(releases, list) or not all(isinstance(each, str) for each in releases):
+        raise Refused("releases must be a list of kernel versions.")
+    manager = package_manager()
+    running = running_kernel()
+    keep, old = sort_kernels(manager, installed_kernels(manager), running, boot_files)
+    if sorted(old) != sorted(releases):
+        raise Refused(f"The old kernels are now {', '.join(sorted(old))}, so ask again.")
+    packages = sorted({package for release in old for package in old[release]})
+    arguments = [*REMOVE_KERNELS[manager], *packages]
+    planned = preview(manager, arguments)
+    require_same(planned, changes)
+    shared = [release.rpartition("-")[0] for release in old] if manager == "apt-get" else []
+    strange = [change for change in planned if not belongs_to(change, [*old, *shared])]
+    if strange:
+        raise Refused(f"This would also change something else: {', '.join(strange[:10])}.")
+    guard_kernels(manager, planned)
+    before = {release: boot_files(release) for release in keep}
+    text = change_packages([manager, "-y", *arguments])
+    own = read_kernels(manager, installed_kernels(manager))
+    damaged = [each for each in keep if each not in own or not before[each] <= boot_files(each)]
+    if damaged:
+        raise Failed(
+            f"DON'T RESTART YET. After this, something is missing of {', '.join(damaged)}, which "
+            "had to stay."
+        )
+    return text
+
+
+# Cleaning up
+
+LOGS_TO_KEEP = "200M"
+
+
+def clean_package_cache():
+    if package_manager() == "dnf":
+        return run(["dnf", "clean", "packages"])
+    return run(["apt-get", "clean"])
+
+
+def shrink_logs():
+    """Only what journald has already put away. The newest entries are always there still."""
+    return run(["journalctl", f"--vacuum-size={LOGS_TO_KEEP}"])
 
 
 # Vendor repositories
@@ -520,6 +928,11 @@ def reload_services():
 ACTIONS = {
     "install_packages": (install_packages, {"packages"}),
     "remove_packages": (remove_packages, {"packages"}),
+    "refresh_packages": (refresh_packages, set()),
+    "upgrade_packages": (upgrade_packages, {"changes"}),
+    "remove_kernels": (remove_kernels, {"releases", "changes"}),
+    "clean_package_cache": (clean_package_cache, set()),
+    "shrink_logs": (shrink_logs, set()),
     "add_repository": (add_repository, {"name"}),
     "change_service": (change_service, {"operation", "service"}),
     "write_file": (write_file, {"path", "content", "expected_sha256"}),
@@ -579,6 +992,8 @@ def main():
         reply = {"status": "refused", "message": str(error)}
     except (Failed, OSError) as error:
         reply = {"status": "failed", "message": str(error)}
+    except Unfinished as error:
+        reply = {"status": "unfinished", "message": str(error)}
     log(f"result: {reply['status']}")
     print(json.dumps(reply))
     return 0
