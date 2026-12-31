@@ -36,7 +36,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - ✅ **Fix common problems** with the network, sound, Bluetooth and, on GNOME, displays, and find missing drivers
 - 🚧 **Diagnose and fix problems** with boot
 - ✅ **Carry out a plan** for bigger requests, such as setting up a development environment: you see all steps first, and Tuxly asks before each one, checks it, and stops if something goes wrong
-- 🚧 **Maintain the system** with updates, disk cleanup and health checks
+- ✅ **Maintain the system** with updates, a cleanup that frees disk space, and the health report of a disk
 - ✅ **Work offline** with a model on your computer, through [Ollama](docs/offline.md)
 - 🚧 **Switch by itself** between the offline and the online model
 - ✅ **Beginner and expert modes** for plain explanations or exact commands. Beginner is the default, and both have the same tools and safety rules
