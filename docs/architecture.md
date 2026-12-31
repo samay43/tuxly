@@ -365,7 +365,10 @@ The helper is the only part that runs as root. It doesn't trust Tuxly, because a
 
 | Action | Limits |
 |---|---|
-| Install or remove packages | Exact names from the configured repositories. No files, web addresses, groups or patterns. |
+| Install or remove packages | Exact names from the configured repositories. No files, web addresses, groups or patterns. The helper asks dnf or apt again, and refuses if anything is different from what the user has seen. |
+| Install updates | Exactly the list that the user has seen. The helper asks dnf or apt again, and refuses if anything is different now. |
+| Remove old kernels | Only the ones that the helper itself finds to be old. See [Updates and cleanup](#updates-and-cleanup). |
+| Download apt's lists, empty the package cache, delete old system logs | No options |
 | Add a vendor's repository | Only VS Code and Chrome, from a list inside the helper. The signing key is downloaded from the vendor and must have the fingerprint on the list. |
 | Start, stop, restart, enable or disable a service | Services, sockets and timers only. Not the ones that open a root shell or turn the computer off. |
 | Write a file | `/etc/hosts`, `/etc/default/grub`, and files in `NetworkManager/conf.d` and `systemd/logind.conf.d`. The content is checked, the old version is backed up, and nothing is written if the file changed since it was shown. |
@@ -378,6 +381,8 @@ Everything else runs as the user, without the helper:
 
 | Action | Limits |
 |---|---|
+| Update Flatpaks, remove unused runtimes | The exact names on the card. Also those installed for all users, through Flatpak's own system service. |
+| Empty the trash | Only the items on the card, and only in `~/.local/share/Trash` |
 | Flathub apps | For this user only. Shows whether Flathub has verified the app, its version and its size. |
 | pip, npm and cargo packages | Names from the public registries only, installed in the home folder. Warns that they can run their own code. |
 | Edit the user's config files | Text files in `~/.config` and a few such as `~/.bashrc`. Files that could hold logins are refused. A backup goes to `~/.local/share/tuxly/backups`. |
@@ -395,6 +400,30 @@ For system packages, the user also sees what else would be installed or removed,
 The best source is the distribution's own repositories. When the table names another one, it also says why: VS Code and Chrome come from their vendors' repositories, and Discord, Spotify, Zoom and Steam from Flathub.
 
 Names and descriptions in the results are written by others. They are cut to one short line without control characters, and names that can't be a package or an app ID are left out. A result installs nothing: the model has to call `system_packages` or `flatpak_app` with the name, which is checked there again, and the user is asked.
+
+## Updates and cleanup
+
+`maintenance_check` only looks: it lists updates, says whether a restart is needed, or measures what could be freed. `maintenance` makes one change, chosen from a fixed list of actions, and each one goes through the same card as every other change.
+
+**Exactly what was shown.** For packages, the card has the whole plan of dnf or apt. For an update, Tuxly writes it as one short line per package, starting with what is removed, replaced or new, and adds every remark of dnf or apt that it doesn't know. The size of the download is at the top. A package that another one replaces, usually because it has a new name, is named but doesn't raise the risk, unless the system depends on it. The root helper gets that list, asks dnf or apt again, and changes nothing if the new plan is different. This matters because an update or a removal can take more along than its name says.
+
+**Updates that wait.** Tuxly only says that there are no updates if none are held back. Otherwise it says how many wait, which, and why: Ubuntu gives some to a few computers first, apt keeps some back, and dnf skips some that need something else first. If a source doesn't answer, dnf and apt can end without an error and use old lists, or none. Tuxly looks for that and says which source it was.
+
+**Kernels.** Without a kernel that works, the computer doesn't start. So the running kernel always stays, and so does the newest other one that is complete, which means that it has all the files in `/boot` and `/lib/modules` that the running one has. Only kernels made by the distribution can be removed or count as the one to fall back on. If the running kernel isn't among the installed ones, nothing is removed. The same rules guard every other change of packages. One that only comes with the same change is nothing to fall back on, because nobody knows yet whether it starts. The packages of the running kernel are found by asking who owns its files, so it doesn't matter what they are called. Tuxly checks them for the card, and the helper checks them again right before the change. Both have the same code (`tools/kernels.py` and `helper/tuxly_helper.py`), a test compares the two, and both have to pass the cases in `tests/kernel_cases.py`.
+
+**An update removes no kernel.** Usually dnf removes the oldest one when a new one comes. Tuxly runs dnf with `installonly_limit=0` for the update, which means that all are kept, and doesn't change dnf's settings. If a plan would remove one anyway, Tuxly refuses it. Old kernels only go through their own action. Before an update brings a kernel, Tuxly and the helper check that `/boot` has room for it. If not, Tuxly refuses and names the action for old kernels. If none of those can go, because `/boot` only has room for two, it offers the update without the new kernel, and the card says so. The helper then refuses a plan that has one. Afterwards the helper checks that the new one has all of its files and that nothing of the running one is missing, also if the update failed. If something is missing, Tuxly says "DON'T RESTART YET".
+
+**Nothing stops dnf or apt halfway.** An update has no time limit that would end it. After two hours, the helper stops waiting and says so, but the update goes on. It also goes on if Tuxly is closed or the user logs out, and it keeps the computer from going to sleep. The card says if the charger isn't connected. If something fails in the middle, Tuxly compares the list of installed packages with the plan and says what was done and what wasn't.
+
+**Restart.** Tuxly only says that one is needed, and never restarts. On Fedora it asks `dnf needs-restarting`. Ubuntu notes it in `/run/reboot-required`. Where nothing keeps track of it, as on Debian, Tuxly says that it isn't known. A newer kernel than the running one always counts.
+
+**The trash** can't be brought back. The card has a high risk and lists every item with its size and where it came from. Only those are deleted. Each one is compared again right before that, and stays if anything in it has changed. Links are removed but never followed. An item stays as a whole if another folder or drive is mounted anywhere in it, or if a part of it is protected, and the card says which. If Tuxly can't find out what is mounted, it deletes nothing. If a deletion fails halfway, Tuxly says that a part is gone. The names are private, so only the card has them. With more than 300 items, Tuxly explains how to empty it in the Files app instead.
+
+**Flatpak.** Only what is already installed is updated. If an app wants new permissions or needs a new runtime, the first lines of the card say so. The end of a limit, such as a folder that the app was not allowed to read, counts as a new permission. An app that has come to its end can name another one that Flatpak would install in its place. Tuxly leaves it out, and the card has the name and the command to do it by hand. One that Tuxly can't read is left out in the same way, and the others are still updated. Afterwards it compares the list of apps, and says so if one came or went. A Flatpak command is ended after an hour, and closing Tuxly can end it too. A runtime is only called unused if no app that is installed for all users or for this user needs it, and it isn't pinned. Flatpak's own system service changes what is installed for all users. It may do that without asking for a password, so the card is always needed.
+
+**Freed space** is measured before and after, never taken from an estimate. If the free space didn't grow, for example because a snapshot still has the old files, Tuxly says that.
+
+Upgrading to a new release of the distribution is not part of this.
 
 ## Disk health
 
@@ -465,13 +494,14 @@ When a request needs several changes, such as setting up a development environme
 | Flathub app | The list of installed apps |
 | Vendor repository | The repository file and its key |
 | Hardware | See [Fixing hardware](#fixing-hardware) |
+| Updates and cleanup | That the installed packages or Flatpaks are different, the cache or the logs are smaller, or the old kernels, the runtimes or the shown items in the trash are gone |
 | Clone, folder, download | That it is there, has the right origin and code, or has the SHA-256 of what was received |
 
 What to undo comes from comparing before and after, so it also covers a step that failed halfway. "Before" is recorded again right after the yes. If the user created the same folder or edited the same file while the question was open, that is their work, and Tuxly doesn't suggest to undo it. A tool that stops before it did anything raises `NothingDone`, so that nothing is suggested at all. A command to undo something is never shortened.
 
 Not everything can be undone with a command. For system packages, the text also names other packages that were installed or updated, but Tuxly has no command to bring back an older version of them.
 
-**Backups first.** A change that could keep the computer from starting is only allowed in a plan if Tuxly can make a backup first. For `/etc/default/grub`, Tuxly copies the file to its own folder and compares the copy before the root helper is asked for anything. If that fails, the step is not made. The helper then makes its own backup too, and that is the one to put back: only root can change it, while other programs of the user could change Tuxly's copy, and the boot menu tools run this file as root. Packages can't be backed up. So removing something that the system depends on, such as the kernel, the boot loader or the C library, can't be part of a plan, and neither can an installation that removes other packages. Tuxly has no tools that change disks or partitions.
+**Backups first.** A change that could keep the computer from starting is only allowed in a plan if Tuxly can make a backup first. For `/etc/default/grub`, Tuxly copies the file to its own folder and compares the copy before the root helper is asked for anything. If that fails, the step is not made. The helper then makes its own backup too, and that is the one to put back: only root can change it, while other programs of the user could change Tuxly's copy, and the boot menu tools run this file as root. Packages can't be backed up. So removing something that the system depends on, such as the kernel, the boot loader or the C library, can't be part of a plan, and neither can an installation that removes other packages. Removing old kernels can, because the running one and another one stay. Updates can too, unless they remove something that the system depends on. Tuxly has no tools that change disks or partitions.
 
 **The note.** Everything that was done is saved as one note in the memory, with how to undo it. It is updated before and after every change, so it is right even if the terminal or the window is closed in the middle. Editing a config file saves its own note as well.
 
@@ -533,7 +563,7 @@ A plan has an entry, and so does each of its steps from the beginning. For a ste
 - If the end can't be saved, the result stays what it is. The user and the model are told that it is missing in the log, and the model also that this is no reason to make the change again. The log says "started", and never "done".
 - What is missing is added with the next change that can be saved. Until then, or until Tuxly ends, a change that was not made because of this is still shown as waiting for a decision.
 
-**What is left out.** Text that looks like a secret is hidden before anything is saved, and once more in an export. The lines of an edited file are never saved, only how many there were. Of a very long result, only the end is saved, and of a very long list of what changes, only the beginning. The log keeps the last 2,000 changes and plans, and a plan goes together with its steps.
+**What is left out.** Text that looks like a secret is hidden before anything is saved, and once more in an export. The lines of an edited file are never saved, only how many there were. Of the trash, only the number of items and their size are saved, not their names. Of a very long result, only the end is saved, and of a very long list of what changes, only the beginning. The log keeps the last 2,000 changes and plans, and a plan goes together with its steps.
 
 **The file** has permissions for the user only, and so does the journal that SQLite puts next to it. It has a version number. A file from a newer Tuxly is left alone, and the user is told. The model has no tool to read or change the log.
 

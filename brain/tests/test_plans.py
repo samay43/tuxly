@@ -23,6 +23,7 @@ from tuxly_brain.tools import (
     Plan,
     PlanStep,
     ToolFailed,
+    ToolRefused,
     change_service,
     config_files,
     download,
@@ -90,6 +91,7 @@ class System:
     def answer(self, argv):
         match argv:
             case ["dnf", "--assumeno", operation, *names]:
+                names = [name for name in names if name != "--refresh"]
                 known = self.repositories if operation == "install" else self.packages
                 if set(names) - known:
                     return 1, f"No match for argument: {' '.join(names)}"
@@ -102,6 +104,8 @@ class System:
             case ["rpm", "-qa", *_]:
                 versions = {name: 2 if name in self.updated else 1 for name in self.packages}
                 return 0, "\n".join(f"{name} 0:{v}-1.fc45.x86_64" for name, v in versions.items())
+            case ["rpm", "-qf", *_]:
+                return 0, "kernel-core 0:7.3.8-300.fc45.x86_64"
             case ["rpm", "-q", *_, name]:
                 return int(name not in self.packages), name
             case ["/usr/bin/python3", "-c", "import ensurepip, venv"]:
@@ -400,6 +404,10 @@ def test_what_can_not_be_backed_up_can_not_be_planned(system, monkeypatch):
         btrfs-progs dbus-broker device-mapper-multipath multipath-tools multipath-tools-boot
     """.split()
     system.packages |= set(important)
+    with pytest.raises(ToolRefused, match="kernel that is needed"):
+        system_packages.system_packages("remove", ["kernel-core"], "x")
+    # The rest is about what would happen without that.
+    monkeypatch.setattr(system_packages, "guard_kernels", lambda *a: None)
     for package in important:
         change = system_packages.system_packages("remove", [package], "x")
         assert change.risk == "high", package

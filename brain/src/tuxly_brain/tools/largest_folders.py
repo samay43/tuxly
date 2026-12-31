@@ -47,10 +47,9 @@ def largest_folders(path: str, depth: int = DEFAULT_DEPTH, count: int = DEFAULT_
 TOOL = Tool(
     name="largest_folders",
     description=(
-        "List the folders that use the most space under one starting folder. Each size includes "
-        "everything inside that folder, so do not add a folder to its subfolders. Other "
-        "filesystems mounted inside are not counted, and neither are nested Btrfs subvolumes. "
-        "It can take up to a minute."
+        "The folders that use the most space under one starting folder. Each size includes "
+        "everything inside that folder, so do not add a folder to its subfolders. Other mounted "
+        "filesystems and nested Btrfs subvolumes are not counted. It can take up to a minute."
     ),
     progress="measuring folder sizes (this can take a minute)",
     finished="measured folder sizes",
@@ -60,7 +59,6 @@ TOOL = Tool(
             "path": PATH_SCHEMA,
             "depth": {
                 "type": "integer",
-                "description": "How many levels of subfolders to list.",
                 "minimum": 1,
                 "maximum": MAX_DEPTH,
                 "default": DEFAULT_DEPTH,

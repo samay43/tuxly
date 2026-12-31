@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from fastapi.testclient import TestClient
+from test_prompts import APPROVAL
 
 from tuxly_brain import server
 from tuxly_brain.backends import (
@@ -228,6 +229,7 @@ def test_the_request(fake):
     assert request["messages"] == [{"role": "user", "content": "how full are my disks?"}]
     [instructions] = request["system"]
     assert instructions["text"] == load_system_prompt()
+    assert APPROVAL in instructions["text"]
     # What is the same for every question is read from the cache, and so is every earlier step.
     assert instructions["cache_control"] == request["cache_control"] == {"type": "ephemeral"}
     # The current models refuse these.

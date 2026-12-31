@@ -52,6 +52,7 @@ def run(line):
         ("ss -tuln", "ss -tuln"),
         ("python3 --version", "python3 --version"),
         ("uptime", "uptime"),
+        ("uname -r", "uname -r"),
     ],
 )
 def test_allowed_commands_build_the_right_arguments(commands, line, argv):
@@ -147,6 +148,12 @@ def test_allowed_commands_build_the_right_arguments(commands, line, argv):
         "lspci -F /etc/passwd",
         # Extra or malformed arguments
         "uptime --evil",
+        # Only the version of the kernel, and not the name of the computer.
+        "uname",
+        "uname -a",
+        "uname -n",
+        "uname -r -n",
+        "uname -rn",
         "ss -tulnK",
         "ss -K",
         "rpm -q bash --evil",

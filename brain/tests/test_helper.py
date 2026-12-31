@@ -36,7 +36,18 @@ def helper(monkeypatch):
         module.calls.append(argv)
         return "done"
 
+    module.previews = []
+    module.planned = "Inst vlc (1.0 Ubuntu:26.04/resolute [amd64])\n"
+
+    def look(argv, timeout=0):
+        """Only for the package manager's answer to what would change."""
+        module.previews.append(argv)
+        return 0, module.planned, ""
+
     monkeypatch.setattr(module, "run", run)
+    monkeypatch.setattr(module, "look", look)
+    monkeypatch.setattr(module, "check_boot_room", lambda count, running: None)
+    monkeypatch.setattr(module, "change_packages", run)
     monkeypatch.setattr(module, "log", module.logged.append)
     monkeypatch.setattr(module, "find_program", lambda name: name == "dnf")
     return module
@@ -64,13 +75,24 @@ def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+APT_VLC = ["+ vlc 1.0"]
+DNF_VLC = ["+ gcc-c++ 0:16-1.fc45.x86_64", "+ vlc 1:3-1.fc45.x86_64"]
+DNF_TABLE = """\
+Installing:
+ gcc-c++  x86_64  0:16-1.fc45  updates  1 MiB
+ vlc      x86_64  1:3-1.fc45   updates  1 MiB
+"""
+
+
 def test_allowed_actions_run_fixed_commands(helper, monkeypatch):
-    ask(helper, "install_packages", packages=["vlc", "gcc-c++"])
+    helper.planned = DNF_TABLE
+    ask(helper, "install_packages", packages=["vlc", "gcc-c++"], changes=DNF_VLC)
+    assert helper.previews == [["dnf", "--assumeno", "--refresh", "install", "vlc", "gcc-c++"]]
     ask(helper, "change_service", operation="restart", service="bluetooth.service")
     ask(helper, "reload_services")
     ask(helper, "rebuild_boot_menu")
     assert helper.calls == [
-        ["dnf", "-y", "install", "vlc", "gcc-c++"],
+        ["dnf", "-y", "--setopt=cacheonly=metadata", "install", "vlc", "gcc-c++"],
         ["systemctl", "--no-pager", "restart", "bluetooth.service"],
         ["systemctl", "daemon-reload"],
         ["grub2-mkconfig", "-o", "/boot/grub2/grub.cfg"],
@@ -87,8 +109,10 @@ def test_apt_only_gets_names_that_exist(helper, monkeypatch):
         return "vlc\nvlc-bin"
 
     monkeypatch.setattr(helper, "run", run)
-    ask(helper, "install_packages", packages=["vlc"])
-    ask(helper, "remove_packages", packages=["vlc"])
+    monkeypatch.setattr(helper, "change_packages", run)
+    ask(helper, "install_packages", packages=["vlc"], changes=APT_VLC)
+    helper.planned = "Remv vlc [1.0]\n"
+    ask(helper, "remove_packages", packages=["vlc"], changes=["- vlc 1.0"])
     ask(helper, "rebuild_boot_menu")
     changes = [argv for argv in helper.calls if argv[0] in ("apt-get", "update-grub")]
     assert changes == [
@@ -100,7 +124,7 @@ def test_apt_only_gets_names_that_exist(helper, monkeypatch):
     # apt would read these as a pattern, or as "install" instead of "remove".
     for action, name in [("install_packages", "vl."), ("remove_packages", "vlc+")]:
         with pytest.raises(helper.Failed, match="no package called"):
-            ask(helper, action, packages=[name])
+            ask(helper, action, packages=[name], changes=APT_VLC)
     assert not [argv for argv in helper.calls if argv[0] == "apt-get"]
 
 
@@ -112,15 +136,18 @@ def test_apt_only_gets_names_that_exist(helper, monkeypatch):
         "[]",
         "5",
         "[" * 100_000,
-        '{"version": 3}',
-        '{"version": 3, "action": "run", "command": "id"}',
-        '{"version": 3, "action": "shell"}',
-        '{"version": 3, "action": ["reload_services"]}',
-        '{"version": 3, "action": "handle"}',
-        '{"version": 3, "action": "reload_services", "extra": 1}',
-        '{"version": 3, "action": "rebuild_boot_menu", "output": "/etc/passwd"}',
-        '{"version": 3, "action": "install_packages"}',
-        '{"version": 3, "action": "install_packages", "packages": ["vlc"], "options": ["-x"]}',
+        '{"version": 4}',
+        '{"version": 4, "action": "run", "command": "id"}',
+        '{"version": 4, "action": "shell"}',
+        '{"version": 4, "action": ["reload_services"]}',
+        '{"version": 4, "action": "handle"}',
+        '{"version": 4, "action": "reload_services", "extra": 1}',
+        '{"version": 4, "action": "rebuild_boot_menu", "output": "/etc/passwd"}',
+        '{"version": 4, "action": "install_packages"}',
+        '{"version": 4, "action": "install_packages", "packages": ["vlc"], "options": ["-x"]}',
+        # As version 3 asked, which has not said what the user saw.
+        '{"version": 4, "action": "install_packages", "packages": ["vlc"]}',
+        '{"version": 4, "action": "remove_packages", "packages": ["vlc"]}',
     ],
 )
 def test_unknown_requests_are_refused(helper, request_text):
@@ -201,7 +228,7 @@ def test_odd_reports_say_nothing(helper, smartctl, output):
 
 
 def test_another_version_is_reported(helper):
-    for version in (0, 1, 2, 4, None, "3"):
+    for version in (0, 1, 3, 5, None, "4"):
         reply = helper.handle(json.dumps({"version": version, "action": "reload_services"}))
         assert reply["status"] == "outdated"
     assert helper.calls == []
@@ -234,7 +261,7 @@ def test_another_version_is_reported(helper):
 )
 def test_bad_packages_are_refused(helper, action, packages):
     with pytest.raises(helper.Refused):
-        ask(helper, action, packages=packages)
+        ask(helper, action, packages=packages, changes=APT_VLC)
     assert helper.calls == []
 
 
@@ -512,12 +539,29 @@ def test_a_repository_is_added_with_its_key(helper, repository, monkeypatch):
     assert "gpgcheck=1" in content
     assert Path(key_path).read_bytes() == b"armored key"
     monkeypatch.setattr(helper, "find_program", lambda name: name == "apt-get")
+    updated = []
+    monkeypatch.setattr(helper, "download_lists", lambda: updated.append(1))
     ask(helper, "add_repository", name="vscode")
     assert Path(entry["apt"][1]).read_bytes() == b"binary key"
-    assert helper.calls[-1] == ["apt-get", "update"]
+    assert updated == [1]
     # Adding it again keeps the old file.
     reply = ask(helper, "add_repository", name="vscode")
     assert Path(reply["backup"]).read_text() == entry["apt"][2]
+
+
+def test_a_repository_stays_added_if_its_list_can_not_be_downloaded(
+    helper, repository, monkeypatch
+):
+    entry, _ = repository
+    monkeypatch.setattr(helper, "find_program", lambda name: name == "apt-get")
+
+    def execute(argv, timeout=0):
+        return subprocess.CompletedProcess(argv, 100, "E: No network", None)
+
+    monkeypatch.setattr(helper, "execute", execute)
+    with pytest.raises(helper.Unfinished, match="(?s)^Added .*No network"):
+        ask(helper, "add_repository", name="vscode")
+    assert Path(entry["apt"][0]).exists()
 
 
 def test_another_key_is_not_accepted(helper, repository):

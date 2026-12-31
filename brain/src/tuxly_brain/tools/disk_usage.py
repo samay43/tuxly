@@ -48,13 +48,12 @@ def disk_usage() -> str:
 TOOL = Tool(
     name="disk_usage",
     description=(
-        "Report how full each local filesystem is, in space and in inodes (the number of files "
-        "it can hold). A disk with free space but no free inodes still cannot store new files. "
-        "Filesystems that create inodes on demand, such as Btrfs and vfat, show 0 or -. "
-        "On Btrfs, Fedora's default, / and /home are usually the same filesystem and show the "
-        "same numbers, so do not add them together. For Btrfs, trust its own report over df: "
-        "'Free (estimated)' is the usable space, and writes can fail when 'Device unallocated' "
-        "is near zero. A warning there about running as root is expected and harmless."
+        "How full each local filesystem is, in space and in inodes (the number of files it can "
+        "hold). A disk with free space but no free inodes still cannot store new files. Btrfs and "
+        "vfat create inodes on demand and show 0 or -. On Btrfs, Fedora's default, / and /home are "
+        "usually the same filesystem, so do not add their numbers together. For Btrfs, trust its "
+        "own report over df: 'Free (estimated)' is the usable space, and writes can fail when "
+        "'Device unallocated' is near zero. A warning there about running as root is harmless."
     ),
     progress="checking disk usage",
     finished="checked disk usage",

@@ -373,9 +373,8 @@ TOOL = ChangeTool(
     name="edit_config_file",
     description=(
         "Change one of the files that read_config_file can read, or create a new one in the same "
-        "places. Read the file first. The person sees the changed lines, and it happens only if "
-        "they say yes. A backup is made and noted in memory. For /etc/default/grub, the boot "
-        "menu is rebuilt too."
+        "places. Read the file first. A backup is made and noted in memory. For /etc/default/grub, "
+        "the boot menu is rebuilt too."
     ),
     progress="preparing a change to a config file",
     finished="changed a config file",

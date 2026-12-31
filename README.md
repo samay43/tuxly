@@ -36,7 +36,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - ✅ **Fix common problems** with the network, sound, Bluetooth and, on GNOME, displays, and find missing drivers
 - 🚧 **Diagnose and fix problems** with boot
 - ✅ **Carry out a plan** for bigger requests, such as setting up a development environment: you see all steps first, and Tuxly asks before each one, checks it, and stops if something goes wrong
-- 🚧 **Maintain the system** with updates, disk cleanup and health checks
+- ✅ **Maintain the system** with updates, a cleanup that frees disk space, and the health report of a disk
 - ✅ **Work offline** with a model on your computer, through [Ollama](docs/offline.md)
 - 🚧 **Switch by itself** between the offline and the online model
 - ✅ **Beginner and expert modes** for plain explanations or exact commands. Beginner is the default, and both have the same tools and safety rules
@@ -114,7 +114,7 @@ tuxly chat
 
 **What it refuses:** running install scripts or downloaded files, system-wide pip and npm, software repositories that are not on its short list, `http://` addresses, websites that are not on its list, and changing files outside your home folder apart from a few system settings.
 
-**What leaves your machine:** with `--offline`, your questions and the results of the checks stay on your computer. With the online model, your question and the results of the checks, which can include log lines, IP addresses, hardware names, installed packages, Bluetooth devices, network connection names, the names of your folders and large files, any folder or config file you ask about, parts of the files of a project that you name, and Tuxly's notes about earlier problems, are sent to Claude to produce the answer. Within one chat, the earlier messages and results are sent again with each question. Searching for apps sends the search words to flathub.org. Tuxly hides text that looks like a password, token or key first, but it can't recognise every secret.
+**What leaves your machine:** with `--offline`, your questions and the results of the checks stay on your computer. With the online model, your question and the results of the checks, which can include log lines, IP addresses, hardware names, installed packages, Bluetooth devices, network connection names, the names of your folders and large files, any folder or config file you ask about, parts of the files of a project that you name, and Tuxly's notes about earlier problems, are sent to Claude to produce the answer. Within one chat, the earlier messages and results are sent again with each question. Searching for apps sends the search words to flathub.org. Looking for updates asks Flathub and the other sources of your software for their public lists, without a question first. Tuxly hides text that looks like a password, token or key first, but it can't recognise every secret.
 
 **What Tuxly remembers:** one file, `~/.local/share/tuxly/memory.db`, that only your user account can read. It holds:
 

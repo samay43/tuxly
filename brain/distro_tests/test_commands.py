@@ -6,7 +6,7 @@ import pytest
 from expectations import HELP, NOT_INSTALLED, OTHER_FAMILY, UNCHECKED, Ran, problem
 
 from tuxly_brain.system_info import system_info
-from tuxly_brain.tools import disk_usage, hardware_status, run_tool
+from tuxly_brain.tools import disk_usage, hardware_status, maintenance, run_tool
 from tuxly_brain.tools.allowlist import ALLOWLIST, PLACEHOLDER, AllowedCommand
 from tuxly_brain.tools.runner import run_command
 
@@ -40,7 +40,7 @@ CASES = {
     "largest_folders": ALL_FOLDERS,
     "largest_files": ALL_FOLDERS,
     "disks_and_partitions": [{}],
-    "cleanup_candidates": [{}],
+    "maintenance_check": [{"area": area} for area in maintenance.AREAS],
     "find_software": [{"query": "photo editor"}, {"query": "vlc"}, {"query": "discord"}],
     "machine_profile": [{"refresh": True}],
     "hardware_status": [{"area": area} for area in hardware_status.AREAS],

@@ -87,9 +87,11 @@ def _detail(request: dict[str, Any]) -> Label | None:
 
 
 def _description() -> str:
-    commands = "\n".join(
-        f"- {command.usage()}: {command.description}" for command in ALLOWLIST.values()
-    )
+    # Commands with the same description, such as "Version only.", share a line.
+    usages: dict[str, list[str]] = {}
+    for command in ALLOWLIST.values():
+        usages.setdefault(command.description, []).append(command.usage())
+    commands = "\n".join(f"- {' | '.join(usage)}: {text}" for text, usage in usages.items())
     return (
         "Run one read-only command from a fixed list, for details the other tools don't cover. "
         "It runs without a shell and never as root. Anything not on the list is refused, "
@@ -111,7 +113,6 @@ TOOL = Tool(
         "properties": {
             "command": {
                 "type": "string",
-                "description": "The command's name.",
                 "enum": list(ALLOWLIST),
             },
             "arguments": {

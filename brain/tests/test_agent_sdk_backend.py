@@ -18,6 +18,7 @@ from claude_agent_sdk import (
     UserMessage,
     query,
 )
+from test_prompts import APPROVAL
 
 from tuxly_brain.backends import Done, Failed, Request, TextChunk, ToolEnded, ToolStarted, agent_sdk
 from tuxly_brain.backends.agent_sdk import AgentSdkBackend, build_options
@@ -28,7 +29,6 @@ EXPECTED_TOOLS = {
     "mcp__tuxly__add_note",
     "mcp__tuxly__add_vendor_repository",
     "mcp__tuxly__change_service",
-    "mcp__tuxly__cleanup_candidates",
     "mcp__tuxly__clone_repository",
     "mcp__tuxly__create_folder",
     "mcp__tuxly__developer_packages",
@@ -45,6 +45,8 @@ EXPECTED_TOOLS = {
     "mcp__tuxly__largest_folders",
     "mcp__tuxly__list_folder",
     "mcp__tuxly__machine_profile",
+    "mcp__tuxly__maintenance",
+    "mcp__tuxly__maintenance_check",
     "mcp__tuxly__network_status",
     "mcp__tuxly__read_config_file",
     "mcp__tuxly__read_project",
@@ -78,6 +80,7 @@ def test_options_use_only_our_instructions(tmp_path):
     options = build_options(str(tmp_path), REQUEST)
     # A plain string replaces the SDK's prompt. A preset would be a dict.
     assert options.system_prompt == load_system_prompt()
+    assert APPROVAL in options.system_prompt
     assert options.setting_sources == []
     assert options.add_dirs == []
 

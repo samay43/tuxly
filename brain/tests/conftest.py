@@ -7,9 +7,11 @@ from tuxly_brain.tools import (
     TOOLS,
     ChangeTool,
     change_service,
+    cleanup,
     config_files,
     disk_health,
     system_packages,
+    updates,
     use_tool,
     vendor_repositories,
 )
@@ -62,6 +64,10 @@ def no_real_key(tmp_path, monkeypatch):
 @pytest.fixture
 def commands(monkeypatch):
     fake = FakeCommands()
+    monkeypatch.setattr("tuxly_brain.tools.kernels.own_files", lambda release: ["/boot/vmlinuz"])
+    # Whose the running kernel is. Asked before anything is removed.
+    fake.reply("rpm", "-qf", stdout="kernel-core 0:7.3.8-300.fc45.x86_64\n")
+    fake.reply("dpkg-query", "--search", stdout="linux-image-7.0.0-14-generic: /boot/vmlinuz\n")
     monkeypatch.setattr("tuxly_brain.tools.runner.subprocess.run", fake)
     return fake
 
@@ -84,7 +90,15 @@ def helper_requests(monkeypatch):
         requests.append({"action": action, **fields})
         return Reply("done", "/var/backups/tuxly/x/file" if action == "write_file" else None)
 
-    for module in (change_service, config_files, disk_health, system_packages, vendor_repositories):
+    for module in (
+        change_service,
+        cleanup,
+        config_files,
+        disk_health,
+        system_packages,
+        updates,
+        vendor_repositories,
+    ):
         monkeypatch.setattr(module, "ask_helper", ask_helper)
     return requests
 

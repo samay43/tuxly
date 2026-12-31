@@ -163,6 +163,7 @@ def test_only_change_tools_can_change_something():
         "edit_config_file",
         "fix_hardware",
         "flatpak_app",
+        "maintenance",
         "run_plan",
         "system_packages",
     }

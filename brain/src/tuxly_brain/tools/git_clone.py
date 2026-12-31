@@ -105,7 +105,7 @@ def _detail(arguments: dict[str, Any]) -> Label | None:
 TOOL = ChangeTool(
     name="clone_repository",
     description=(
-        "Clone a git repository into a new folder in the person's home folder, if they approve. "
+        "Clone a git repository into a new folder in the person's home folder. "
         f"Only https:// addresses on {', '.join(CODE_HOSTS)}. Never overwrites a folder."
     ),
     progress="preparing to clone a repository",

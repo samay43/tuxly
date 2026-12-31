@@ -233,8 +233,7 @@ TOOL = ChangeTool(
     name="flatpak_app",
     description=(
         "Install an app from Flathub for this user, or remove it. Needs no password. Get the ID "
-        "from find_software, and prefer a verified app. The person sees whether it is verified, "
-        "and it happens only if they say yes."
+        "from find_software, and prefer a verified app."
     ),
     progress="preparing a change to a Flatpak app",
     finished="changed a Flatpak app",

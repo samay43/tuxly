@@ -87,6 +87,7 @@ OTHERS = {
     "change_service": "test_the_state_of_a_service_is_asked_for",
     "clone_repository": "test_a_clone_is_recognized",
     "fix_hardware": "test_hardware_is_looked_for",
+    "maintenance": "test_what_maintenance_looks_at",
 }
 ASKING = [planned for planned in PLANNED if planned.asks]
 
@@ -156,6 +157,18 @@ def test_installed_packages_are_recognized(ran, distribution):
     else:
         assert system_packages._names_of("awk") & {"mawk", "gawk", "original-awk"}
         assert system_packages._names_of(NO_SUCH_PACKAGE) == set()
+
+
+def test_what_maintenance_looks_at(ran, distribution):
+    """The actions that a container has something for. test_maintenance_lookups.py has the rest."""
+    effect = STEP_TOOLS["maintenance"].effect(action="update_system")
+    with pytest.raises(ToolFailed, match="same as before"):
+        effect.check("")
+    assert effect.undo_now(None) == ""
+    effect = STEP_TOOLS["maintenance"].effect(action="update_flatpaks")
+    with pytest.raises(ToolFailed, match="same as before"):
+        effect.check("")
+    assert _programs(ran) == {PACKAGES[distribution], "flatpak"}
 
 
 def test_a_clone_is_recognized(ran, own_folders):

@@ -98,7 +98,7 @@ sudo install -D -o root -g root -m 755 helper/tuxly_helper.py /usr/local/libexec
 sudo install -o root -g root -m 644 helper/io.github.samay43.tuxly.policy /usr/share/polkit-1/actions/
 ```
 
-Run them again whenever the files in `helper/` change. Tuxly says so when the helper is too old. To try it:
+Run them again whenever the files in `helper/` change. Tuxly says so when the helper is too old. The current one is version 4. Updates and cleanup need it, and it installs and removes only the packages that the card showed. To try it:
 
 ```bash
 tuxly ask "restart the Bluetooth service"

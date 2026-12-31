@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 
 # The oldest ones are deleted beyond this. A plan counts as one, with all of its steps.
 MAX_ACTIONS = 2000
-MAX_DETAILS = 20_000
+# Enough for every package of an update of the whole system, which can be more than a thousand.
+MAX_DETAILS = 200_000
 MAX_RESULT = 4000
 # How long to wait for another Tuxly that is writing.
 BUSY_TIMEOUT_S = 2

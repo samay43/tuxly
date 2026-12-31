@@ -92,11 +92,10 @@ TOOL = Tool(
     name="machine_profile",
     description=(
         "What this computer is: distribution, model, processor, installed memory, graphics, "
-        "network and Wi-Fi chips, drives and partitions. It is checked once and then remembered, "
-        "so this is the fastest way to learn it. It is checked again after a distribution "
-        "upgrade or 30 days. Set refresh to true if hardware or partitions may have changed "
-        "since. It has no current state: not the running kernel, drivers in use, free memory, "
-        "free space or USB devices."
+        "network and Wi-Fi chips, drives and partitions. It is remembered, so this is the fastest "
+        "way to learn it. Set refresh to true if hardware or partitions may have changed since. "
+        "It has no current state: not the running kernel, drivers in use, free memory, free space "
+        "or USB devices."
     ),
     progress="looking up this computer",
     finished="looked up this computer",

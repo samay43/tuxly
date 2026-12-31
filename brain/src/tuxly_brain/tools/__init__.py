@@ -6,7 +6,6 @@ from typing import Any
 
 from . import (
     change_service,
-    cleanup_candidates,
     config_files,
     developer_packages,
     disk_health,
@@ -22,6 +21,7 @@ from . import (
     largest_files,
     largest_folders,
     machine_profile,
+    maintenance,
     memory,
     network_status,
     plans,
@@ -91,7 +91,7 @@ TOOLS: dict[str, Tool | ChangeTool] = {
         largest_files.TOOL,
         disks_and_partitions.TOOL,
         disk_health.TOOL,
-        cleanup_candidates.TOOL,
+        maintenance.CHECK,
         run_readonly.TOOL,
         machine_profile.TOOL,
         memory.RECALL,
@@ -105,6 +105,7 @@ TOOLS: dict[str, Tool | ChangeTool] = {
         change_service.TOOL,
         fix_hardware.TOOL,
         system_packages.TOOL,
+        maintenance.TOOL,
         flathub.TOOL,
         developer_packages.TOOL,
         vendor_repositories.TOOL,

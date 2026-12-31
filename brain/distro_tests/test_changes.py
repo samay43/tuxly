@@ -27,7 +27,7 @@ from tuxly_brain.tools.runner import CommandResult, run_command
 
 APP = "org.example.App"
 # What the commands below are given, apart from addresses and paths. All other words are checked.
-GIVEN = {"bash", "black", "flathub", "bluetooth.service", APP}
+GIVEN = {"bash", "fakeroot", "pciutils", "black", "flathub", "bluetooth.service", APP}
 
 
 @dataclass(frozen=True)
@@ -91,12 +91,15 @@ CHANGE_TOOLS = {
 NO_OWN_CHANGE = {
     "run_plan": "each of its steps is a call of a tool above. test_effects.py has its lookups",
 }
-# Tools whose commands depend on the hardware, which a container doesn't have.
-OWN_TESTS = {"fix_hardware": "test_hardware_fixes.py"}
+# Tools whose commands depend on what the computer has, and a container doesn't have all of it.
+OWN_TESTS = {
+    "fix_hardware": "test_hardware_fixes.py",
+    "maintenance": "test_maintenance_lookups.py",
+}
 # The same for each action of the root helper: what it is asked.
 HELPER_ACTIONS = {
-    "install_packages": [{"packages": ["bash"]}],
-    "remove_packages": [{"packages": ["bash"]}],
+    "install_packages": [{"packages": ["fakeroot"]}],
+    "remove_packages": [{"packages": ["pciutils"]}],
     "add_repository": [{"name": "vscode"}],
     "change_service": [
         {"operation": operation, "service": "bluetooth.service"}
@@ -110,7 +113,15 @@ HELPER_ACTIONS = {
 OTHER = {"fedora": ("apt-get", "update-grub"), "ubuntu": ("dnf", "grub2-mkconfig")}[
     platform.freedesktop_os_release()["ID"]
 ]
-NO_HELPER_COMMANDS = {"write_file": "only uses Python"}
+REALLY_RUN = "real_changes.py really makes it, as root, once everything else is done"
+NO_HELPER_COMMANDS = {
+    "write_file": "only uses Python",
+    "refresh_packages": REALLY_RUN,
+    "upgrade_packages": REALLY_RUN,
+    "remove_kernels": REALLY_RUN,
+    "clean_package_cache": REALLY_RUN,
+    "shrink_logs": REALLY_RUN,
+}
 
 
 def test_no_tool_is_forgotten(helper):
@@ -195,7 +206,7 @@ def _helper_commands(helper, monkeypatch, action: str, request: dict) -> list[li
         return ""
 
     def execute(argv, *args):
-        if argv[0] != "smartctl":
+        if argv[0] != "smartctl" and argv[-1] != "update":
             return real_execute(argv, *args)
         changes.append(argv)
         return subprocess.CompletedProcess(argv, 0, "{}", "")
@@ -204,10 +215,16 @@ def _helper_commands(helper, monkeypatch, action: str, request: dict) -> list[li
     monkeypatch.setattr(helper, "execute", execute)
     monkeypatch.setattr(helper, "current_disks", lambda: ["sda"])
     monkeypatch.setattr(helper, "run", run)
+    monkeypatch.setattr(helper, "change_packages", run)
     # What add_repository does without a command. test_the_signing_key_is_checked has the rest.
     monkeypatch.setattr(helper, "checked_key", lambda *args: b"")
     monkeypatch.setattr(helper, "read_current", lambda path: None)
     monkeypatch.setattr(helper, "put_file", lambda *args: None)
+    if action in ("install_packages", "remove_packages"):
+        # It only does what the user has seen, so this asks the package manager like Tuxly does.
+        operation = action.partition("_")[0]
+        planned = helper.preview(helper.package_manager(), [operation, *request["packages"]])
+        request = {**request, "changes": planned}
     helper.ACTIONS[action][0](**request)
     return changes
 
@@ -220,6 +237,15 @@ def test_the_commands_of_the_root_helper(action, helper, monkeypatch, distributi
         assert commands or (action, distribution) == ("add_repository", "fedora")
         for argv in commands:
             assert _unknown_words(argv) == [], argv
+
+
+def test_dnf_knows_where_its_lists_come_from(distribution):
+    if distribution != "fedora":
+        return
+    for value, known in (("metadata", True), ("tuxly-gone", False)):
+        setting = f"--setopt=cacheonly={value}"
+        result = run_command(["dnf", "--assumeno", setting, "install", "fakeroot"], 120)
+        assert ("not allowed" not in result.stderr) is known, result
 
 
 @pytest.mark.parametrize("start", [start for start in CHANGE_HELP if start[0] not in OTHER])
