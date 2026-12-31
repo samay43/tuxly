@@ -122,6 +122,25 @@ def test_tuxly_and_the_helper_read_a_plan_alike(helper, commands, manager, outpu
     helper.check_changes(theirs)
 
 
+def test_a_kernel_that_is_replaced_is_gone(helper, commands):  # noqa: F811
+    """If dnf is set up to keep only one of them. Other packages are just updated."""
+    output = f"""\
+Package          Arch   Version           Repository     Size
+Upgrading:
+ bash            x86_64 0:5.3.9-1.fc45    updates     8.0 MiB
+   replacing bash x86_64 0:5.3.8-1.fc45   fedora      8.0 MiB
+ kernel-core     x86_64 0:{NEW.removesuffix(".x86_64")} updates   102.4 MiB
+   replacing kernel-core x86_64 0:{F45.removesuffix(".x86_64")} updates   102.4 MiB
+
+Transaction Summary:
+"""
+    commands.reply("dnf", stdout=output, code=1)
+    ours = system_packages.as_changes(system_packages.preview("dnf", "upgrade"))
+    removed = [f"- kernel-core 0:{F45}"]
+    for changes in (ours, helper.parse_changes("dnf", output)):
+        assert [change for change in changes if change.startswith("- ")] == removed
+
+
 def test_an_update_is_exactly_what_was_approved(system):
     ask(system, "upgrade_packages", changes=UPGRADE[::-1])
     assert system.asked[0] == ["dnf", "--assumeno", "--refresh", KEEP_ALL, "upgrade"]

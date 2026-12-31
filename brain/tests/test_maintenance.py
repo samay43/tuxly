@@ -901,9 +901,12 @@ def test_a_part_that_is_gone_is_never_called_unchanged(computer, bin_, monkeypat
     assert "gone for good" in effect.undo_now(None)
     # Nothing else is left, so this is all that there is to say.
     _file(bin_ / "files/project/first", 10)
+    effect = maintenance.TOOL.effect(action="trash")
+    assert effect.undo_now(None) == ""
     with pytest.raises(NotConfirmed) as error:
         plan("trash").make()
     assert str(error.value).startswith("A PART of item 1 on the card IS GONE")
+    assert "gone for good" in effect.undo_now(None)
 
 
 def test_each_item_is_compared_right_before_it_is_deleted(computer, bin_, monkeypatch):
