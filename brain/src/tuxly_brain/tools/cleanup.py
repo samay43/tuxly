@@ -195,7 +195,7 @@ def _smaller(
     try:
         left = measure()
     except ToolFailed as error:
-        return f"NOT CHECKED: no error was reported, but {error}\n{shorten(message)}"
+        return f"{shorten(message)}\nNOT CHECKED: no error was reported, but {error}".strip()
     if left >= size:
         raise NotConfirmed(
             f"No error was reported, but {what} did not get smaller: it takes {human_size(left)}."
@@ -297,10 +297,11 @@ def remove_old_kernels(reason: str) -> Change:
             check_plan(plan.removed, plan.incoming, now)
         except NotConfirmed as error:
             raise NotConfirmed(f"{manager} reported no error, but {error}") from None
+        # At the end, because the window cuts the start of a long result.
         return (
-            f"Checked: {', '.join(old)} is gone, and {' and '.join(keep)} are still there. "
-            f"{freed(free, 0)}\n{shorten(message)}"
-        )
+            f"{shorten(message)}\nChecked: {', '.join(old)} is gone, and {' and '.join(keep)} are "
+            f"still there. {freed(free, 0)}"
+        ).strip()
 
     return Change(
         command=shlex.join([manager, "-y", operation, option, *packages]),

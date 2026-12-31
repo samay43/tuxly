@@ -231,17 +231,20 @@ def update_system(reason: str) -> Change:
         try:
             now = installed_packages()
         except ToolFailed as error:
-            return f"NOT CHECKED: {manager} reported no error, but {error}"
+            return (
+                f"{shorten(message)}\nNOT CHECKED: {manager} reported no error, but {error}"
+            ).strip()
         try:
             check_plan(plan.removed, plan.incoming, now)
         except NotConfirmed as error:
             raise NotConfirmed(
                 f"{manager} reported no error, but {error} {_how_far(plan, before)}"
             ) from None
+        # At the end, because the window cuts the start of a long result.
         return (
-            f"Checked: all {len(plan.incoming)} packages have the planned version. "
-            f"{restart_note()}\n{shorten(message)}"
-        )
+            f"{shorten(message)}\nChecked: all {len(plan.incoming)} packages have the planned "
+            f"version. {restart_note()}"
+        ).strip()
 
     dnf = ["dnf", "-y", "upgrade"]
     apt = ["apt-get", "-y", "upgrade", *OPTIONS["apt-get"]]

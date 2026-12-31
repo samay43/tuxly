@@ -126,7 +126,9 @@ def test_the_card_of_an_update_says_what_matters(computer, helper_requests):
     result = change.make()
     [request] = helper_requests
     assert request["action"] == "upgrade_packages" and sorted(request["changes"]) == UPGRADE
-    assert "Checked: all 4 packages have the planned version. No restart is needed." in result
+    # The window cuts the start of a long result, and dnf prints a lot.
+    end = "Checked: all 4 packages have the planned version. No restart is needed."
+    assert result.endswith(end)
 
 
 def test_an_update_without_removals_is_a_medium_risk(computer):
