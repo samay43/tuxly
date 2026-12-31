@@ -211,11 +211,62 @@ def test_an_incomplete_kernel_is_said_loudly(system, monkeypatch, broken, fails)
         return "Complete!"
 
     monkeypatch.setattr(system, "change_packages", change_packages)
-    with pytest.raises(system.Failed) as error:
+    # The change itself didn't fail in one of them.
+    with pytest.raises(system.Failed if fails else system.Unfinished) as error:
         ask(system, "upgrade_packages", changes=UPGRADE)
     text = str(error.value)
     assert text.startswith("No space left" if fails else "Complete!")
     assert f"DON'T RESTART YET. The kernel {broken} is incomplete" in text
+
+
+REQUESTS = {
+    "upgrade_packages": {"changes": UPGRADE},
+    "install_packages": {"packages": ["harmless"], "changes": UPGRADE},
+    "remove_packages": {"packages": ["harmless"], "changes": UPGRADE},
+}
+
+
+@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize("action", [*REQUESTS, "remove_kernels"])
+def test_nothing_is_refused_once_packages_were_changed(system, monkeypatch, action, fails):
+    """Refused means that nothing was changed, and the person and the log would be told that."""
+    real = system.look
+    changed = []
+
+    def look(argv, timeout=0):
+        if changed and argv[0] == "rpm":
+            if fails:
+                raise system.Refused("rpm did not answer within 120 seconds.")
+            return 1, "", "error: database is locked"
+        return real(argv, timeout)
+
+    def change_packages(argv):
+        changed.append(argv)
+        return "Complete!"
+
+    monkeypatch.setattr(system, "look", look)
+    monkeypatch.setattr(system, "change_packages", change_packages)
+    request = REQUESTS.get(action)
+    if action == "remove_kernels":
+        system.release = NEW
+        system.answers = {"rpm": (0, THREE, ""), "dnf": (1, table(REMOVED), "")}
+        request = {"releases": [F44], "changes": REMOVED}
+    with pytest.raises(system.Unfinished) as error:
+        ask(system, action, **request)
+    text = str(error.value)
+    assert len(changed) == 1 and text.startswith("Complete!")
+    assert "dnf has changed packages, but it is NOT KNOWN whether the kernels are complete" in text
+    assert "Don't restart before that is checked" in text
+
+
+def test_a_failure_of_dnf_is_not_lost_when_the_kernels_are_not_known(system, monkeypatch):
+    def change_packages(argv):
+        system.answers["rpm"] = (1, "", "error: database is locked")
+        raise system.Failed("No space left on device")
+
+    monkeypatch.setattr(system, "change_packages", change_packages)
+    with pytest.raises(system.Unfinished, match="(?s)^No space left.*may have changed.*NOT KNOWN"):
+        ask(system, "upgrade_packages", changes=UPGRADE)
 
 
 def test_a_complete_kernel_is_nothing_to_worry_about(system, monkeypatch):
@@ -387,7 +438,7 @@ def test_damage_is_said_loudly(old_kernel, monkeypatch):
         return "Complete!"
 
     monkeypatch.setattr(old_kernel, "change_packages", broken)
-    with pytest.raises(old_kernel.Failed, match="DON'T RESTART YET.*7.3.8-300"):
+    with pytest.raises(old_kernel.Unfinished, match="(?s)^Complete!.*DON'T RESTART YET.*7.3.8-300"):
         ask(old_kernel, "remove_kernels", releases=[F44], changes=REMOVED)
 
 

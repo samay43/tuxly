@@ -147,7 +147,7 @@ def update_kernels(helper, ask, folder: Path) -> None:
     planned = helper.preview(manager, helper.UPGRADE[manager])
     try:
         ask("upgrade_packages", changes=planned)
-    except helper.Failed as error:
+    except helper.Unfinished as error:
         assert f"DON'T RESTART YET. The kernel {BROKEN} is incomplete" in str(error), error
     else:
         sys.exit("Nobody noticed that the new kernel is incomplete.")

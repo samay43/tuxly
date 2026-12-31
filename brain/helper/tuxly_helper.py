@@ -52,7 +52,10 @@ class Failed(Exception):
 
 
 class Unfinished(Exception):
-    """It is still being done, so nobody knows how it will end."""
+    """Something was changed, or still is, and nobody knows yet whether all is well.
+
+    Once a change has begun, nothing may end as Refused, because that means that nothing was done.
+    """
 
 
 def find_program(name):
@@ -620,6 +623,18 @@ def guard_kernels(manager, changes):
     check_boot_room(len(new), running_kernel())
 
 
+def kernels_afterwards(manager, text, problem=None):
+    """The installed kernels, once packages were changed."""
+    try:
+        return read_kernels(manager, installed_kernels(manager))
+    except Refused as error:
+        did = "may have changed" if problem else "has changed"
+        raise Unfinished(
+            f"{problem or text}\n{manager} {did} packages, but it is NOT KNOWN whether the "
+            f"kernels are complete. Don't restart before that is checked. {error}"
+        ) from None
+
+
 def change_and_check(argv, planned):
     """Change packages, and look afterwards whether the computer can still start."""
     manager = package_manager()
@@ -634,13 +649,13 @@ def change_and_check(argv, planned):
     damaged = [] if before <= boot_files(running) else [running]
     unknown = []
     if new:
-        own = read_kernels(manager, installed_kernels(manager))
+        own = kernels_afterwards(manager, text, problem)
         # After a failure, a new one that didn't come at all is no danger.
         there = [release for release in sorted(new) if release in own]
         damaged += [release for release in there if not is_whole(release, running, boot_files)]
         unknown = [] if problem else sorted(new - own.keys())
     if damaged:
-        raise Failed(
+        raise (Failed if problem else Unfinished)(
             # Last, because the start of a long text can be cut.
             f"{problem or text}\nDON'T RESTART YET. The kernel {', '.join(damaged)} is incomplete, "
             f"so the computer might not start. A full {BOOT} can be the reason."
@@ -672,12 +687,12 @@ def remove_kernels(releases, changes):
     guard_kernels(manager, planned)
     before = {release: boot_files(release) for release in keep}
     text = change_packages([manager, "-y", *arguments])
-    own = read_kernels(manager, installed_kernels(manager))
+    own = kernels_afterwards(manager, text)
     damaged = [each for each in keep if each not in own or not before[each] <= boot_files(each)]
     if damaged:
-        raise Failed(
-            f"DON'T RESTART YET. After this, something is missing of {', '.join(damaged)}, which "
-            "had to stay."
+        raise Unfinished(
+            f"{text}\nDON'T RESTART YET. After this, something is missing of {', '.join(damaged)}, "
+            "which had to stay."
         )
     return text
 
@@ -812,7 +827,10 @@ def add_repository(name):
     put_file(key_path, key, current[key_path])
     backup = put_file(path, content.encode(), current[path])
     if manager == "apt":
-        run(["apt-get", "update"])
+        try:
+            run(["apt-get", "update"])
+        except Failed as error:
+            raise Unfinished(f"Added {path}, but its list wasn't downloaded. {error}") from None
     return f"Added {path}, with its signing key in {key_path}.", backup
 
 

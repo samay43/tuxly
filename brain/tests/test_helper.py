@@ -547,6 +547,24 @@ def test_a_repository_is_added_with_its_key(helper, repository, monkeypatch):
     assert Path(reply["backup"]).read_text() == entry["apt"][2]
 
 
+def test_a_repository_stays_added_if_its_list_can_not_be_downloaded(
+    helper, repository, monkeypatch
+):
+    entry, _ = repository
+    monkeypatch.setattr(helper, "find_program", lambda name: name == "apt-get")
+    real = helper.run
+
+    def run(argv, *rest):
+        if argv[0] == "apt-get":
+            raise helper.Failed("No network")
+        return real(argv, *rest)
+
+    monkeypatch.setattr(helper, "run", run)
+    with pytest.raises(helper.Unfinished, match="^Added .*wasn't downloaded. No network"):
+        ask(helper, "add_repository", name="vscode")
+    assert Path(entry["apt"][0]).exists()
+
+
 def test_another_key_is_not_accepted(helper, repository):
     entry, listed = repository
     right = entry["fingerprint"]

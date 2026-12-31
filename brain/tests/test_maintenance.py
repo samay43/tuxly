@@ -229,6 +229,22 @@ def test_nothing_to_update(computer):
     assert "Not known." in run_tool("maintenance_check", {"area": "updates"}).text
 
 
+def test_an_update_whose_kernels_are_not_known_was_still_made(computer):
+    computer.commands.reply("dnf", "--assumeno", "upgrade", stdout=DNF_UPGRADE, code=1)
+    computer.installed([BEFORE, AFTER])
+    computer.helper_fails(ToolFailed("NOT KNOWN whether the kernels are complete."))
+    with pytest.raises(ToolFailed) as error:
+        plan("update_system").make()
+    assert not isinstance(error.value, NothingDone)
+    text = str(error.value)
+    assert text.startswith("NOT KNOWN") and "All 4 planned packages are there now" in text
+    # Nor does the list of updates advise it then.
+    _dnf_says(computer, True, ["glibc"])
+    computer.commands.reply("rpm", "-qa", stderr="error: database is locked", code=1)
+    note = updates.restart_note()
+    assert "NOT KNOWN whether the installed kernels are complete" in note and "NEEDED" not in note
+
+
 def test_the_charger(computer, tmp_path):
     computer.commands.reply("dnf", "--assumeno", "upgrade", stdout=DNF_UPGRADE, code=1)
 

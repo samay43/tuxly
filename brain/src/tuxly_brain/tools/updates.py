@@ -101,13 +101,13 @@ def _asked_to_restart() -> tuple[bool | None, list[str], str]:
     return None, [], "this system has no program that keeps track of it."
 
 
-def _newer_kernel() -> str:
-    """The newest installed kernel, if it is newer than the one that is running. Else nothing."""
+def _newer_kernel() -> str | None:
+    """The newest installed kernel if it is newer than the running one, or empty. None: unknown."""
     manager = package_manager()
     try:
         kernels = read_kernels(manager, installed_kernels(manager))
     except ToolRefused:
-        return ""
+        return None
     newest = max(kernels, key=kernel_age, default="")
     return newest if newest and kernel_age(newest) > kernel_age(running_kernel()) else ""
 
@@ -117,6 +117,11 @@ def restart_note() -> str:
     needed, names, problem = _asked_to_restart()
     names = [name for name in names if PACKAGE.fullmatch(name)]
     kernel = _newer_kernel()
+    if kernel is None:
+        return (
+            "It is NOT KNOWN whether the installed kernels are complete, because they can't be "
+            "listed. Don't restart before that is checked."
+        )
     kernel_text = (
         f" The kernel {kernel} is installed, but {running_kernel()} is still running."
         if kernel
@@ -177,6 +182,11 @@ def _how_far(plan: Preview, before: Installed) -> str:
     still = {each.name for each in plan.removed if each.version in now.get(each.name, ())}
     if now == before:
         return "The list of installed packages is the same as before."
+    if not left and not still:
+        return (
+            f"All {len(plan.incoming)} planned packages are there now. Look at the message above "
+            "before restarting."
+        )
     parts = [f"Of {len(plan.incoming)} planned packages, {len(done)} are there now"]
     if left:
         parts.append(f"{len(left)} are NOT: {some(left)}")
