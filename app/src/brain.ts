@@ -172,7 +172,7 @@ export function fetchSystem(connection: Connection): Promise<SystemInfo> {
   return request(connection, "/system", 20_000);
 }
 
-/** `problem` says why these are only the defaults, if the saved ones can't be read. */
+/** `problem` is set if the saved ones can't be read, so that these are only the defaults. */
 export function fetchSettings(
   connection: Connection,
 ): Promise<{ mode: Mode; problem: string | null }> {

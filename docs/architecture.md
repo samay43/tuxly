@@ -242,7 +242,7 @@ The brain saves each question with a `chat`, and then every message about it as 
 
 ### Settings
 
-`GET /settings` returns `{"mode": "beginner", "problem": null}`. `mode` is `beginner` or `expert`, and `problem` says why this is only the default, if the saved one can't be read. `PATCH` takes `{"mode": "expert"}`. If it can't be saved, the status is 503 and `error` says why.
+`GET /settings` returns `{"mode": "beginner", "problem": null}`. `mode` is `beginner` or `expert`, and `problem` has a text for the user if the saved one can't be read, and this is only the default. `PATCH` takes `{"mode": "expert"}`. If it can't be saved, the status is 503 and `error` has such a text. The cause itself is only in the log.
 
 The window sends the `mode` it shows with each question, so that a choice counts at once, even if it couldn't be saved. Without a `mode` in the question, the brain uses the saved one, as `tuxly ask` and `tuxly chat` do.
 

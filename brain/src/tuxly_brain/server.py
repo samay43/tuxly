@@ -47,6 +47,8 @@ CHAT_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 INTERNAL_ERROR = (
     "Something went wrong inside Tuxly. Try again, or restart Tuxly if it keeps failing."
 )
+# Never the error's own text, which has paths and other details. They go to the log.
+SETTINGS_PROBLEM = "Tuxly's memory can't be used. Run `tuxly memory show` to see why."
 
 logger = logging.getLogger(__name__)
 
@@ -577,14 +579,17 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     @app.get("/settings")
     def settings() -> dict[str, Any]:
         mode, problem = current_mode()
-        return {"mode": mode, "problem": problem}
+        if problem is not None:
+            logger.warning("The settings can't be read: %s", problem)
+        return {"mode": mode, "problem": None if problem is None else SETTINGS_PROBLEM}
 
     @app.patch("/settings")
     def change_settings(change: SettingsChange) -> JSONResponse:
         try:
             save_mode(change.mode)
         except ToolFailed as error:
-            return JSONResponse({"error": str(error)}, status_code=503)
+            logger.warning("The settings can't be saved: %s", error)
+            return JSONResponse({"error": SETTINGS_PROBLEM}, status_code=503)
         return JSONResponse({"mode": change.mode, "problem": None})
 
     @app.websocket("/chat")

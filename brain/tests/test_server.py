@@ -19,6 +19,7 @@ from tuxly_brain.backends import (
     ToolEnded,
     ToolStarted,
 )
+from tuxly_brain.tools import ToolFailed, memory_store
 
 TOKEN = "test-token"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -392,13 +393,32 @@ def test_a_damaged_memory_does_not_stop_answers(client, backend, memory_folder):
     memory_folder.mkdir(parents=True, exist_ok=True)
     (memory_folder / "memory.db").write_text("not a database " * 100)
     settings = client.get("/settings", headers=AUTH).json()
-    assert settings["mode"] == "beginner" and "can't be used" in settings["problem"]
+    assert settings == {"mode": "beginner", "problem": server.SETTINGS_PROBLEM}
     response = client.patch("/settings", headers=AUTH, json={"mode": "expert"})
-    assert response.status_code == 503 and "can't be used" in response.json()["error"]
+    assert response.status_code == 503
+    assert response.json() == {"error": server.SETTINGS_PROBLEM}
     with client.websocket_connect(CHAT) as websocket:
         ask(websocket, "hi")
         assert receive_until_end(websocket)[-1]["type"] == "done"
     assert "may be new to Linux" in reader(backend.requests[0])
+
+
+def test_settings_never_send_the_text_of_an_error(client, monkeypatch, caplog):
+    def fail(*args):
+        raise ToolFailed("internal detail at /home/someone")
+
+    monkeypatch.setattr(memory_store, "load_preferences", fail)
+    monkeypatch.setattr(memory_store, "save_preference", fail)
+    answers = [
+        client.get("/settings", headers=AUTH),
+        client.patch("/settings", headers=AUTH, json={"mode": "expert"}),
+    ]
+    assert [answer.status_code for answer in answers] == [200, 503]
+    for answer in answers:
+        assert "can't be used" in answer.text
+        assert "detail" not in answer.text and "/home" not in answer.text
+    # But whoever looks for the cause finds it.
+    assert caplog.text.count("internal detail") == 2
 
 
 def test_a_connection_without_a_chat_id_is_one_chat(client, backend):
