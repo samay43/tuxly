@@ -41,7 +41,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - 🚧 **Switch by itself** between the offline and the online model
 - 🚧 **Beginner and expert modes** for plain explanations or exact commands
 - ✅ **System overview** of your distribution, hardware and disks, next to the chat
-- 🚧 **Chat history** saved on your machine
+- ✅ **Chat history** saved on your machine, to read again, continue or delete in the window
 - ✅ **[Coming from Windows](docs/guide/README.md)**, a short guide for programmers who are new to Linux
 
 ## How it works
@@ -121,7 +121,9 @@ tuxly chat
 - short notes about problems it looked into, files it edited and plans it carried out, with where the backup is or how to undo them
 - preferences you state in a question, such as beginner or expert mode
 
-Passwords, keys and the contents of files are not meant to be stored. Notes are limited to one line, and text that looks like a secret is hidden first. The file stays on your computer, but when Tuxly uses its memory to answer a question, those parts are sent to the online model like any other result. See everything with `tuxly memory show`, and delete it with `tuxly memory clear`. Backups of your own files are in `~/.local/share/tuxly/backups`, and stay until you delete them. A chat is only kept until it ends.
+Passwords, keys and the contents of files are not meant to be stored. Notes are limited to one line, and text that looks like a secret is hidden first. The file stays on your computer, but when Tuxly uses its memory to answer a question, those parts are sent to the online model like any other result. See everything with `tuxly memory show`, and delete it with `tuxly memory clear`. Backups of your own files are in `~/.local/share/tuxly/backups`, and stay until you delete them.
+
+**What Tuxly saves of your chats:** in the window, your questions, the answers, which checks ran, and every change you were asked about with what came of it. A change to a config file includes the lines that changed. What the checks returned is not saved. This is a second file, `~/.local/share/tuxly/chats.db`, that only your user account can read, and text that looks like a secret is hidden first. Deleting a chat in the window removes its text from that file. Copies elsewhere, such as in your own backups, stay. If you continue an old chat with the online model, what was said in it is sent again. Chats in the window stay until you delete them. Chats in the terminal are not saved.
 
 **API key:** the developer setup doesn't need one. If `ANTHROPIC_API_KEY` is set, it is used instead of the login and the API account is charged. Tuxly warns you when that is the case.
 

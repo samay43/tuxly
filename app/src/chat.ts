@@ -1,6 +1,6 @@
 /** The state of the chat on screen, built only from the brain's events. */
 
-import type { ApprovalRequest, BrainEvent, ErrorKind, PlanRequest } from "./brain";
+import type { ApprovalRequest, BrainEvent, ErrorKind, PlanRequest, SavedTurn } from "./brain";
 import {
   allDone,
   applyProgress,
@@ -31,6 +31,7 @@ export interface ToolRun {
  * - `done`, `failed`: how that went, as the tool reported it. For a plan: every step was checked
  * - `partial`: a plan that stopped before its end
  * - `unknown`: it was cut off, so it may or may not have been made
+ * - `lost`: only in a reopened chat. What came of it wasn't saved, not even the decision
  */
 export type ApprovalStatus =
   | "waiting"
@@ -43,7 +44,8 @@ export type ApprovalStatus =
   | "done"
   | "failed"
   | "partial"
-  | "unknown";
+  | "unknown"
+  | "lost";
 
 /** One request to the user. It stays in the chat as a record. */
 export interface Approval {
@@ -79,7 +81,12 @@ export interface Turn {
   tools: ToolRun[];
   approvals: Approval[];
   status: "answering" | "done" | "failed" | "stopped";
-  error?: { message: string; kind: ErrorKind };
+  /** `cut_off`: only in a reopened chat, when there is no end. */
+  error?: { message: string; kind: ErrorKind | "cut_off" };
+  /** Whether the question is in the saved chats. */
+  saved: boolean;
+  /** Why something of this turn is not saved. */
+  notSaved?: string;
 }
 
 export type ChatAction =
@@ -87,17 +94,31 @@ export type ChatAction =
   | { type: "retry" }
   | { type: "decide"; id: string; approved: boolean }
   | { type: "event"; event: BrainEvent }
+  | { type: "load"; turns: SavedTurn[] }
   | { type: "clear" };
 
+const CUT_OFF =
+  "The rest of this answer wasn’t saved. Tuxly was closed too early, couldn’t save it, or is still answering in another window.";
+
 function newTurn(id: number, question: string): Turn {
-  return { id, question, before: "", text: "", tools: [], approvals: [], status: "answering" };
+  return {
+    id,
+    question,
+    before: "",
+    text: "",
+    tools: [],
+    approvals: [],
+    status: "answering",
+    saved: false,
+  };
 }
 
 /** Was a change cut off, so that nobody knows whether it was made? Reading can simply be repeated. */
 export function hasUnknownChange(turn: Turn): boolean {
   return turn.approvals.some(
     ({ status, request }) =>
-      status === "unknown" && !(request.kind === "change" && request.only_reads),
+      (status === "unknown" || status === "lost") &&
+      !(request.kind === "change" && request.only_reads),
   );
 }
 
@@ -137,11 +158,14 @@ function updateStep(turn: Turn, approvalId: string, status: StepRun["status"]): 
   }));
 }
 
-/** What is left of a request when the answer ends before the brain has said how it went. */
-function cutOff(status: ApprovalStatus): ApprovalStatus {
+/**
+ * What is left of a request when the answer ends before the brain has said how it went. `lost`
+ * means that there is no end either, so nothing can be said about what happened after it.
+ */
+function cutOff(status: ApprovalStatus, lost: boolean): ApprovalStatus {
   switch (status) {
     case "waiting":
-      return "stopped";
+      return lost ? "lost" : "stopped";
     case "denying":
       return "denied";
     // The brain may have received the yes just before the connection was lost.
@@ -154,9 +178,16 @@ function cutOff(status: ApprovalStatus): ApprovalStatus {
 }
 
 /** A plan makes nothing itself, so what is left of it depends on the cards of its steps. */
-function cutOffPlan(plan: Approval, request: PlanRequest, approvals: Approval[]): Approval {
+function cutOffPlan(
+  plan: Approval,
+  request: PlanRequest,
+  approvals: Approval[],
+  lost: boolean,
+): Approval {
   if (plan.status === "approving") return { ...plan, status: "stopped" };
-  if (plan.status !== "making" || !plan.steps) return { ...plan, status: cutOff(plan.status) };
+  if (plan.status !== "making" || !plan.steps) {
+    return { ...plan, status: cutOff(plan.status, lost) };
+  }
   const steps = cutOffSteps(request, plan.steps, (number) => {
     const step = approvals.find(
       ({ request }) =>
@@ -171,24 +202,26 @@ function cutOffPlan(plan: Approval, request: PlanRequest, approvals: Approval[])
       case "unknown":
         return step.status;
       default:
-        return "no";
+        return lost ? "unknown" : "no";
     }
   });
-  return { ...plan, steps, status: "partial" };
+  return { ...plan, steps, status: lost ? "lost" : "partial" };
 }
 
 /** Tools that never reported an end were cut off along with the answer. */
-function end(turn: Turn, status: "done" | "failed" | "stopped"): Turn {
+function end(turn: Turn, status: "done" | "failed" | "stopped", lost = false): Turn {
   const tools = turn.tools.map((tool) =>
     tool.status === "running" ? { ...tool, status: "stopped" as const } : tool,
   );
   const changes = turn.approvals.map((approval) =>
     approval.request.kind === "plan"
       ? approval
-      : { ...approval, status: cutOff(approval.status) },
+      : { ...approval, status: cutOff(approval.status, lost) },
   );
   const approvals = changes.map((approval) =>
-    approval.request.kind === "plan" ? cutOffPlan(approval, approval.request, changes) : approval,
+    approval.request.kind === "plan"
+      ? cutOffPlan(approval, approval.request, changes, lost)
+      : approval,
   );
   return { ...turn, status, tools, approvals };
 }
@@ -214,6 +247,10 @@ function failedChange(turn: Turn, name: string): "failed" | "skipped" | "partial
 
 function applyEvent(turn: Turn, event: BrainEvent): Turn {
   switch (event.type) {
+    case "saved":
+      return { ...turn, saved: true };
+    case "not_saved":
+      return { ...turn, notSaved: event.message };
     case "text":
       return { ...turn, text: turn.text + event.text };
     case "tool_start": {
@@ -286,6 +323,13 @@ function applyEvent(turn: Turn, event: BrainEvent): Turn {
   }
 }
 
+/** A turn of a reopened chat. It is only a record: nothing in it waits for a decision. */
+function reopen({ id, question, events }: SavedTurn): Turn {
+  const turn = events.reduce(applyEvent, { ...newTurn(id, question), saved: true });
+  if (turn.status !== "answering") return turn;
+  return { ...end(turn, "failed", true), error: { message: CUT_OFF, kind: "cut_off" } };
+}
+
 export function chatReducer(turns: Turn[], action: ChatAction): Turn[] {
   const last = turns.at(-1);
   switch (action.type) {
@@ -306,6 +350,8 @@ export function chatReducer(turns: Turn[], action: ChatAction): Turn[] {
     }
     case "event":
       return last ? [...turns.slice(0, -1), applyEvent(last, action.event)] : turns;
+    case "load":
+      return action.turns.map(reopen);
     case "clear":
       return [];
   }

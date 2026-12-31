@@ -28,6 +28,7 @@ function render(status: ApprovalStatus, onlyReads = false) {
       },
     ],
     status: "failed",
+    saved: true,
     error: { message: "Tuxly lost the connection.", kind: "other" },
   };
   return renderToStaticMarkup(<TurnView turn={turn} onDecide={() => {}} onRetry={() => {}} />);
@@ -35,6 +36,7 @@ function render(status: ApprovalStatus, onlyReads = false) {
 
 test("the error agrees with a card that doesn't know how the change ended", () => {
   expect(render("unknown")).toContain("Before you try again, check whether the change above was made");
+  expect(render("lost")).toContain("Before you try again, check whether the change above was made");
   expect(render("stopped")).not.toContain("Before you try again");
   expect(render("done")).not.toContain("Before you try again");
 });

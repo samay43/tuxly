@@ -1,8 +1,9 @@
 """What was said and checked so far in one chat.
 
 Tuxly keeps this itself instead of leaving it to the model's own software, so it works the same
-with every backend. It is only held in memory, and is gone when the chat ends. What lasts longer
-is in `tuxly_brain.tools.memory`.
+with every backend. It is only held in memory. `tuxly_brain.chat_history` saves the chats of the
+window and fills this again when one is reopened. Notes that every chat can read are in
+`tuxly_brain.tools.memory`.
 """
 
 import json
