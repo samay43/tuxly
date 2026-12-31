@@ -91,6 +91,11 @@ class ChangingBackend(Backend):
 
     def __init__(self):
         self.results = []
+        # Set by a test once it has the request, because how long that takes is not known.
+        self.shown = threading.Event()
+
+    async def _until_shown(self):
+        assert await asyncio.to_thread(self.shown.wait, WAIT)
 
     async def _events(self, request):
         question = request.prompt.rsplit("\n", 1)[-1]
@@ -100,16 +105,16 @@ class ChangingBackend(Backend):
             return
         if question == "fail while asking":
             task = asyncio.create_task(request.run_tool("touch", {"name": "a"}))
-            await asyncio.sleep(0.05)
+            await self._until_shown()
             try:
                 raise BackendError("The model is gone.")
             finally:
                 task.cancel()
         if question == "give up one":
             task = asyncio.create_task(request.run_tool("touch", {"name": "a"}))
-            await asyncio.sleep(0.05)
+            await self._until_shown()
             task.cancel()
-            await asyncio.sleep(0.05)
+            await asyncio.wait([task])
             question = "b"
         if question == "late":
             # Like a tool call that the model's software notices too late that it should stop.
@@ -119,7 +124,7 @@ class ChangingBackend(Backend):
                 self.late = asyncio.create_task(self._late(request))
         if question == "end without a word":
             self.late = asyncio.create_task(request.run_tool("touch", {"name": "a"}))
-            await asyncio.sleep(0.05)
+            await self._until_shown()
             return
         if question == "slow to close":
             tool = asyncio.create_task(request.run_tool("touch", {"name": "a"}))
@@ -540,6 +545,7 @@ def test_a_backend_that_ends_early_leaves_no_open_question(client, disk, backend
     with client.websocket_connect(CHAT) as websocket:
         ask(websocket, "end without a word")
         request = receive(websocket, "approval")
+        backend.shown.set()
         assert eventually(lambda: backend.late.done())
         assert backend.late.result().is_error
         decide(websocket, request)
@@ -547,10 +553,11 @@ def test_a_backend_that_ends_early_leaves_no_open_question(client, disk, backend
     assert disk.files() == []
 
 
-def test_a_failing_model_closes_the_request(client, disk):
+def test_a_failing_model_closes_the_request(client, disk, backend):
     with client.websocket_connect(CHAT) as websocket:
         ask(websocket, "fail while asking")
         request = receive(websocket, "approval")
+        backend.shown.set()
         end = receive(websocket, "approval_end", "error")
         assert end == {"type": "approval_end", "id": request["id"], "outcome": "stopped"}
         assert receive(websocket, "error")["message"] == "The model is gone."
@@ -559,10 +566,11 @@ def test_a_failing_model_closes_the_request(client, disk):
     assert disk.files() == []
 
 
-def test_one_abandoned_request_does_not_block_the_next(client, disk):
+def test_one_abandoned_request_does_not_block_the_next(client, disk, backend):
     with client.websocket_connect(CHAT) as websocket:
         ask(websocket, "give up one")
         first = receive(websocket, "approval")
+        backend.shown.set()
         assert receive(websocket, "approval_end", "approval")["outcome"] == "stopped"
         second = receive(websocket, "approval")
         decide(websocket, first)
