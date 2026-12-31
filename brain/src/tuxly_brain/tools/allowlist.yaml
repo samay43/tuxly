@@ -32,7 +32,7 @@ values:
 commands:
   # Hardware
   lspci:
-    description: PCI devices such as graphics, sound and network cards. -k adds the driver in use.
+    description: PCI devices. -k adds the driver in use.
     forms: ["", "-k", "-nn", "-nnk"]
   lsusb:
     description: USB devices. -t shows them as a tree with drivers.
@@ -49,16 +49,14 @@ commands:
 
   # Sound
   wpctl:
-    description: PipeWire sound devices, with volume, [MUTED] and * on the default one.
+    description: Sound devices, volume and mute.
     forms: ["status"]
   pactl:
-    description: Sound server and devices. Also works with PulseAudio on older systems.
+    description: The same, also with PulseAudio.
     forms:
       - info
       - list short sinks
       - list short sources
-      - get-default-sink
-      - get-default-source
       - get-sink-mute @DEFAULT_SINK@
       - get-sink-volume @DEFAULT_SINK@
       - get-source-mute @DEFAULT_SOURCE@
@@ -66,7 +64,7 @@ commands:
 
   # Bluetooth. It waits forever if the Bluetooth service isn't running.
   bluetoothctl:
-    description: Bluetooth adapter (show), known devices, and details of one device.
+    description: Bluetooth adapter and devices.
     forms:
       - show
       - devices
@@ -160,7 +158,7 @@ commands:
       - "-br link"
       - "-6 route"
   nmcli:
-    description: NetworkManager's view of connections, devices and radio switches.
+    description: Connections, devices and radio switches.
     forms:
       - general status
       - device status
