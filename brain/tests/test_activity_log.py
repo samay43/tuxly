@@ -985,10 +985,10 @@ def test_a_question_before_the_notice_is_confirmed_leaves_nothing_in_the_log(hom
         async def _events(self, request):
             yield Done((await request.run_tool("touch", {})).text)
 
-    def ask(websocket, last):
+    def ask(websocket):
         websocket.send_json({"type": "ask", "question": "x", "chat": "a"})
         types = []
-        while last not in types:
+        while not {"rejected", "done", "error"} & set(types):
             event = websocket.receive_json()
             types.append(event["type"])
             if event["type"] == "approval":
@@ -1002,10 +1002,10 @@ def test_a_question_before_the_notice_is_confirmed_leaves_nothing_in_the_log(hom
         TestClient(server.create_app(backend, TOKEN), headers=AUTH) as client,
         client.websocket_connect(f"/chat?token={TOKEN}") as websocket,
     ):
-        assert ask(websocket, "rejected") == ["rejected"]
+        assert ask(websocket) == ["rejected"]
         assert not tool.made and not log_path().exists()
         assert client.get("/activity").json() == {"actions": []}
 
         client.post(f"/notice/{backend.notice.id}")
-        assert "approval" in ask(websocket, "done")
+        assert "approval" in ask(websocket)
     assert tool.made == [1] and only().state == "done"
