@@ -11,6 +11,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from test_prompts import APPROVAL
 
 from tuxly_brain.backends import Done, Failed, TextChunk, ToolEnded, ToolStarted, ollama
 from tuxly_brain.backends.conversation import Conversation
@@ -171,6 +172,7 @@ def test_tools_run_and_their_results_go_back_to_the_model(fake, commands):
     first, second = fake.chats
     assert [message["role"] for message in first["messages"]] == ["system", "user"]
     assert first["messages"][0]["content"] == load_system_prompt() + ollama.RULES
+    assert APPROVAL in first["messages"][0]["content"]
     assert first["messages"][1]["content"] == "what is broken?"
     assistant, result = second["messages"][2:]
     assert assistant["tool_calls"][0]["function"]["name"] == "services"

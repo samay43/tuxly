@@ -17,12 +17,11 @@ ALLOWED_PATHS = (HOME, "/var", "/var/log", "/var/cache", "/tmp", "/opt", "/usr")
 
 PATH_SCHEMA: dict[str, Any] = {
     "type": "string",
-    "description": "Where to look. 'home' is the user's home folder.",
+    "description": "'home' is the user's home folder.",
     "enum": list(ALLOWED_PATHS),
 }
 COUNT_SCHEMA: dict[str, Any] = {
     "type": "integer",
-    "description": "How many results to return.",
     "minimum": 1,
     "maximum": MAX_COUNT,
     "default": DEFAULT_COUNT,

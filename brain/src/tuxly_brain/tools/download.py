@@ -130,16 +130,16 @@ def _saved(url: str) -> Effect:
 TOOL = ChangeTool(
     name="download_file",
     description=(
-        "Download one file into ~/Downloads, if the person approves, and return its size and "
-        f"SHA-256. Only https:// addresses on {', '.join(HOSTS)}. The file is never opened, run "
-        "or installed, and nothing else can do that either."
+        "Download one file into ~/Downloads, and return its size and SHA-256. Only https:// "
+        f"addresses on {', '.join(HOSTS)}. The file is never opened, run or installed, and nothing "
+        "else can do that either."
     ),
     progress="preparing a download",
     finished="downloaded a file",
     input_schema={
         "type": "object",
         "properties": {
-            "url": {"type": "string", "description": "The address of the file itself."},
+            "url": {"type": "string"},
             "reason": REASON,
         },
         "required": ["url", "reason"],

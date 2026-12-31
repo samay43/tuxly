@@ -577,12 +577,11 @@ def tool(tools: Mapping[str, ChangeTool]) -> ChangeTool:
         name=NAME,
         description=(
             f"Carry out a plan of {MIN_STEPS} to {MAX_STEPS} changes that belong together, such as "
-            "setting up a development environment. The person sees the whole plan first and "
-            "approves it. Tuxly then makes the changes in this order, asks before each one, and "
-            "checks each one. It stops at the first one that fails or is refused, and returns what "
-            "was done and how to undo it. It also saves a note. Each step is a call of one of the "
-            "tools that change something, with the arguments of that tool. For a single change, "
-            "use its tool directly. Check first what is already there, and leave that out."
+            "setting up a development environment. The person sees the whole plan first. Tuxly "
+            "asks before each change, checks it, stops at the first one that fails or is refused, "
+            "and returns what was done and how to undo it. Each step is a call of one of the tools "
+            "that change something, with the arguments of that tool. For a single change, use its "
+            "tool directly. Check first what is already there, and leave that out."
         ),
         progress="carrying out a plan",
         finished="carried out a plan",

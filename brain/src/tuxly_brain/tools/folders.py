@@ -120,7 +120,7 @@ LIST = Tool(
 
 CREATE = ChangeTool(
     name="create_folder",
-    description="Create a folder in the person's home folder, if they approve.",
+    description="Create a folder in the person's home folder.",
     progress="preparing to create a folder",
     finished="created a folder",
     input_schema={

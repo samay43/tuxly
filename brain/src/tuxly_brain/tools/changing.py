@@ -17,7 +17,7 @@ MAX_RESULT_CHARS = 1500
 
 REASON = {
     "type": "string",
-    "description": "Why this should help, in one plain sentence for the person.",
+    "description": "Why, in one plain sentence.",
     "maxLength": MAX_REASON,
 }
 

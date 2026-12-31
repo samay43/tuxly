@@ -36,10 +36,9 @@ def recent_logs(lines: int = DEFAULT_LINES, service: str | None = None) -> str:
 TOOL = Tool(
     name="recent_logs",
     description=(
-        "Show the most recent warnings and errors from the system log since the last boot, "
-        "oldest first. Optionally limit them to one service. Many logged warnings are harmless. "
-        "Without membership of a group such as wheel or adm, only the user's own messages are "
-        "visible, and a note says so. Service names can differ: for example the SSH server is "
+        "The most recent warnings and errors from the system log since the last boot, oldest "
+        "first. Many are harmless. Without a group such as wheel or adm, only the user's own "
+        "messages are visible, and a note says so. Service names can differ: the SSH server is "
         "sshd on Fedora and ssh on Ubuntu and Debian."
     ),
     progress="reading recent logs",
@@ -49,14 +48,13 @@ TOOL = Tool(
         "properties": {
             "lines": {
                 "type": "integer",
-                "description": "How many log lines to return.",
                 "minimum": 1,
                 "maximum": MAX_LINES,
                 "default": DEFAULT_LINES,
             },
             "service": {
                 "type": "string",
-                "description": "Only show messages from this service, e.g. NetworkManager.",
+                "description": "Only this service, e.g. NetworkManager.",
                 "pattern": f"^{SERVICE_PATTERN}$",
             },
         },

@@ -59,9 +59,8 @@ def largest_files(
 TOOL = Tool(
     name="largest_files",
     description=(
-        "List the biggest individual files under one starting folder, above a minimum size. "
-        "Sizes are the space used on disk. It reads names and sizes only, never contents. "
-        "Other filesystems mounted inside are not searched. It can take up to a minute."
+        "The biggest files under one starting folder. Sizes are the space used on disk. It never "
+        "reads contents. Other mounted filesystems are not searched. It can take up to a minute."
     ),
     progress="looking for large files (this can take a minute)",
     finished="looked for large files",
@@ -72,7 +71,6 @@ TOOL = Tool(
             "count": COUNT_SCHEMA,
             "min_size_mb": {
                 "type": "integer",
-                "description": "Ignore files smaller than this many MiB.",
                 "minimum": LOWEST_MIN_SIZE_MB,
                 "maximum": HIGHEST_MIN_SIZE_MB,
                 "default": DEFAULT_MIN_SIZE_MB,

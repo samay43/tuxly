@@ -180,10 +180,8 @@ def effect_of(operation: str, service: str) -> Effect:
 TOOL = ChangeTool(
     name="change_service",
     description=(
-        "Start, stop, restart, enable or disable one system service. The person sees the exact "
-        "command, what it does and its risk, and it runs only if they say yes. The system may "
-        "then ask for their password. Check with other tools first that this is the right fix, "
-        "and check again afterwards that it worked."
+        "Start, stop, restart, enable or disable one system service. Check with other tools first "
+        "that this is the right fix, and check again afterwards that it worked."
     ),
     progress="preparing a change to a service",
     finished="changed a service",
