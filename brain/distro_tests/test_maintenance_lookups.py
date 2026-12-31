@@ -1,11 +1,13 @@
 """What updates and cleanup look up, for real. real_changes.py makes the changes afterwards."""
 
+from pathlib import Path
+
 import pytest
 from test_changes import _unknown_words
 from test_commands import _breakable, _unnoticed
 from test_package_previews import MANAGERS, NEW
 
-from tuxly_brain.tools import ToolFailed, cleanup, kernels, updates
+from tuxly_brain.tools import ToolFailed, cleanup, kernels, system_packages, updates
 from tuxly_brain.tools.runner import run_command
 from tuxly_brain.tools.system_packages import NothingToDo, as_changes, installed_packages, preview
 
@@ -107,3 +109,18 @@ def test_only_what_a_container_has_can_be_cleaned_up():
     for clean in (cleanup.remove_runtimes, updates.update_flatpaks):
         with pytest.raises(ToolFailed, match="Nothing was changed"):
             clean("A test.")
+
+
+def test_the_headings_of_updates_that_wait():
+    """Nothing waits here, usually. So look for the texts in the program that would print them."""
+    own = "dnf" if system_packages.package_manager() == "dnf" else "The following"
+    files = [*Path("/usr/lib64").glob("libdnf5-cli.so*"), Path("/usr/bin/dnf5")]
+    files += Path("/usr/lib").glob("*/libapt-private.so*")
+    programs = b"".join(file.read_bytes() for file in files if file.is_file())
+    checked = 0
+    for headings, _ in system_packages.WAITING:
+        first = headings.split("|")[0]
+        if first.startswith("Skipping" if own == "dnf" else own):
+            assert f"{first}:".encode() in programs, first
+            checked += 1
+    assert checked == 2

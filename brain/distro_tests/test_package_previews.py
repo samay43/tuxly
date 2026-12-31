@@ -46,7 +46,7 @@ def _installed(name: str) -> bool:
 
 
 def test_what_an_install_would_do(ran, manager):
-    plan, removed, _ = preview(manager, "install", [NEW])
+    plan, removed, _ = preview(manager, "install", [NEW])[:3]
     assert removed == []
     assert not NOISE.search(plan), plan
     # The package itself, and at least one that it needs.
@@ -62,7 +62,7 @@ def test_the_source_and_size_are_shown(ran, manager, distribution):
         "ubuntu": "All of its sources are labelled as Ubuntu's own.",
     }
     assert own[distribution] in change.explanation
-    _, _, incoming = preview(manager, "install", [NEW])
+    _, _, incoming = preview(manager, "install", [NEW])[:3]
     assert all(package.name in change.details for package in incoming)
     # One line for each package, so none was read wrongly.
     counts = re.findall(
@@ -78,7 +78,7 @@ def test_the_source_and_size_are_shown(ran, manager, distribution):
 
 def test_what_a_removal_would_do(ran, manager, distribution):
     library = LIBRARY[distribution]
-    plan, removed, _ = preview(manager, "remove", [library])
+    plan, removed, _ = preview(manager, "remove", [library])[:3]
     assert {library, PROGRAM} <= {package.name for package in removed}
     assert not NOISE.search(plan), plan
     # The package manager counts them too.
@@ -93,11 +93,11 @@ def test_what_a_removal_would_do(ran, manager, distribution):
 def test_every_package_is_in_the_plan(ran, distribution):
     """fakeroot has a word in it that apt also uses in its remarks."""
     if distribution == "fedora":
-        plan, _, _ = preview("dnf", "install", ["fakeroot"])
+        plan, _, _ = preview("dnf", "install", ["fakeroot"])[:3]
         assert re.search(r"^ fakeroot +", plan, re.M)
         return
     for package in ("fakeroot", NEW):
-        plan, _, _ = preview("apt-get", "install", [package])
+        plan, _, _ = preview("apt-get", "install", [package])[:3]
         [simulated] = [command for command in ran if command.argv[-1] == package]
         names = re.findall(r"^Inst (\S+) ", simulated.output, re.M)
         assert package in names
