@@ -27,7 +27,7 @@ from tuxly_brain.tools.runner import CommandResult, run_command
 
 APP = "org.example.App"
 # What the commands below are given, apart from addresses and paths. All other words are checked.
-GIVEN = {"bash", "black", "flathub", "bluetooth.service", APP}
+GIVEN = {"bash", "fakeroot", "pciutils", "black", "flathub", "bluetooth.service", APP}
 
 
 @dataclass(frozen=True)
@@ -91,12 +91,15 @@ CHANGE_TOOLS = {
 NO_OWN_CHANGE = {
     "run_plan": "each of its steps is a call of a tool above. test_effects.py has its lookups",
 }
-# Tools whose commands depend on the hardware, which a container doesn't have.
-OWN_TESTS = {"fix_hardware": "test_hardware_fixes.py"}
+# Tools whose commands depend on what the computer has, and a container doesn't have all of it.
+OWN_TESTS = {
+    "fix_hardware": "test_hardware_fixes.py",
+    "maintenance": "test_maintenance_lookups.py",
+}
 # The same for each action of the root helper: what it is asked.
 HELPER_ACTIONS = {
-    "install_packages": [{"packages": ["bash"]}],
-    "remove_packages": [{"packages": ["bash"]}],
+    "install_packages": [{"packages": ["fakeroot"]}],
+    "remove_packages": [{"packages": ["pciutils"]}],
     "add_repository": [{"name": "vscode"}],
     "change_service": [
         {"operation": operation, "service": "bluetooth.service"}
@@ -110,7 +113,15 @@ HELPER_ACTIONS = {
 OTHER = {"fedora": ("apt-get", "update-grub"), "ubuntu": ("dnf", "grub2-mkconfig")}[
     platform.freedesktop_os_release()["ID"]
 ]
-NO_HELPER_COMMANDS = {"write_file": "only uses Python"}
+REALLY_RUN = "real_changes.py really makes it, as root, once everything else is done"
+NO_HELPER_COMMANDS = {
+    "write_file": "only uses Python",
+    "refresh_packages": REALLY_RUN,
+    "upgrade_packages": REALLY_RUN,
+    "remove_kernels": REALLY_RUN,
+    "clean_package_cache": REALLY_RUN,
+    "shrink_logs": REALLY_RUN,
+}
 
 
 def test_no_tool_is_forgotten(helper):
@@ -204,6 +215,7 @@ def _helper_commands(helper, monkeypatch, action: str, request: dict) -> list[li
     monkeypatch.setattr(helper, "execute", execute)
     monkeypatch.setattr(helper, "current_disks", lambda: ["sda"])
     monkeypatch.setattr(helper, "run", run)
+    monkeypatch.setattr(helper, "change_packages", run)
     # What add_repository does without a command. test_the_signing_key_is_checked has the rest.
     monkeypatch.setattr(helper, "checked_key", lambda *args: b"")
     monkeypatch.setattr(helper, "read_current", lambda path: None)

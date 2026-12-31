@@ -63,6 +63,10 @@ jobs:
       - name: Run the commands of the guide
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: scripts/distro-tests.sh guide
+      # Last, because it updates the container and removes packages from it.
+      - name: Make the root helper's maintenance changes
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: scripts/distro-tests.sh maintenance
 
   app:
     name: App (frontend)

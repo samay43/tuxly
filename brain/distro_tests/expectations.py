@@ -146,19 +146,12 @@ EXPECTED = (
         "the root of a container is not Btrfs",
     ),
     Expected(
-        r"rpm -q --qf .* kernel-core",
-        # The number of packages that it didn't find.
-        4,
-        r"(?:package kernel[a-z-]* is not installed\n?){4}",
-        "a container uses the kernel of its host",
-        on=("fedora",),
-    ),
-    Expected(
-        r"dpkg-query -W -f .* linux-image-\*",
+        r"dnf needs-restarting --json",
         1,
-        r"(?:dpkg-query: no packages found matching linux-\S+\n?){2}",
-        "a container uses the kernel of its host",
-        on=("ubuntu",),
+        r"\[\s*\{.*\"reboot_required\":\s*true.*\}\s*\]",
+        "it ends with an error code when a restart is needed, as after the setup of the container",
+        always=False,
+        on=("fedora",),
     ),
     Expected(
         r"flatpak info (?:--user )?[A-Za-z]+(?:\.[A-Za-z]+){2}$",
@@ -174,7 +167,7 @@ EXPECTED = (
         "an ordinary user can't read every folder, and not every folder exists",
     ),
     Expected(
-        r"dnf --assumeno (?:install|remove) ",
+        r"dnf --assumeno (?:install|remove|upgrade)(?: |$)",
         1,
         _DNF_PLAN,
         "--assumeno answers no, which dnf reports as an error",
@@ -258,6 +251,9 @@ CHANGE_HELP = {
     ("flatpak", "install"): [["flatpak", "install", "--help"]],
     ("flatpak", "uninstall"): [["flatpak", "uninstall", "--help"]],
     ("flatpak", "remote-add"): [["flatpak", "remote-add", "--help"]],
+    ("flatpak", "remote-info"): [["flatpak", "remote-info", "--help"]],
+    ("flatpak", "info"): [["flatpak", "info", "--help"]],
+    ("flatpak", "update"): [["flatpak", "update", "--help"]],
     ("python3", "-m", "venv"): [["python3", "--help"], ["python3", "-m", "venv", "--help"]],
     ("python3", "-m", "pip"): [["python3", "--help"], ["python3", "-m", "pip", "--help"]]
     + [["python3", "-m", "pip", "install", "--help"]],

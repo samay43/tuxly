@@ -8,7 +8,7 @@
 #   podman run --rm --security-opt label=disable -v "$PWD:/src:ro" fedora:latest \
 #     /src/scripts/distro-tests.sh
 #
-# CI runs the four steps one by one: setup, suite, commands and guide.
+# CI runs the five steps one by one: setup, suite, commands, guide and maintenance.
 set -euo pipefail
 
 source=$(cd "$(dirname "$0")/.." && pwd)
@@ -29,10 +29,14 @@ fedora_packages=(
   java-latest-openjdk-headless rust cargo /usr/bin/ruby php-cli golang
   # For the root helper
   gnupg2 grub2-tools smartmontools
+  # dnf needs-restarting
+  dnf5-plugins
   # For this script
   tar
 )
 fedora_guide_packages=(sudo less glib2 openssh-clients)
+# Makes the small packages that stand in for kernels. On Ubuntu, dpkg-deb is always there.
+fedora_maintenance_packages=(rpm-build)
 ubuntu_packages=(
   pciutils usbutils util-linux util-linux-extra procps btrfs-progs findutils systemd debianutils
   wireplumber pulseaudio-utils bluez iproute2 network-manager systemd-resolved flatpak dbus rfkill
@@ -125,6 +129,14 @@ guide() {
   as_user TUXLY_DISTRO_TESTS=1 USER="$user" python3 "$work/scripts/guide_commands.py"
 }
 
+# What the root helper does for updates and cleanup. It really changes the container.
+maintenance() {
+  if command -v dnf; then
+    dnf -y --setopt=install_weak_deps=False install "${fedora_maintenance_packages[@]}"
+  fi
+  TUXLY_DISTRO_TESTS=1 python3 -I "$work/brain/distro_tests/real_changes.py"
+}
+
 if [ ! -e /run/.containerenv ] && [ ! -e /.dockerenv ]; then
   echo "This installs packages, so it only runs in a container." >&2
   exit 2
@@ -135,17 +147,18 @@ if [ -e /run/.toolboxenv ] || [ -e /run/host/etc ]; then
   exit 2
 fi
 case ${1:-all} in
-  setup | suite | commands | guide) "$1" ;;
+  setup | suite | commands | guide | maintenance) "$1" ;;
   all)
     setup
     status=0
     suite || status=1
     commands || status=1
     guide || status=1
+    maintenance || status=1
     exit "$status"
     ;;
   *)
-    echo "Usage: $0 [setup|suite|commands|guide]" >&2
+    echo "Usage: $0 [setup|suite|commands|guide|maintenance]" >&2
     exit 2
     ;;
 esac
