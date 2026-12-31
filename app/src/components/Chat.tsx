@@ -52,8 +52,11 @@ export function Chat({ chat, brain, notice: { notice, confirm }, onRestart }: Ch
   }
 
   async function confirmNotice() {
-    // The button disappears, so the focus needs somewhere to go.
-    if (await confirm()) input.current?.focus();
+    if (!(await confirm())) return;
+    // The button is gone, so the focus needs somewhere to go. In small windows the page is shorter
+    // without the card, and would be scrolled past the end of the chat.
+    input.current?.focus({ preventScroll: true });
+    scroller.current?.parentElement?.scrollIntoView({ block: "end" });
   }
 
   return (

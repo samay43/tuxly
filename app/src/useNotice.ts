@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { type Connection, confirmNotice, fetchNotice, type Notice } from "./brain";
 
 /**
@@ -29,11 +30,14 @@ export function useNotice(connection: Connection | null, failures: unknown) {
   const notice = known?.connection === connection ? (known?.notice ?? null) : null;
   return {
     notice,
-    /** Returns whether questions can be asked now. Rejects if the brain can't be reached. */
+    /**
+     * Returns whether questions can be asked now, once the page shows it. Rejects if the brain
+     * can't be reached.
+     */
     async confirm(): Promise<boolean> {
       if (!connection || !notice) return false;
       const open = await confirmNotice(connection, notice.id);
-      setKnown({ connection, notice: open });
+      flushSync(() => setKnown({ connection, notice: open }));
       return open === null;
     },
   };
