@@ -1,6 +1,6 @@
 # Architecture
 
-🚧 This describes the planned design. So far the desktop window, the local server, the tools, the backend interface, the Claude Agent SDK backend and the Ollama backend exist. In the diagram, dashed boxes are not built yet.
+🚧 This describes the planned design. So far the desktop window, the local server, the tools, the backend interface and the backends for the Claude Agent SDK, the Claude API and Ollama exist. In the diagram, dashed boxes are not built yet.
 
 ```mermaid
 flowchart TD
@@ -34,9 +34,6 @@ flowchart TD
     interface <--> ollama
     interface <--> sdk
     interface <--> api
-
-    classDef planned stroke-dasharray: 5 5
-    class api planned
 ```
 
 ## The parts
@@ -69,6 +66,8 @@ flowchart TD
 |---|---|
 | `GET /health` | Says that the server is up, with its version |
 | `GET /system` | Reads system details directly, without a model, and returns them as data |
+| `GET /notice` | Returns what the user has to confirm before the first question |
+| `POST /notice/{id}` | Confirms it |
 | `WebSocket /chat` | Answers questions, with events as they happen |
 | `GET /chats` | Lists the saved chats, the one with the newest question first |
 | `GET /chats/{id}` | Returns a saved chat |
@@ -99,6 +98,24 @@ flowchart TD
 ```
 
 A detail that can't be read is `null`. `used_percent` is the number `df` shows. It leaves out the space reserved for root, so it can be higher than used divided by total. On Btrfs, `/` and `/home` often share one `device` and show the same numbers, so don't add them together.
+
+### What the user has to know first
+
+`GET /notice` returns `{"notice": null}`, or a notice such as:
+
+```json
+{
+  "notice": {
+    "id": "Vd3x...",
+    "title": "Every answer is charged to your Claude API account",
+    "facts": [{"label": "Which model answers", "text": "claude-opus-5-6, an online model from Anthropic. ..."}]
+  }
+}
+```
+
+The backend writes it, and the window only shows it. Until it is confirmed with `POST /notice/{id}`, the server answers every question with `rejected` and doesn't save it, and `Backend.ask` refuses it too. So nothing reaches the model, and a window that doesn't know about notices can't skip it. Saved chats can be read and deleted all the same. The reply to the `POST` has the same form as above, with what is still open: `null`, or the current notice if the ID was not the right one.
+
+The confirmation is never stored. The brain asks again each time it starts, and because it reads the key and the model only then, another key or model always means a new confirmation. In the terminal, `tuxly ask` and `tuxly chat` print the same facts before they send anything, and don't ask. That doesn't count for the window, which has its own brain.
 
 ### Chat messages
 
@@ -134,6 +151,7 @@ The brain sends:
 |---|---|
 | `offline` | The online model can't be reached |
 | `login` | The user has to log in first |
+| `key` | The API key isn't accepted, or can't be one |
 | `internal` | Something is wrong inside Tuxly |
 | `other` | Anything else. The message explains it. |
 
@@ -246,6 +264,15 @@ The brain saves each question with a `chat`, and then every message about it as 
 - **Origin.** Browsers say which page a request comes from. Only the Tauri window's origins are accepted: `tauri://localhost`, and `http://localhost:1420` in development. Programs that send no origin only need the token.
 
 Other programs running as the same user are not kept out, because they could read the token from the process that started the server.
+
+## The backend for an API key
+
+Without `--offline`, `create_backend` uses the user's own API key if there is one, and the Claude login if not. For the key, `backends/claude_api.py` uses the official `anthropic` package and runs the conversation with the tools itself, because each change waits for the user:
+
+- **The key** comes from `ANTHROPIC_API_KEY`, or else from `.env` in Tuxly's own folder. A `.env` in the folder where Tuxly was started is not read, because it could belong to someone else. The key is taken out of the environment when Tuxly starts, also for the offline model. No command, installer or root helper gets a variable that starts with `ANTHROPIC_` or `CLAUDE_`, whatever model answers. What Linux shows in `/proc/<pid>/environ` can't be changed, though: there, other programs of the same user can still read a key that was set in the environment. A key in `.env` isn't in there. Tuxly warns in the terminal if the permissions of `.env` let other users in, or if it can't be read. It is always sent to `api.anthropic.com`, whatever `ANTHROPIC_BASE_URL` says, and removed from error messages.
+- **Unfinished replies.** A tool only runs if the model really finished its request for it. If a reply was cut off or stopped by a safety check, nothing in it runs and the user gets an error.
+- **Trying again.** If the API can't be reached or is overloaded, the same request is sent up to two more times. That never happens once a part of the reply has arrived, because the text would appear twice. Tools that already ran are never repeated. When the API asks for a wait of more than 20 seconds, the user is told how long.
+- **Cost.** The user is told [before the first question](#what-the-user-has-to-know-first). The instructions, tools and earlier steps are marked for the API's cache, which makes reading them again much cheaper. The tokens of every request are recorded in `Turn.usage`, also when it was stopped, as the basis for a spending cap.
 
 ## Reading a project folder
 

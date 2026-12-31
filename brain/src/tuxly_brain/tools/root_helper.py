@@ -14,6 +14,7 @@ from typing import Any
 
 from .base import NothingDone, ToolFailed
 from .redact import redact
+from .runner import environment
 
 VERSION = 3
 PKEXEC = "/usr/bin/pkexec"
@@ -68,6 +69,7 @@ def ask_helper(action: str, **fields: Any) -> Reply:
             capture_output=True,
             encoding="utf-8",
             errors="replace",
+            env=environment(),
             check=False,
         )
     except OSError as error:

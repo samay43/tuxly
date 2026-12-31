@@ -23,6 +23,7 @@ from claude_agent_sdk import (
 
 from ..tools import TOOLS, ChangeTool, Label, Tool
 from .base import (
+    OFFLINE_HINT,
     Backend,
     BackendError,
     Done,
@@ -38,10 +39,9 @@ from .base import (
 SERVER_NAME = "tuxly"
 TOOL_PREFIX = f"mcp__{SERVER_NAME}__"
 MAX_TURNS = 30
-LOGIN_HINT = "Log in by running `claude` in a terminal and typing /login, then try again."
-OFFLINE_HINT = (
-    "Could not reach the online model, which needs an internet connection. "
-    "If the offline model is set up on this computer, start Tuxly with --offline to use it."
+LOGIN_HINT = (
+    "Log in by running `claude` in a terminal and typing /login, then try again. "
+    "Or use your own Claude API key by setting ANTHROPIC_API_KEY."
 )
 # The default keeps retrying for about three minutes, which looks like a hang when offline.
 MAX_RETRIES = "3"

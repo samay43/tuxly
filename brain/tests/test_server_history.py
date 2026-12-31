@@ -13,7 +13,16 @@ from test_server_approvals import CHAT, TOKEN, WAIT, ask, decide
 from test_server_plans import Planning, plan_of, read
 
 from tuxly_brain import chat_events, chat_store, server
-from tuxly_brain.backends import Backend, BackendError, Done, TextChunk, ToolEnded, ToolStarted
+from tuxly_brain.backends import (
+    Backend,
+    BackendError,
+    Done,
+    Notice,
+    TextChunk,
+    ToolEnded,
+    ToolStarted,
+)
+from tuxly_brain.backends.base import NOTICE_OPEN
 from tuxly_brain.chat_history import recall
 from tuxly_brain.tools import PlanStep, disk_health
 from tuxly_brain.tools.root_helper import Reply
@@ -61,7 +70,7 @@ def answer(client, question, chat="a", saved=False):
     """`saved`: the window shows the chat as a saved one."""
     with client.websocket_connect(CHAT) as websocket:
         websocket.send_json({"type": "ask", "question": question, "chat": chat, "saved": saved})
-        return read(websocket, "done", "error")
+        return read(websocket, "done", "error", "rejected")
 
 
 def chats(client):
@@ -595,6 +604,40 @@ def test_every_value_that_is_sent_can_be_read_again():
     assert events["approval_end"]["outcome"] == set(get_args(server.Outcome))
     assert events["plan_step"]["status"] == set(get_args(get_type_hints(PlanStep)["status"]))
     assert events["error"]["kind"] >= {"offline", "other"}
+
+
+# Together with a notice that has to be confirmed first
+
+
+def test_a_question_refused_because_of_the_notice_is_not_saved(client, backend):
+    answer(client, "one")
+    before = turns(client)
+    backend.notice = Notice("It costs money", ())
+    # In a new chat, in one that is saved, and in one that was opened again.
+    for chat, saved in (("new", False), ("a", False), ("a", True)):
+        assert answer(client, "two", chat, saved) == [{"type": "rejected", "message": NOTICE_OPEN}]
+    assert [chat["id"] for chat in chats(client)] == ["a"]
+    assert turns(client) == before
+    assert len(backend.prompts) == 1
+
+    # Afterwards the chat goes on, and the model hears nothing of the refused questions.
+    client.post(f"/notice/{backend.notice.id}")
+    assert answer(client, "three", saved=True)[-1]["type"] == "done"
+    assert [turn["question"] for turn in turns(client)] == ["one", "three"]
+    assert "one" in backend.prompts[-1]
+    assert "two" not in backend.prompts[-1]
+
+
+def test_a_saved_chat_can_be_read_before_the_notice_is_confirmed(client, home):
+    answer(client, "one")
+    restarted = Scripted()
+    restarted.notice = Notice("It costs money", ())
+    with window(restarted) as other:
+        assert turns(other) == turns(client)
+        assert answer(other, "two", saved=True)[-1]["type"] == "rejected"
+        other.post(f"/notice/{restarted.notice.id}")
+        assert answer(other, "two", saved=True)[-1]["type"] == "done"
+    assert "Answer to one" in restarted.prompts[0]
 
 
 # Protection
