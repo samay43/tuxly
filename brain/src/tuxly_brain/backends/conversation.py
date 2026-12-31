@@ -1,8 +1,9 @@
 """What was said and checked so far in one chat.
 
 Tuxly keeps this itself instead of leaving it to the model's own software, so it works the same
-with every backend. It is only held in memory, and is gone when the chat ends. What lasts longer
-is in `tuxly_brain.tools.memory`.
+with every backend. It is only held in memory. `tuxly_brain.chat_history` saves the chats of the
+window and fills this again when one is reopened. Notes that every chat can read are in
+`tuxly_brain.tools.memory`.
 """
 
 import json
@@ -37,6 +38,22 @@ def _cut(text: str, limit: int) -> str:
     return f"{text[:half]}\n[... cut ...]\n{text[len(text) - half :]}" if half else "[left out]"
 
 
+@dataclass(frozen=True)
+class Usage:
+    """What one request to a paid model used, in tokens. A question can take several requests.
+
+    The four numbers have different prices and don't overlap. If the reply was stopped or cut off,
+    `complete` is false, and more may be charged than `output_tokens` says.
+    """
+
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
+    complete: bool = True
+
+
 @dataclass
 class Turn:
     """One message from the person, what was done for it, and the answer once there is one."""
@@ -44,6 +61,8 @@ class Turn:
     question: str
     tools: list[dict[str, str]] = field(default_factory=list)
     answer: str | None = None
+    # Only for counting. The model never sees it.
+    usage: list[Usage] = field(default_factory=list)
 
     def record(self, name: str, arguments: dict[str, Any], result: ToolResult | None) -> None:
         """Remember a tool call. `result` is None if it was stopped halfway."""

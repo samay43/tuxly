@@ -208,3 +208,77 @@ test("what was said before a request stays above it until the final answer", () 
   turn = then(turn, { type: "done", answer: "Installed." });
   expect(turn).toMatchObject({ before: "", text: "Installed." });
 });
+
+const reopen = (...events: BrainEvent[]): Turn =>
+  chatReducer([play()], { type: "load", turns: [{ id: 7, question: "old", events }] })[0]!;
+
+const PLAN: BrainEvent = {
+  type: "approval",
+  id: "p1",
+  timeout_s: 600,
+  kind: "plan",
+  goal: "Set it up",
+  steps: ["one", "two"].map((action) => ({
+    action,
+    command: action,
+    explanation: "",
+    risk: "low",
+    needs_root: false,
+    reason: "",
+    details: "",
+    expected: "",
+    unchecked: "",
+    undo: `undo ${action}`,
+    backup_first: false,
+    waits_for: null,
+  })),
+};
+const PLAN_APPROVED: BrainEvent = { type: "approval_end", id: "p1", outcome: "approved" };
+const FIRST_RUNS: BrainEvent = {
+  type: "plan_step",
+  id: "p1",
+  number: 1,
+  status: "running",
+  message: "",
+  undo: "",
+};
+
+test("a reopened chat looks as it did, and replaces what was on screen", () => {
+  const events: BrainEvent[] = [START, END, REQUEST, APPROVED, MADE, { type: "done", answer: "Ok." }];
+  const live = play({ type: "saved" }, ...events);
+  expect(reopen(...events)).toEqual({ ...live, id: 7, question: "old" });
+});
+
+test("nothing in a reopened chat can be approved, however it was cut off", () => {
+  const all: BrainEvent[] = [REQUEST, APPROVED, PLAN, PLAN_APPROVED, FIRST_RUNS];
+  for (let count = 1; count <= all.length; count += 1) {
+    for (const end of [[], [{ type: "stopped" }]] as BrainEvent[][]) {
+      const turn = reopen(...all.slice(0, count), ...end);
+      expect(turn.status).not.toBe("answering");
+      expect(openApproval(turn)).toBeUndefined();
+      for (const status of statuses(turn)) {
+        expect(["waiting", "approving", "denying", "making"]).not.toContain(status);
+      }
+      for (const id of ["r1", "p1"]) expect(decide(turn, id, true)).toBe(turn);
+    }
+  }
+});
+
+test("without a saved end, a reopened chat never says that nothing was changed", () => {
+  expect(statuses(reopen(REQUEST))).toEqual(["lost"]);
+  expect(statuses(reopen(REQUEST, { type: "stopped" }))).toEqual(["stopped"]);
+  expect(reopen(REQUEST).error?.kind).toBe("cut_off");
+  const plan = reopen(PLAN, PLAN_APPROVED, FIRST_RUNS).approvals[0]!;
+  expect(plan.status).toBe("lost");
+  expect(plan.steps?.map(({ status }) => status)).toEqual(["unknown", "unknown"]);
+  const stopped = reopen(PLAN, PLAN_APPROVED, FIRST_RUNS, { type: "stopped" }).approvals[0]!;
+  expect(stopped.steps?.map(({ status }) => status)).toEqual(["not_run", "not_run"]);
+});
+
+test("a problem with saving is kept apart from the answer", () => {
+  const turn = play({ type: "saved" }, { type: "not_saved", message: "Disk full." }, {
+    type: "done",
+    answer: "Ok.",
+  });
+  expect(turn).toMatchObject({ status: "done", text: "Ok.", saved: true, notSaved: "Disk full." });
+});

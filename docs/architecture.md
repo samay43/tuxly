@@ -1,6 +1,6 @@
 # Architecture
 
-🚧 This describes the planned design. So far the desktop window, the local server, the tools, the backend interface, the Claude Agent SDK backend and the Ollama backend exist. In the diagram, dashed boxes are not built yet.
+🚧 This describes the planned design. So far the desktop window, the local server, the tools, the backend interface and the backends for the Claude Agent SDK, the Claude API and Ollama exist. In the diagram, dashed boxes are not built yet.
 
 ```mermaid
 flowchart TD
@@ -12,7 +12,7 @@ flowchart TD
         tools["Tools<br/>defined once"]
         interface["Backend interface"]
         memory[("Memory (SQLite)<br/>profile, notes, preferences")]
-        db[("SQLite<br/>chat history, activity")]
+        db[("Chats (SQLite)<br/>questions, answers, cards")]
     end
     ollama["Ollama<br/>offline"]
     sdk["Claude Agent SDK<br/>online, development"]
@@ -20,7 +20,7 @@ flowchart TD
     system["Linux system"]
     helper["Root helper<br/>started by pkexec"]
 
-    window <-->|"WebSocket: chat events<br/>REST: system info"| guard
+    window <-->|"WebSocket: chat events<br/>REST: system info, saved chats"| guard
     guard <--> server
     server --> db
     server <-->|"question / events"| interface
@@ -34,14 +34,11 @@ flowchart TD
     interface <--> ollama
     interface <--> sdk
     interface <--> api
-
-    classDef planned stroke-dasharray: 5 5
-    class db,api planned
 ```
 
 ## The parts
 
-**Desktop window (`app/`).** Shows the chat, a system overview and the checks that ran. It starts `tuxly serve` when it opens, reads the address and token from its first line, and asks `/health` every few seconds whether it is still running. The kernel stops the brain when the window goes away. For now the brain runs from its virtual environment in this repository; bundling it as a Tauri sidecar comes later. Chat history will be shown once it is stored.
+**Desktop window (`app/`).** Shows the chat, a system overview and the checks that ran. It starts `tuxly serve` when it opens, reads the address and token from its first line, and asks `/health` every few seconds whether it is still running. The kernel stops the brain when the window goes away. For now the brain runs from its virtual environment in this repository; bundling it as a Tauri sidecar comes later. The saved chats are on the left.
 
 **Brain (`brain/`).** Runs the agent. It receives messages from the window, asks a model what to do, runs tools and streams the answer back. The connection stays on `localhost` and also carries approval requests and answers.
 
@@ -53,9 +50,9 @@ flowchart TD
 
 **Memory.** Tuxly's own SQLite file, `~/.local/share/tuxly/memory.db`, readable only by the user. It holds a profile of the computer, notes about past problems, and preferences. The model reads and adds to it through tools, but can't delete anything. The profile only has facts that rarely change, and is checked again after a distribution upgrade or 30 days. Current state is never remembered.
 
-**Conversation.** What was said and checked in one chat, so that follow-ups such as "install it" work. Tuxly keeps it itself, in memory only, so it works the same with every backend. Each question is sent with the earlier messages, answers and tool results, up to about 80,000 characters. When a chat gets longer, the tool results of older messages are shortened first, then the oldest messages are left out. The newest ones always stay. A backend whose model can read less sets a lower limit with `history_limit`. Secrets are hidden as in any tool result, and earlier results are marked as data, not as instructions.
+**Conversation.** What was said and checked in one chat, so that follow-ups such as "install it" work. Tuxly keeps it itself, so it works the same with every backend. Each question is sent with the earlier messages, answers and tool results, up to about 80,000 characters. When a chat gets longer, the tool results of older messages are shortened first, then the oldest messages are left out. The newest ones always stay. A backend whose model can read less sets a lower limit with `history_limit`. Secrets are hidden as in any tool result, and earlier results are marked as data, not as instructions.
 
-**Storage.** Chat history and activity will be kept in a local SQLite database too.
+**Saved chats.** The chats of the window, in a file of their own. [Saved chats](#saved-chats) says what is in it. A log of the activity will come later.
 
 ## Talking to the brain
 
@@ -69,7 +66,12 @@ flowchart TD
 |---|---|
 | `GET /health` | Says that the server is up, with its version |
 | `GET /system` | Reads system details directly, without a model, and returns them as data |
+| `GET /notice` | Returns what the user has to confirm before the first question |
+| `POST /notice/{id}` | Confirms it |
 | `WebSocket /chat` | Answers questions, with events as they happen |
+| `GET /chats` | Lists the saved chats, the one with the newest question first |
+| `GET /chats/{id}` | Returns a saved chat |
+| `DELETE /chats/{id}` | Deletes a saved chat |
 
 ### System details
 
@@ -97,13 +99,31 @@ flowchart TD
 
 A detail that can't be read is `null`. `used_percent` is the number `df` shows. It leaves out the space reserved for root, so it can be higher than used divided by total. On Btrfs, `/` and `/home` often share one `device` and show the same numbers, so don't add them together.
 
+### What the user has to know first
+
+`GET /notice` returns `{"notice": null}`, or a notice such as:
+
+```json
+{
+  "notice": {
+    "id": "Vd3x...",
+    "title": "Every answer is charged to your Claude API account",
+    "facts": [{"label": "Which model answers", "text": "claude-opus-5-6, an online model from Anthropic. ..."}]
+  }
+}
+```
+
+The backend writes it, and the window only shows it. Until it is confirmed with `POST /notice/{id}`, the server answers every question with `rejected` and doesn't save it, and `Backend.ask` refuses it too. So nothing reaches the model, and a window that doesn't know about notices can't skip it. Saved chats can be read and deleted all the same. The reply to the `POST` has the same form as above, with what is still open: `null`, or the current notice if the ID was not the right one.
+
+The confirmation is never stored. The brain asks again each time it starts, and because it reads the key and the model only then, another key or model always means a new confirmation. In the terminal, `tuxly ask` and `tuxly chat` print the same facts before they send anything, and don't ask. That doesn't count for the window, which has its own brain.
+
 ### Chat messages
 
 Every message is a JSON object with a `type`. The window sends three kinds:
 
 | Type | Fields | Meaning |
 |---|---|---|
-| `ask` | `question`, `chat` (optional) | Ask a question. Questions with the same `chat` belong to one conversation. |
+| `ask` | `question`, `chat` and `saved` (both optional) | Ask a question. Questions with the same `chat` belong to one conversation. |
 | `stop` | | Cancel the current answer. Ignored if there is none. |
 | `decision` | `id`, `approved` | Answer the `approval` with this `id`. Only `true` is a yes. |
 
@@ -111,6 +131,8 @@ The brain sends:
 
 | Type | Fields | Meaning |
 |---|---|---|
+| `saved` | | The question is saved. Only for questions with a `chat`. |
+| `not_saved` | `message` | Something of this answer couldn't be saved. The message says why. The answer goes on. |
 | `text` | `text` | The next piece of text |
 | `tool_start` | `id`, `name`, `label`, `makes_changes` | A tool was requested. `label` is meant for people, such as "checking disk usage". `makes_changes` is true for a tool that can change something, and so has to ask. |
 | `tool_end` | `id`, `name`, `label`, `duration_ms`, `is_error`, `makes_changes` | The tool with the same `id` has finished. `label` now says what was done, such as "checked disk usage". If `is_error` is true, it still says what the tool was trying to do. |
@@ -129,12 +151,13 @@ The brain sends:
 |---|---|
 | `offline` | The online model can't be reached |
 | `login` | The user has to log in first |
+| `key` | The API key isn't accepted, or can't be one |
 | `internal` | Something is wrong inside Tuxly |
 | `other` | Anything else. The message explains it. |
 
 Each accepted question ends with exactly one `done`, `error` or `stopped`. A connection answers one question at a time.
 
-`chat` is an ID that the window makes up, with up to 64 letters, digits and dashes. The window opens a new connection for each question, so the ID is what connects them. **New Chat** simply uses a new ID. The brain keeps the last 20 chats, and forgets them when it stops. Without `chat`, the questions on one connection form a conversation.
+`chat` is an ID that the window makes up, with up to 64 letters, digits and dashes. The window opens a new connection for each question, so the ID is what connects them. **New Chat** simply uses a new ID. Without `chat`, the questions on one connection form a conversation that isn't saved.
 
 The model sometimes says something before it uses a tool, such as "Let me check". That arrives as `text` too. `answer` in `done` leaves it out, so use that as the final version.
 
@@ -212,6 +235,27 @@ If the model asks for several changes at once, they are made one after the other
 
 A change that has started can't be undone halfway. After a `stop`, there is no `approval_result`, because the change may still finish. The window then says that it doesn't know, and the next question in the same chat tells the model the same.
 
+### Saved chats
+
+The brain saves each question with a `chat`, and then every message about it as it is sent to the window. So a reopened chat looks as it did, and the window needs no second way to show one. The file is `~/.local/share/tuxly/chats.db`, apart from the memory, and has the same protection: only the user can read it, and its folder.
+
+`GET /chats` returns `{"chats": [{"id": "...", "title": "...", "updated_at": "..."}]}`, and `GET /chats/{id}` returns the `id`, the `title` and the `turns`. A turn has an `id`, the `question` and the `events`, which are the messages above. If the file can't be used, the status is 503 and `error` says why, in words for the user. `DELETE` answers with a `problem`, which is `null` unless the chat is gone but parts of it can still be in the file.
+
+| Saved | Not saved |
+|---|---|
+| Questions and answers | What the tools returned |
+| Which tools ran, with their label and duration | The arguments that the model gave them |
+| Requests for approval, with what came of them | Questions without a `chat`, and chats in the terminal |
+
+- **Secrets** are hidden in everything before it is saved, also in the details of a card. These have the lines of a config file that change, as the card showed them.
+- **Only a record.** A decision needs the ID of an open request, and nothing in a saved chat is open. A turn without a `done`, `error` or `stopped` was cut off, or is still being answered in another window. The window then says that it doesn't know what came of a request, instead of that nothing was changed.
+- **Going on with a chat.** The model gets the questions, the answers, which tools ran and what was decided, within the [usual limits](#the-parts). It is told that the results of the tools are missing, so that it checks again. If Tuxly added a note to an answer, such as that results were cut to fit the offline model, the saved `done` also has `own_words`, without the note. Only those are given to a model as its own words.
+- **Deleting** removes the rows and then writes the whole file again (`VACUUM`). SQLite's `secure_delete` alone is not enough: when it moves rows, parts of old ones can stay. If the file can't be written again, because the disk is full or another window is reading, Tuxly tries again when it deletes another chat and at its next start. What a disk or a backup keeps of old versions of a file is out of reach.
+- **Several windows.** Each has its own brain, and they share the file. Before each question, the brain adds what was said in the same chat elsewhere. A chat that was deleted doesn't come back: an answer that is still running isn't saved any more, and the next question in it is refused. For that, the window sends `"saved": true` with a question in a chat that was saved before.
+- **Problems with saving never stop an answer.** Everything is written by a thread of its own. After the first problem, such as a full disk, nothing more of that answer is saved, so that it is cut off and not missing something in the middle. The same goes for reading: an event that can't be read cuts its turn off. There is one exception. If the window shows earlier messages that the brain doesn't have and can't read, for example because the file is locked, it doesn't answer. The model would not know what the question is about, so the window asks the user to try again or to start a new chat.
+- **No end date.** Chats stay until the user deletes them.
+- **Versions.** The file has a version number, and `MIGRATIONS` in `chat_store.py` has the steps from each version to the next. All of them are made, or none. A file from a newer version of Tuxly is not touched, and Tuxly works without saving.
+
 ### Protection
 
 - **This computer only.** The server listens on `127.0.0.1`, so other devices can't reach it.
@@ -219,6 +263,15 @@ A change that has started can't be undone halfway. After a `stop`, there is no `
 - **Origin.** Browsers say which page a request comes from. Only the Tauri window's origins are accepted: `tauri://localhost`, and `http://localhost:1420` in development. Programs that send no origin only need the token.
 
 Other programs running as the same user are not kept out, because they could read the token from the process that started the server.
+
+## The backend for an API key
+
+Without `--offline`, `create_backend` uses the user's own API key if there is one, and the Claude login if not. For the key, `backends/claude_api.py` uses the official `anthropic` package and runs the conversation with the tools itself, because each change waits for the user:
+
+- **The key** comes from `ANTHROPIC_API_KEY`, or else from `.env` in Tuxly's own folder. A `.env` in the folder where Tuxly was started is not read, because it could belong to someone else. The key is taken out of the environment when Tuxly starts, also for the offline model. No command, installer or root helper gets a variable that starts with `ANTHROPIC_` or `CLAUDE_`, whatever model answers. What Linux shows in `/proc/<pid>/environ` can't be changed, though: there, other programs of the same user can still read a key that was set in the environment. A key in `.env` isn't in there. Tuxly warns in the terminal if the permissions of `.env` let other users in, or if it can't be read. It is always sent to `api.anthropic.com`, whatever `ANTHROPIC_BASE_URL` says, and removed from error messages.
+- **Unfinished replies.** A tool only runs if the model really finished its request for it. If a reply was cut off or stopped by a safety check, nothing in it runs and the user gets an error.
+- **Trying again.** If the API can't be reached or is overloaded, the same request is sent up to two more times. That never happens once a part of the reply has arrived, because the text would appear twice. Tools that already ran are never repeated. When the API asks for a wait of more than 20 seconds, the user is told how long.
+- **Cost.** The user is told [before the first question](#what-the-user-has-to-know-first). The instructions, tools and earlier steps are marked for the API's cache, which makes reading them again much cheaper. The tokens of every request are recorded in `Turn.usage`, also when it was stopped, as the basis for a spending cap.
 
 ## Reading a project folder
 

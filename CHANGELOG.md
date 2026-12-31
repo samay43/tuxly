@@ -7,6 +7,8 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 ### Added
 
 - Find software by its everyday name, such as "VS Code" or "Zoom". Tuxly says where it comes from, why another source than the distribution is needed, and its version and size. This is the search of Flathub with a wider reach: `search_flathub` is now called `find_software`, and also looks in a short checked list and in the repositories of dnf or apt.
+- Use your own Claude API key instead of a login: set `ANTHROPIC_API_KEY`, or put it into a `.env` file in Tuxly's folder. Tuxly says before the first question what is sent and that your API account is charged, and the window waits until you confirm it. `TUXLY_API_MODEL` chooses another model.
+- Saved chats: the window lists your earlier chats, and you can read them again, continue or delete them. They are kept in a file on your computer that only you can read. Deleting a chat also removes its text from that file.
 - "Coming from Windows", a guide with five short chapters for programmers who are new to Linux: files, the terminal, installing software, permissions and dev tools. Its commands are run on Fedora and Ubuntu for every change.
 - Fix common hardware problems, each time after approval: turn Wi-Fi or Bluetooth on, reconnect the network or a paired Bluetooth device, restart the sound, network or Bluetooth service, choose the sound device, unmute, and use a monitor's recommended resolution (GNOME only). Tuxly checks afterwards whether it helped, and says beforehand when a fix interrupts the network.
 - Checks for sound, displays, Bluetooth and drivers. They name devices without a driver, and the package of your distribution that has missing firmware.

@@ -7,28 +7,67 @@ import { Sidebar } from "./components/Sidebar";
 import { SystemPanel } from "./components/SystemPanel";
 import { useBrain } from "./useBrain";
 import { useChat } from "./useChat";
+import { useNotice } from "./useNotice";
+import { messageOf, useHistory } from "./useHistory";
 
 export function App() {
   const [launched, setLaunched] = useState(false);
   const { state, connection, restart } = useBrain();
   const chat = useChat(connection);
-  // Changes with each new chat, which clears the draft and moves the focus to the question box.
+  const last = chat.turns.at(-1);
+  const history = useHistory(connection, `${last?.id} ${last?.saved} ${last?.status}`);
+  // What went wrong when a chat was opened or deleted.
+  const [problem, setProblem] = useState<string | null>(null);
+  // Changes with each other chat, which clears the draft and moves the focus to the question box.
   const [chatKey, setChatKey] = useState(0);
   const finishLaunch = useCallback(() => setLaunched(true), []);
+  const failed = chat.turns.findLast(({ status }) => status === "failed")?.id;
+  const notice = useNotice(connection, failed);
 
   if (!launched) return <Launch brain={state} onRetry={restart} onDone={finishLaunch} />;
 
   function newChat() {
+    setProblem(null);
     chat.clear();
     setChatKey((key) => key + 1);
+  }
+
+  async function openChat(id: string) {
+    setProblem(null);
+    try {
+      if (await chat.open(id)) setChatKey((key) => key + 1);
+    } catch (error) {
+      setProblem(`The chat couldn’t be opened. ${messageOf(error)}`);
+    }
+  }
+
+  async function deleteChat(id: string) {
+    setProblem(null);
+    try {
+      const { result, cleared } = await chat.remove(id, () => history.remove(id));
+      if (cleared) setChatKey((key) => key + 1);
+      // Only if there is one, because something else can have gone wrong during the wait.
+      if (result) setProblem(result);
+    } catch (error) {
+      setProblem(`The chat couldn’t be deleted. ${messageOf(error)}`);
+    }
   }
 
   return (
     <div className="app">
       <Header status={state.status} />
       <div className="panels">
-        <Sidebar onNewChat={newChat} />
-        <Chat key={chatKey} chat={chat} brain={state} onRestart={restart} />
+        <Sidebar
+          chats={history.chats}
+          problem={problem ?? history.problem}
+          current={chat.id}
+          answering={chat.answering}
+          connected={connection !== null}
+          onNewChat={newChat}
+          onOpen={(id) => void openChat(id)}
+          onDelete={(id) => void deleteChat(id)}
+        />
+        <Chat key={chatKey} chat={chat} brain={state} notice={notice} onRestart={restart} />
         <aside className="side side-right" aria-label="System and activity">
           <SystemPanel connection={connection} />
           <ActivityPanel turns={chat.turns} />

@@ -37,10 +37,24 @@ class FakeCommands:
 
 
 @pytest.fixture(autouse=True)
-def memory_folder(tmp_path, monkeypatch):
-    """Keep every test away from the real memory."""
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    return tmp_path / "data" / "tuxly"
+def memory_folder(tmp_path):
+    """Keep every test away from the real memory and chats.
+
+    With its own patch, so that `monkeypatch.undo()` in a test can't end that.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+        yield tmp_path / "data" / "tuxly"
+
+
+@pytest.fixture(autouse=True)
+def no_real_key(tmp_path, monkeypatch):
+    """Keep every test away from a real API key, and from the real API."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr("tuxly_brain.backends.claude_key.ENV_FILE", tmp_path / ".env")
+    # Nothing listens on this port.
+    monkeypatch.setattr("tuxly_brain.backends.claude_api.ADDRESS", "http://127.0.0.1:1")
+    return tmp_path / ".env"
 
 
 @pytest.fixture
