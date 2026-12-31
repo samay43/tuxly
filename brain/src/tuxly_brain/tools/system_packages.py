@@ -27,6 +27,8 @@ from .scan import human_size
 PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9+._-]{0,127}")
 MAX_PACKAGES = 20
 PREVIEW_TIMEOUT = 120
+# The lists of all repositories can have to be downloaded first.
+LISTS_TIMEOUT = 10 * 60
 OPERATIONS = ("install", "remove")
 # Removing these, or one that takes them along, can leave a computer that doesn't start, or a system
 # without a desktop or network. Both names on Fedora and on Ubuntu and Debian.
@@ -170,6 +172,12 @@ def preview(
     """Ask the package manager what would happen."""
     argv = ["dnf", "--assumeno"] if manager == "dnf" else ["apt-get", "--simulate"]
     result = run_command([*argv, operation, *options, *packages], timeout)
+    if result.timed_out:
+        raise ToolFailed(
+            f"Nothing was changed. {manager} was not ready after {timeout // 60} minutes. Usually "
+            "the internet connection is too slow for its lists of packages. Nothing is wrong with "
+            "the packages themselves."
+        )
     if result.returncode is None:
         raise ToolFailed(f"Nothing was changed. {result.note}")
     output = f"{result.stdout}\n{result.stderr}"
@@ -274,7 +282,8 @@ def system_packages(operation: str, packages: list[str], reason: str) -> Change:
     manager = package_manager()
     # The newest lists of dnf, as the helper uses. It refuses a plan that is any different.
     fresh = ["--refresh"] if manager == "dnf" and operation == "install" else []
-    planned = preview(manager, operation, packages, fresh)
+    timeout = LISTS_TIMEOUT if fresh else PREVIEW_TIMEOUT
+    planned = preview(manager, operation, packages, fresh, timeout)
     guard_kernels(manager, as_changes(planned))
     plan, removed, incoming = planned
 

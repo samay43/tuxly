@@ -31,6 +31,7 @@ from .root_helper import ask_helper
 from .runner import run_command, section
 from .system_packages import (
     IMPORTANT,
+    LISTS_TIMEOUT,
     PACKAGE,
     Installed,
     NothingToDo,
@@ -44,8 +45,6 @@ from .system_packages import (
     where_from,
 )
 
-# The lists of all repositories can have to be downloaded first.
-UPDATE_TIMEOUT = 10 * 60
 MAX_LISTED = 60
 # dnf would remove the oldest kernel when a new one comes. 0 means that it keeps all of them.
 OPTIONS = {"dnf": ("--setopt=installonly_limit=0",), "apt-get": ("--with-new-pkgs",)}
@@ -64,7 +63,7 @@ def planned_updates(manager: str, *, fresh: bool = False) -> Preview:
     """
     options = [*OPTIONS[manager], *(["--refresh"] if fresh and manager == "dnf" else [])]
     try:
-        return preview(manager, "upgrade", options=options, timeout=UPDATE_TIMEOUT)
+        return preview(manager, "upgrade", options=options, timeout=LISTS_TIMEOUT)
     except NothingToDo:
         raise NothingToDo("There are no updates for the system's packages.") from None
 
@@ -80,7 +79,7 @@ def _count(plan: Preview) -> str:
 def _asked_to_restart() -> tuple[bool | None, list[str], str]:
     """Does the distribution ask for a restart, for which packages, and if not known, why not."""
     if package_manager() == "dnf":
-        result = run_command(["dnf", "needs-restarting", "--json"], UPDATE_TIMEOUT)
+        result = run_command(["dnf", "needs-restarting", "--json"], LISTS_TIMEOUT)
         try:
             [answer] = json.loads(result.stdout)
             needed, packages = answer["reboot_required"], answer.get("packages", [])
@@ -392,7 +391,7 @@ def flatpak_updates() -> list[FlatpakUpdate]:
             continue
         # With --all, because it says nothing about apps that have reached their end otherwise.
         command = ["flatpak", "remote-ls", scope, "--updates", "--all", UPDATE_COLUMNS]
-        result = run_command(command, UPDATE_TIMEOUT)
+        result = run_command(command, LISTS_TIMEOUT)
         if result.returncode != 0:
             raise ToolFailed(f"Updates of Flatpaks can't be listed. {result.note}")
         for entry in ENTRY.split(result.stdout):
@@ -413,7 +412,7 @@ def _installed_apps() -> set[tuple[str, str]]:
 
 def _metadata(argv: Sequence[str]) -> tuple[str, set[str], set[str]] | None:
     """The runtime that an app needs, what it may do, and what is kept from it."""
-    result = run_command([*argv], UPDATE_TIMEOUT)
+    result = run_command([*argv], LISTS_TIMEOUT)
     if result.returncode != 0 or "[Application]" not in result.stdout:
         return None
     runtime, permissions, limits, inside = "", set(), set(), ""

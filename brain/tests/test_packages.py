@@ -1,4 +1,5 @@
 import importlib.util
+import subprocess
 import urllib.request
 from pathlib import Path
 
@@ -752,3 +753,12 @@ def test_a_failed_install_is_an_error(act, commands, home):
     assert result.is_error
     assert "failed" in result.text and "E404" in result.text
     assert "abc123secret" not in result.text
+
+
+def test_a_slow_connection_gets_its_time_and_is_not_called_a_broken_package(act, commands):
+    commands.reply("dnf", error=subprocess.TimeoutExpired("dnf", 600))
+    result, shown = act("system_packages", operation="install", packages=["vlc"])
+    assert result.is_error and shown == []
+    assert "not ready after 10 minutes" in result.text and "connection is too slow" in result.text
+    argv, options = commands.calls[0]
+    assert "--refresh" in argv and options["timeout"] == 600

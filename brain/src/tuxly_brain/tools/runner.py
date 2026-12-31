@@ -27,13 +27,15 @@ SEARCH_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 class CommandResult:
     """`note` explains a failure, or carries a warning the command printed.
 
-    `returncode` is None when the command could not run or was stopped by the timeout.
+    `returncode` is None when the command could not run or was stopped by the timeout, and
+    `timed_out` tells the two apart.
     """
 
     stdout: str = ""
     note: str = ""
     stderr: str = ""
     returncode: int | None = None
+    timed_out: bool = False
 
 
 def environment() -> dict[str, str]:
@@ -92,7 +94,7 @@ def run_command(
             note = f"`{name}` was stopped after {timeout} seconds, so this is incomplete."
         else:
             note = f"`{name}` gave no answer within {timeout} seconds."
-        return CommandResult(stdout=partial, note=note)
+        return CommandResult(stdout=partial, note=note, timed_out=True)
     except OSError as error:
         return CommandResult(note=f"Could not run `{name}`: {error}")
 
