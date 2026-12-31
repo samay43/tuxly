@@ -65,6 +65,7 @@ A small model makes more mistakes than the online one, so read what it proposes 
 - **Things it can't know.** Asked how long the SSD has been in use, it often gave the time since the last start instead.
 - **After a no.** When the person had refused a change, it often asked again in its answer. In an earlier run it also proposed the same change a second time, and once a change nobody had asked for. Nothing happens without your yes.
 - **No answer.** In about 1 of 25 questions it kept checking until Tuxly stopped it after 15 steps.
+- **Expert mode.** Its answers are only a little shorter than in beginner mode, and the commands are often missing. The online model follows the mode much better.
 
 A file with control words of a model in it, such as `<|im_start|>`, can't be edited with an offline model. Tuxly then writes nothing.
 
