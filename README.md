@@ -33,7 +33,8 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
   - edit some config files, with a backup
   - clone git repositories, create folders and download files in your home folder
 - ✅ **Have a conversation** with follow-up questions, in the window or with `tuxly chat`
-- 🚧 **Diagnose and fix problems** with Wi-Fi, sound, display, Bluetooth, drivers and boot
+- ✅ **Fix common problems** with the network, sound, Bluetooth and, on GNOME, displays, and find missing drivers
+- 🚧 **Diagnose and fix problems** with boot
 - ✅ **Carry out a plan** for bigger requests, such as setting up a development environment: you see all steps first, and Tuxly asks before each one, checks it, and stops if something goes wrong
 - 🚧 **Maintain the system** with updates, disk cleanup and health checks
 - ✅ **Work offline** with a model on your computer, through [Ollama](docs/offline.md)
@@ -41,6 +42,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - 🚧 **Beginner and expert modes** for plain explanations or exact commands
 - ✅ **System overview** of your distribution, hardware and disks, next to the chat
 - ✅ **Chat history** saved on your machine, to read again, continue or delete in the window
+- ✅ **[Coming from Windows](docs/guide/README.md)**, a short guide for programmers who are new to Linux
 
 ## How it works
 
