@@ -28,7 +28,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - ✅ **Look into sound, Bluetooth, hardware and packages** with a [reviewed list](brain/src/tuxly_brain/tools/allowlist.yaml) of read-only commands
 - ✅ **Remember this computer** and past problems, in a file that stays on your machine
 - ✅ **Make changes after you approve them** in the window or the terminal, each with the exact command, what it does and its risk:
-  - install and remove software: dnf, apt, Flathub, pip, npm and cargo, plus VS Code and Chrome from their vendors
+  - find software by its everyday name, install and remove it: dnf, apt, Flathub, pip, npm and cargo, plus VS Code and Chrome from their vendors
   - start, stop and restart services
   - edit some config files, with a backup
   - clone git repositories, create folders and download files in your home folder
@@ -79,11 +79,11 @@ Planned for the first version:
 
 ## Getting started
 
-**There is no version for users yet.** A user setup with your own API key, and packages that include the offline model, are planned.
+**There is no version for users yet.** Packages that include the offline model are planned.
 
 ### Developer setup
 
-This setup is for working on Tuxly only. It uses the developer's own local Claude login for testing.
+This setup is for working on Tuxly only. It uses the developer's own local Claude login for testing, or [your own API key](#your-own-api-key).
 
 You need Fedora, Ubuntu or Debian, Python 3.11 or newer, and an internet connection.
 
@@ -113,7 +113,7 @@ tuxly chat
 
 **What it refuses:** running install scripts or downloaded files, system-wide pip and npm, software repositories that are not on its short list, `http://` addresses, websites that are not on its list, and changing files outside your home folder apart from a few system settings.
 
-**What leaves your machine:** with `--offline`, your questions and the results of the checks stay on your computer. With the online model, your question and the results of the checks, which can include log lines, IP addresses, hardware names, installed packages, Bluetooth devices, network connection names, the names of your folders and large files, and any folder or config file you ask about, are sent to Claude to produce the answer. Within one chat, the earlier messages and results are sent again with each question. Searching for apps sends the search words to flathub.org. Tuxly hides text that looks like a password, token or key first, but it can't recognise every secret.
+**What leaves your machine:** with `--offline`, your questions and the results of the checks stay on your computer. With the online model, your question and the results of the checks, which can include log lines, IP addresses, hardware names, installed packages, Bluetooth devices, network connection names, the names of your folders and large files, any folder or config file you ask about, parts of the files of a project that you name, and Tuxly's notes about earlier problems, are sent to Claude to produce the answer. Within one chat, the earlier messages and results are sent again with each question. Searching for apps sends the search words to flathub.org. Tuxly hides text that looks like a password, token or key first, but it can't recognise every secret.
 
 **What Tuxly remembers:** one file, `~/.local/share/tuxly/memory.db`, that only your user account can read. It holds:
 
@@ -125,7 +125,15 @@ Passwords, keys and the contents of files are not meant to be stored. Notes are 
 
 **What Tuxly saves of your chats:** in the window, your questions, the answers, which checks ran, and every change you were asked about with what came of it. A change to a config file includes the lines that changed. What the checks returned is not saved. This is a second file, `~/.local/share/tuxly/chats.db`, that only your user account can read, and text that looks like a secret is hidden first. Deleting a chat in the window removes its text from that file. Copies elsewhere, such as in your own backups, stay. If you continue an old chat with the online model, what was said in it is sent again. Chats in the window stay until you delete them. Chats in the terminal are not saved.
 
-**API key:** the developer setup doesn't need one. If `ANTHROPIC_API_KEY` is set, it is used instead of the login and the API account is charged. Tuxly warns you when that is the case.
+<a id="your-own-api-key"></a>**Your own API key:** with a key for the Claude API, you need no other login. Create one at [platform.claude.com](https://platform.claude.com), and either set `ANTHROPIC_API_KEY` or put this line into a file called `.env` in the `tuxly` folder, which Git ignores:
+
+```bash
+ANTHROPIC_API_KEY=your-key
+```
+
+`chmod 600 .env` keeps other users of the computer from reading it, and Tuxly warns you in the terminal if they could. If there is a key, Tuxly uses it instead of the login, and says so before it sends anything: in the terminal, and in the window, where you have to confirm it once each time Tuxly starts. **Every answer is charged to your API account**, and one question can take several requests. There is no spending cap in Tuxly yet, so set a limit at [platform.claude.com](https://platform.claude.com). The key is only sent to the Claude API. It isn't shown, logged or saved by Tuxly, and never reaches the window.
+
+The model is `claude-opus-5-6`, which costs about $4 per million tokens read and $20 per million written (December 2026, see [the price list](https://platform.claude.com/docs/en/about-claude/pricing)). It is one of the models for which Anthropic requires that what is sent is kept for 30 days. To use a cheaper or another model, set `TUXLY_API_MODEL`, for example to `claude-haiku-5-5`.
 
 **Desktop window:** [the app's README](app/README.md) explains how to set it up and start it.
 

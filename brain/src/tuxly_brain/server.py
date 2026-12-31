@@ -23,6 +23,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from . import __version__
 from .backends import Backend, Done, Event, Failed, event_to_dict
+from .backends.base import NOTICE_OPEN
 from .chat_history import ChatHistory, ChatState, Recording
 from .chat_store import ChatDeletedError, HistoryError
 from .system_info import system_info
@@ -422,6 +423,9 @@ class Chat:
                     await self._reject("This request is no longer open, so nothing was approved.")
             case Ask() if self.current is not None:
                 await self._reject("Tuxly is still answering. Wait, or send a stop message first.")
+            case Ask() if self.backend.notice is not None:
+                # The backend refuses it too, but by then the question would be saved.
+                await self._reject(NOTICE_OPEN)
             case Ask():
                 try:
                     self._start(message)
@@ -541,7 +545,7 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     app.add_middleware(
         CORSMiddleware,
         allow_origins=ALLOWED_ORIGINS,
-        allow_methods=["GET", "DELETE"],
+        allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Authorization"],
     )
 
@@ -553,6 +557,16 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     @app.get("/system")
     def system() -> dict[str, Any]:
         return system_info()
+
+    @app.get("/notice")
+    async def notice() -> dict[str, Any]:
+        return {"notice": asdict(backend.notice) if backend.notice else None}
+
+    @app.post("/notice/{notice_id}")
+    async def confirm_notice(notice_id: str) -> dict[str, Any]:
+        """Answers with the notice that is still open, if the ID was not the right one."""
+        backend.confirm(notice_id)
+        return await notice()
 
     @app.websocket("/chat")
     async def chat(websocket: WebSocket) -> None:

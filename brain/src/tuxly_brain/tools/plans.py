@@ -21,6 +21,7 @@ from .base import (
     Change,
     ChangeTool,
     Effect,
+    NotConfirmed,
     NothingDone,
     Plan,
     PlannedStep,
@@ -406,6 +407,11 @@ def _recorded(change: Change, tool: ChangeTool, run: _Run, record: _Record) -> C
         record.save()
         try:
             result = change.make()
+        except NotConfirmed as error:
+            # It was made, but the tool saw already that the result is not what was planned.
+            run.state, run.problem = "made", explain(error)
+            record.save()
+            raise
         except (ToolInputError, ToolRefused, ToolFailed) as error:
             # A refusal comes from a last look before the change.
             run.did_nothing = isinstance(error, NothingDone | ToolRefused)
@@ -424,7 +430,7 @@ def _look(run: _Run) -> None:
     if run.effect is None or run.did_nothing:
         return
     worked = False
-    if run.state == "made":
+    if run.state == "made" and not run.problem:
         checked = call(run.effect.check, run.result)
         worked = not isinstance(checked, ToolResult)
         if isinstance(checked, ToolResult):

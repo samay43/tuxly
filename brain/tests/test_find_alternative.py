@@ -12,6 +12,7 @@ Installing:
 Transaction Summary:
  Installing: 1 package
 """
+INSTALLED = "bash 0:5.3-1.fc45.x86_64\ngimp 2:3.2.8-1.fc45.x86_64\n"
 
 
 def find(app):
@@ -153,6 +154,7 @@ def test_a_package_from_the_list_is_installed_after_approval(
 ):
     monkeypatch.setattr(system_packages, "package_manager", lambda: "dnf")
     commands.reply("dnf", stdout=DNF, code=1)
+    commands.reply("rpm", "-qa", stdout=INSTALLED)
     assert "Ubuntu package gimp;" in find("Photoshop")
     request = {"operation": "install", "packages": ["gimp"]}
     result, [change] = act("system_packages", False, **request)
@@ -170,12 +172,15 @@ def test_an_app_from_the_list_is_installed_from_flathub_after_approval(act, comm
     commands.reply("flatpak", "info", code=1)
     commands.reply("flatpak", "remotes", stdout="flathub\thttps://dl.flathub.org/repo/\n")
     commands.reply("flatpak", "install", stdout="ok")
+    commands.reply("flatpak", "list", stdout=f"{app_id}\n")
     install = ["flatpak", "install", "--user", "--noninteractive", "flathub", app_id]
     result, [change] = act("flatpak_app", False, operation="install", app_id=app_id)
     assert result.is_error and install not in [argv for argv, _ in commands.calls]
     result, [change] = act("flatpak_app", operation="install", app_id=app_id)
     assert not result.is_error and change.command == " ".join(install)
-    assert commands.calls[-1][0] == install
+    made = [argv for argv, _ in commands.calls]
+    # Afterwards, the list of apps says whether it is really there.
+    assert made.count(install) == 1 and made[-1][:2] == ["flatpak", "list"]
 
 
 @pytest.mark.parametrize(

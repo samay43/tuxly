@@ -20,6 +20,10 @@ class NothingDone(ToolFailed):
     """A change stopped before it did anything, so there is nothing to undo."""
 
 
+class NotConfirmed(ToolFailed):
+    """A change reported no error, but a look afterwards shows that it didn't work."""
+
+
 class ToolRefused(Exception):
     """The request is not allowed. The message is written so that the model can explain it."""
 
