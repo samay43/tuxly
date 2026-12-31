@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -610,11 +611,13 @@ def test_the_trash_shows_everything_that_would_be_gone(computer, bin_):
     assert "can't be undone" in change.explanation
     lines = change.details.splitlines()
     assert len(lines) == 3
-    assert lines[0].endswith("2026-12-01  /home/sam/My film.mkv")
+    assert lines[0].endswith("2026-12-01  /home/sam/My film.mkv  (in the trash as: film.mkv)")
     assert any("no date" in line and line.endswith("project") for line in lines)
     assert (bin_ / "files/film.mkv").exists()
+    # The names are private, so they are only on the card. The log keeps all other texts.
+    assert not change.log_details and "film" not in change.explanation + change.command
     text = change.make()
-    assert "Deleted 3 of 3 items for good." in text
+    assert "Deleted 3 of 3 items for good." in text and "film" not in text
     assert list((bin_ / "files").iterdir()) == list((bin_ / "info").iterdir()) == []
     with pytest.raises(ToolFailed, match="trash is empty"):
         plan("trash")
@@ -635,8 +638,9 @@ def test_only_what_was_shown_is_deleted(computer, bin_):
     with pytest.raises(NotConfirmed) as error:
         change.make()
     text = str(error.value)
-    assert "Deleted 1 of 3 items" in text and "letter.odt" in text and "project" in text
-    assert "new.txt" not in text
+    assert "Deleted 1 of 3 items" in text
+    assert "not as it was shown any more: items 2, 3 on the card" in text
+    assert not re.search("letter|project|new.txt", text)
     left = {path.name for path in (bin_ / "files").iterdir()}
     assert left == {"new.txt", "project", "letter.odt"}
 
@@ -660,7 +664,64 @@ def test_a_trash_that_is_a_link_is_not_touched(computer, bin_, home, part):
         plan("trash")
 
 
-def test_another_drive_inside_the_trash_is_not_touched(computer, bin_, monkeypatch):
+def _mounted(tmp_path, monkeypatch, *places):
+    """As the kernel writes it, on Fedora 45. The fifth field is the place."""
+    lines = ["68 2 0:35 /root / rw,relatime shared:1 - btrfs /dev/nvme0n1p6 rw,seclabel"]
+    for place in places:
+        place = str(place).replace(" ", "\\040")
+        lines.append(f"99 68 0:35 /home/sam/Documents {place} rw shared:1 - btrfs /dev/x rw")
+    file = tmp_path / "mountinfo"
+    file.write_text("".join(f"{line}\n" for line in lines))
+    monkeypatch.setattr(trash, "MOUNTS", file)
+
+
+def test_a_folder_that_is_mounted_in_the_trash_is_left_alone(computer, bin_, tmp_path, monkeypatch):
+    """Of the same drive, so that nothing else tells it from an ordinary one."""
+    _file(bin_ / "files/old system/home/real", 10)
+    _mounted(tmp_path, monkeypatch, bin_ / "files/old system/home")
+    change = plan("trash")
+    why = "another folder or drive is mounted in it"
+    assert f"Left alone: 1 item ({why})" in change.explanation
+    assert "Deletes 3 items" in change.explanation
+    assert change.details.endswith(f"files/old system/home': {why}")
+    change.make()
+    assert (bin_ / "files/old system/home/real").exists()
+    with pytest.raises(ToolFailed, match=r"leaves alone.*1 item \(another folder.*Files app"):
+        plan("trash")
+
+
+def test_a_folder_that_is_mounted_after_the_question(computer, bin_, tmp_path, monkeypatch):
+    _mounted(tmp_path, monkeypatch)
+    change = plan("trash")
+    _mounted(tmp_path, monkeypatch, bin_ / "files/project/deep")
+    with pytest.raises(NotConfirmed, match="Deleted 2 of 3"):
+        change.make()
+    assert (bin_ / "files/project/deep/file").exists()
+
+
+@pytest.mark.parametrize("place", ["", "files", "info"])
+def test_a_trash_that_is_mounted_is_not_touched(computer, bin_, tmp_path, monkeypatch, place):
+    _mounted(tmp_path, monkeypatch, bin_ / place)
+    with pytest.raises(ToolRefused, match="not a normal trash"):
+        plan("trash")
+
+
+@pytest.mark.parametrize("content", [None, "", "broken\n"])
+def test_nothing_is_deleted_if_the_mounts_are_not_known(
+    computer, bin_, tmp_path, monkeypatch, content
+):
+    _mounted(tmp_path, monkeypatch)
+    change = plan("trash")
+    file = tmp_path / "mountinfo"
+    file.unlink() if content is None else file.write_text(content)
+    with pytest.raises(ToolRefused, match="can't be checked whether"):
+        plan("trash")
+    with pytest.raises((NothingDone, ToolRefused)):
+        change.make()
+    assert (bin_ / "files/film.mkv").exists()
+
+
+def test_another_drive_inside_the_trash_is_left_alone(computer, bin_, monkeypatch):
     real = Path.lstat
 
     def lstat(path):
@@ -670,8 +731,67 @@ def test_another_drive_inside_the_trash_is_not_touched(computer, bin_, monkeypat
         return state
 
     monkeypatch.setattr(Path, "lstat", lstat)
-    with pytest.raises(ToolRefused, match="another drive"):
-        plan("trash")
+    change = plan("trash")
+    assert "Deletes 2 items" in change.explanation and "is mounted in it" in change.explanation
+
+
+def test_a_protected_folder_is_left_alone_as_a_whole(computer, bin_):
+    """Otherwise a part of it would be gone, and the rest would stay."""
+    (bin_ / "files/project/deep").chmod(0o555)
+    change = plan("trash")
+    assert "Left alone: 1 item (a folder in it is protected)" in change.explanation
+    change.make()
+    assert (bin_ / "files/project/deep/file").exists()
+    (bin_ / "files/project/deep").chmod(0o755)
+
+
+def test_a_part_that_is_gone_is_never_called_unchanged(computer, bin_, monkeypatch):
+    _file(bin_ / "files/project/first", 10)
+    effect = maintenance.TOOL.effect(action="trash")
+
+    def rmtree(path):
+        (path / "first").unlink()
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(trash.shutil, "rmtree", rmtree)
+    with pytest.raises(NotConfirmed) as error:
+        plan("trash").make()
+    text = str(error.value)
+    assert "Deleted 2 of 3 items for good. A PART of item 2 on the card IS GONE for good" in text
+    assert "gone for good" in effect.undo_now(None)
+    # Nothing else is left, so this is all that there is to say.
+    _file(bin_ / "files/project/first", 10)
+    with pytest.raises(NotConfirmed) as error:
+        plan("trash").make()
+    assert str(error.value).startswith("A PART of item 1 on the card IS GONE")
+
+
+def test_each_item_is_compared_right_before_it_is_deleted(computer, bin_, monkeypatch):
+    real = trash._delete
+
+    def delete(item):
+        real(item)
+        if item.path.name == "film.mkv":
+            (bin_ / "files/letter.odt").unlink()
+            (bin_ / "files/letter.odt").write_text("another one")
+
+    monkeypatch.setattr(trash, "_delete", delete)
+    with pytest.raises(NotConfirmed, match="Deleted 2 of 3"):
+        plan("trash").make()
+    assert (bin_ / "files/letter.odt").read_text() == "another one"
+
+
+def test_a_date_in_the_future_hides_no_change(computer, bin_):
+    future = 4_000_000_000
+    _file(bin_ / "files/project/future", 10)
+    os.utime(bin_ / "files/project/future", (future, future))
+    change = plan("trash")
+    file = bin_ / "files/project/deep/file"
+    file.write_bytes(b"y" * 10_000)
+    os.utime(file, (1, 1))
+    with pytest.raises(NotConfirmed):
+        change.make()
+    assert file.exists()
 
 
 def test_too_much_to_show_says_how_to_do_it_by_hand(computer, bin_, monkeypatch):
@@ -685,6 +805,8 @@ def test_a_name_can_not_change_the_card(computer, bin_):
     (bin_ / "info/film.mkv.trashinfo").write_text("[Trash Info]\nPath=a%0A0 B  nothing%1B[2J\n")
     details = plan("trash").details
     assert len(details.splitlines()) == 3 and "\x1b" not in details
+    # The note is not to be trusted, so the real name is there as well.
+    assert "(in the trash as: film.mkv)" in details
 
 
 def test_the_trash_in_a_plan(computer, bin_):
