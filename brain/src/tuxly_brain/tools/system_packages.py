@@ -272,7 +272,9 @@ def system_packages(operation: str, packages: list[str], reason: str) -> Change:
     packages = check_names(packages)
     reason = check_reason(reason)
     manager = package_manager()
-    planned = preview(manager, operation, packages)
+    # The newest lists of dnf, as the helper uses. It refuses a plan that is any different.
+    fresh = ["--refresh"] if manager == "dnf" and operation == "install" else []
+    planned = preview(manager, operation, packages, fresh)
     guard_kernels(manager, as_changes(planned))
     plan, removed, incoming = planned
 
@@ -301,7 +303,9 @@ def system_packages(operation: str, packages: list[str], reason: str) -> Change:
             before = installed_packages()
         except ToolFailed as error:
             raise NothingDone(f"Nothing was changed. {error}") from None
-        message = ask_helper(f"{operation}_packages", packages=packages).message
+        message = ask_helper(
+            f"{operation}_packages", packages=packages, changes=as_changes(planned)
+        ).message
         checked = _confirm(operation, packages, before, removed, incoming)
         return f"{checked}\n{shorten(message)}".strip()
 

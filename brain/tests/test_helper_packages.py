@@ -223,11 +223,22 @@ def test_a_failure_without_a_new_kernel_stays_what_it_was(system, monkeypatch):
 
 
 @pytest.mark.parametrize("action", ["install_packages", "remove_packages"])
+def test_only_what_was_shown_is_installed_or_removed(system, action):
+    for approved in (UPGRADE[1:], [*UPGRADE, "- vlc 0:1-1.x86_64"], ["+ vlc 0:1-1.x86_64"]):
+        with pytest.raises(system.Refused, match="not what was approved any more"):
+            ask(system, action, packages=["harmless"], changes=approved)
+    assert not [argv for argv in system.calls if "-y" in argv]
+    ask(system, action, packages=["harmless"], changes=UPGRADE[::-1])
+    [command] = [argv for argv in system.calls if "-y" in argv]
+    assert command[-2:] == [action.partition("_")[0], "harmless"]
+
+
+@pytest.mark.parametrize("action", ["install_packages", "remove_packages"])
 def test_nothing_else_takes_a_needed_kernel_either(system, action):
     system.release = F44
     system.answers["dnf"] = (1, DNF_ROTATES, "")
     with pytest.raises(system.Refused, match="remove the running kernel"):
-        ask(system, action, packages=["harmless"])
+        ask(system, action, packages=["harmless"], changes=ROTATED)
     assert not [argv for argv in system.calls if "-y" in argv]
 
 
@@ -242,7 +253,7 @@ def test_a_list_of_kernels_that_can_not_be_read_is_not_an_empty_one(system):
     system.answers["dnf"] = (1, DNF_ROTATES, "")
     system.answers["rpm"] = (1, "", "the database is locked")
     with pytest.raises(system.Refused, match="can't be listed.*locked"):
-        ask(system, "remove_packages", packages=["harmless"])
+        ask(system, "remove_packages", packages=["harmless"], changes=ROTATED)
     assert not [argv for argv in system.calls if "-y" in argv]
 
 

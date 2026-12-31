@@ -213,7 +213,8 @@ def main() -> None:
     refused("no old kernels", "remove_kernels", releases=[OLDEST], changes=removed)
     # Nor in another way.
     package = "kernel-core" if FEDORA else f"linux-image-{OTHER}"
-    refused("kernel", "remove_packages", packages=[package])
+    removed = helper.preview(manager, ["remove", package])
+    refused("kernel", "remove_packages", packages=[package], changes=removed)
     assert all(helper.boot_files(kernel) for kernel in (OTHER, NEWEST))
     print(f"Kernels: {OLDEST} was removed, {OTHER} and {NEWEST} are still there.")
     with tempfile.TemporaryDirectory() as folder:

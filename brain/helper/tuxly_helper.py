@@ -253,21 +253,38 @@ def preview(manager, arguments):
     return parse_changes(manager, output)
 
 
-def install_packages(packages):
+def install_packages(packages, changes):
+    """`changes` is all that the user has seen, and nothing else is done."""
     check_packages(packages)
+    check_changes(changes)
     manager = package_manager()
     if manager == "apt-get":
         require_exact_names(packages, apt_knows)
-    guard_kernels(manager, preview(manager, ["install", *packages]))
-    return change_packages([manager, "-y", "install", *packages])
+    return make_changes(manager, ["install", *packages], changes)
 
 
-def remove_packages(packages):
+def remove_packages(packages, changes):
     check_packages(packages)
+    check_changes(changes)
     require_exact_names(packages, is_installed)
     manager = package_manager()
-    guard_kernels(manager, preview(manager, ["remove", *packages]))
-    return change_packages([manager, "-y", "remove", *packages])
+    planned = preview(manager, ["remove", *packages])
+    require_same(planned, changes)
+    guard_kernels(manager, planned)
+    return change_and_check([manager, "-y", "remove", *packages], planned)
+
+
+def make_changes(manager, arguments, changes, check=None, options=()):
+    """Let the package manager do this, if it still brings and removes what the user has seen."""
+    # dnf has lists of its own for root, which can be older than those that the user saw.
+    planned = preview(manager, ["--refresh", *arguments] if manager == "dnf" else arguments)
+    require_same(planned, changes)
+    if check:
+        check(manager, planned)
+    guard_kernels(manager, planned)
+    # From the lists of a moment ago, so that nothing newer can slip in.
+    options = ["--setopt=cacheonly=metadata"] if manager == "dnf" else options
+    return change_and_check([manager, "-y", *options, *arguments], planned)
 
 
 # Updates
@@ -319,16 +336,7 @@ def refresh_packages():
 def upgrade_packages(changes):
     check_changes(changes)
     manager = package_manager()
-    arguments = UPGRADE[manager]
-    # dnf has lists of its own for root, which can be older than those that the user saw.
-    planned = preview(manager, ["--refresh", *arguments] if manager == "dnf" else arguments)
-    require_same(planned, changes)
-    check_update(manager, planned)
-    guard_kernels(manager, planned)
-    if manager == "dnf":
-        # From the lists of a moment ago, so that nothing newer can slip in.
-        return change_and_check(["dnf", "-y", "--setopt=cacheonly=metadata", *arguments], planned)
-    return change_and_check(["apt-get", "-y", *APT_KEEPS_CONFIG, *arguments], planned)
+    return make_changes(manager, UPGRADE[manager], changes, check_update, APT_KEEPS_CONFIG)
 
 
 # Kernels
@@ -1053,8 +1061,8 @@ def reload_services():
 
 # The name of each action, what does it, and exactly which fields it takes.
 ACTIONS = {
-    "install_packages": (install_packages, {"packages"}),
-    "remove_packages": (remove_packages, {"packages"}),
+    "install_packages": (install_packages, {"packages", "changes"}),
+    "remove_packages": (remove_packages, {"packages", "changes"}),
     "refresh_packages": (refresh_packages, set()),
     "upgrade_packages": (upgrade_packages, {"changes"}),
     "remove_kernels": (remove_kernels, {"releases", "changes"}),

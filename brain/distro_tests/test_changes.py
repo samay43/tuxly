@@ -220,6 +220,11 @@ def _helper_commands(helper, monkeypatch, action: str, request: dict) -> list[li
     monkeypatch.setattr(helper, "checked_key", lambda *args: b"")
     monkeypatch.setattr(helper, "read_current", lambda path: None)
     monkeypatch.setattr(helper, "put_file", lambda *args: None)
+    if action in ("install_packages", "remove_packages"):
+        # It only does what the user has seen, so this asks the package manager like Tuxly does.
+        operation = action.partition("_")[0]
+        planned = helper.preview(helper.package_manager(), [operation, *request["packages"]])
+        request = {**request, "changes": planned}
     helper.ACTIONS[action][0](**request)
     return changes
 

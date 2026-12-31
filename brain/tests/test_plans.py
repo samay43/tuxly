@@ -91,6 +91,7 @@ class System:
     def answer(self, argv):
         match argv:
             case ["dnf", "--assumeno", operation, *names]:
+                names = [name for name in names if name != "--refresh"]
                 known = self.repositories if operation == "install" else self.packages
                 if set(names) - known:
                     return 1, f"No match for argument: {' '.join(names)}"

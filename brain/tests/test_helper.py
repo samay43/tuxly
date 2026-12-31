@@ -37,7 +37,7 @@ def helper(monkeypatch):
         return "done"
 
     module.previews = []
-    module.planned = ""
+    module.planned = "Inst vlc (1.0 Ubuntu:26.04/resolute [amd64])\n"
 
     def look(argv, timeout=0):
         """Only for the package manager's answer to what would change."""
@@ -46,6 +46,7 @@ def helper(monkeypatch):
 
     monkeypatch.setattr(module, "run", run)
     monkeypatch.setattr(module, "look", look)
+    monkeypatch.setattr(module, "check_boot_room", lambda count, running: None)
     monkeypatch.setattr(module, "change_packages", run)
     monkeypatch.setattr(module, "log", module.logged.append)
     monkeypatch.setattr(module, "find_program", lambda name: name == "dnf")
@@ -74,13 +75,24 @@ def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+APT_VLC = ["+ vlc 1.0"]
+DNF_VLC = ["+ gcc-c++ 0:16-1.fc45.x86_64", "+ vlc 1:3-1.fc45.x86_64"]
+DNF_TABLE = """\
+Installing:
+ gcc-c++  x86_64  0:16-1.fc45  updates  1 MiB
+ vlc      x86_64  1:3-1.fc45   updates  1 MiB
+"""
+
+
 def test_allowed_actions_run_fixed_commands(helper, monkeypatch):
-    ask(helper, "install_packages", packages=["vlc", "gcc-c++"])
+    helper.planned = DNF_TABLE
+    ask(helper, "install_packages", packages=["vlc", "gcc-c++"], changes=DNF_VLC)
+    assert helper.previews == [["dnf", "--assumeno", "--refresh", "install", "vlc", "gcc-c++"]]
     ask(helper, "change_service", operation="restart", service="bluetooth.service")
     ask(helper, "reload_services")
     ask(helper, "rebuild_boot_menu")
     assert helper.calls == [
-        ["dnf", "-y", "install", "vlc", "gcc-c++"],
+        ["dnf", "-y", "--setopt=cacheonly=metadata", "install", "vlc", "gcc-c++"],
         ["systemctl", "--no-pager", "restart", "bluetooth.service"],
         ["systemctl", "daemon-reload"],
         ["grub2-mkconfig", "-o", "/boot/grub2/grub.cfg"],
@@ -98,8 +110,9 @@ def test_apt_only_gets_names_that_exist(helper, monkeypatch):
 
     monkeypatch.setattr(helper, "run", run)
     monkeypatch.setattr(helper, "change_packages", run)
-    ask(helper, "install_packages", packages=["vlc"])
-    ask(helper, "remove_packages", packages=["vlc"])
+    ask(helper, "install_packages", packages=["vlc"], changes=APT_VLC)
+    helper.planned = "Remv vlc [1.0]\n"
+    ask(helper, "remove_packages", packages=["vlc"], changes=["- vlc 1.0"])
     ask(helper, "rebuild_boot_menu")
     changes = [argv for argv in helper.calls if argv[0] in ("apt-get", "update-grub")]
     assert changes == [
@@ -111,7 +124,7 @@ def test_apt_only_gets_names_that_exist(helper, monkeypatch):
     # apt would read these as a pattern, or as "install" instead of "remove".
     for action, name in [("install_packages", "vl."), ("remove_packages", "vlc+")]:
         with pytest.raises(helper.Failed, match="no package called"):
-            ask(helper, action, packages=[name])
+            ask(helper, action, packages=[name], changes=APT_VLC)
     assert not [argv for argv in helper.calls if argv[0] == "apt-get"]
 
 
@@ -132,6 +145,9 @@ def test_apt_only_gets_names_that_exist(helper, monkeypatch):
         '{"version": 4, "action": "rebuild_boot_menu", "output": "/etc/passwd"}',
         '{"version": 4, "action": "install_packages"}',
         '{"version": 4, "action": "install_packages", "packages": ["vlc"], "options": ["-x"]}',
+        # As version 3 asked, which has not said what the user saw.
+        '{"version": 4, "action": "install_packages", "packages": ["vlc"]}',
+        '{"version": 4, "action": "remove_packages", "packages": ["vlc"]}',
     ],
 )
 def test_unknown_requests_are_refused(helper, request_text):
@@ -245,7 +261,7 @@ def test_another_version_is_reported(helper):
 )
 def test_bad_packages_are_refused(helper, action, packages):
     with pytest.raises(helper.Refused):
-        ask(helper, action, packages=packages)
+        ask(helper, action, packages=packages, changes=APT_VLC)
     assert helper.calls == []
 
 

@@ -182,7 +182,7 @@ EXPECTED = (
         on=("fedora",),
     ),
     Expected(
-        rf"dnf --assumeno install {NO_SUCH_PACKAGE}$",
+        rf"dnf --assumeno install (?:--refresh )?{NO_SUCH_PACKAGE}$",
         1,
         rf"{_DNF_LOADING}Failed to resolve the transaction:\n"
         rf"No match for argument: {NO_SUCH_PACKAGE}\n"

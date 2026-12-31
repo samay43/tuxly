@@ -120,11 +120,14 @@ def test_dnf_install_shows_the_plan_and_goes_through_the_helper(act, commands, a
     commands.reply("dnf", stdout=DNF_INSTALL, code=1)
     result, [change] = act("system_packages", operation="install", packages=["vlc"])
     assert not result.is_error
-    assert commands.calls[0][0] == ["dnf", "--assumeno", "install", "vlc"]
+    assert commands.calls[0][0] == ["dnf", "--assumeno", "install", "--refresh", "vlc"]
     assert change.command == "dnf -y install vlc"
     assert "vlc-libs" in change.details and "aborted" not in change.details
     assert (change.risk, change.needs_root) == ("low", True)
-    assert helper_requests == [{"action": "install_packages", "packages": ["vlc"]}]
+    changes = [f"+ {VLC}", f"+ {VLC_LIBS}"]
+    assert helper_requests == [
+        {"action": "install_packages", "packages": ["vlc"], "changes": changes}
+    ]
     assert result.text.startswith("Checked: installed now: vlc 1:3.0.24-3.fc45.x86_64.\nComplete!")
 
 
@@ -351,7 +354,12 @@ def test_removing_shows_what_goes_with_it(act, commands, after_helper):
     assert "1 more are removed" in change.explanation
     assert "anaconda-live" in change.details
     assert change.risk == "medium"
-    assert helper_requests == [{"action": "remove_packages", "packages": ["firefox"]}]
+    [request] = helper_requests
+    assert request["action"] == "remove_packages" and request["packages"] == ["firefox"]
+    assert [change.split(" ")[:2] for change in request["changes"]] == [
+        ["-", "firefox"],
+        ["-", "anaconda-live"],
+    ]
 
 
 def test_a_long_plan_is_shown_to_the_end(act, commands, helper_requests):

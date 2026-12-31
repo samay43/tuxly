@@ -162,7 +162,9 @@ def test_a_package_from_the_list_is_installed_after_approval(
     assert change.command == "dnf -y install gimp"
     result, [change] = act("system_packages", **request)
     assert not result.is_error
-    assert helper_requests == [{"action": "install_packages", "packages": ["gimp"]}]
+    [sent] = helper_requests
+    assert sent["action"] == "install_packages" and sent["packages"] == ["gimp"]
+    assert any(change.startswith("+ gimp ") for change in sent["changes"])
 
 
 def test_an_app_from_the_list_is_installed_from_flathub_after_approval(act, commands, monkeypatch):
