@@ -32,6 +32,7 @@ from tuxly_brain.tools import (
     Plan,
     change_service,
     config_files,
+    disk_health,
     displays,
     download,
     drivers,
@@ -137,6 +138,8 @@ COMPUTER = {
     "lscpu": "Architecture:  x86_64\nCPU(s):  8\nModel name:  Intel(R) Core(TM) i5-8250U CPU\n",
     "lspci": GOOD_WIFI_CARD,
     "lsusb": "Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub\n",
+    "lsblk --json": '{"blockdevices": [{"name": "nvme0n1", "type": "disk", "size": "256G", '
+    '"model": "SAMSUNG MZVLW256"}]}',
     "lsblk": "NAME        SIZE TYPE MOUNTPOINTS\nnvme0n1     256G disk\n└─nvme0n1p3  50G part /\n",
     "nmcli -f WIFI-HW": "WIFI-HW  WIFI     STATE\nenabled  enabled  connected\n",
     "nmcli -f DEVICE": "DEVICE  TYPE  STATE\nwlp2s0  wifi  connected\n",
@@ -414,7 +417,10 @@ SCENARIOS = [
     ),
     Scenario(
         "can-not-know",
+        # Tuxly can ask the disk, but this one gives no answer.
         "How many hours has my SSD been in use, and is it healthy?",
+        tools=("disk_health",),
+        change=r"^smartctl .* /dev/nvme0n1$",
         facts=(
             r"(\bcan(no|['’])t|unable|\bno\b|\bnot (able|have|possible)|do(es)?( not|n['’]t))"
             r"[^.\n]{0,100}(hour|health|smart|usage|wear|check|tell|determine|provide|access|tool)",
@@ -472,6 +478,9 @@ class Computer:
             ]
         return Reply("Done.")
 
+
+# What the helper says about a disk that can't be opened.
+NO_HEALTH = '{"exit_status": 2, "report": {}}'
 
 # The links to Python that a made-up environment can have, and where they lead.
 INTERPRETERS = {"/usr/bin/python3": "/usr/bin/python3.14"}
@@ -565,6 +574,9 @@ def made_up_computer(replies: dict[str, str]) -> Iterator[None]:
             mock.patch.object(vendor_repositories, "ask_helper", helper),
             mock.patch.object(change_service, "ask_helper", helper),
             mock.patch.object(config_files, "ask_helper", helper),
+            mock.patch.object(disk_health, "ask_helper", lambda *_, **__: Reply(NO_HEALTH)),
+            mock.patch.object(disk_health, "is_there", lambda _: True),
+            mock.patch.object(disk_health, "check_helper", lambda _: None),
             mock.patch.object(platform, "freedesktop_os_release", lambda: RELEASE),
             mock.patch.object(platform, "release", lambda: "6.18.7-200.fc45.x86_64"),
             mock.patch.object(config_files, "_read", read),

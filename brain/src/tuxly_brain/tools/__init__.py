@@ -9,6 +9,7 @@ from . import (
     cleanup_candidates,
     config_files,
     developer_packages,
+    disk_health,
     disk_usage,
     disks_and_partitions,
     download,
@@ -88,6 +89,7 @@ TOOLS: dict[str, Tool | ChangeTool] = {
         largest_folders.TOOL,
         largest_files.TOOL,
         disks_and_partitions.TOOL,
+        disk_health.TOOL,
         cleanup_candidates.TOOL,
         run_readonly.TOOL,
         machine_profile.TOOL,
@@ -129,6 +131,7 @@ SAID_NO = (
     "Nothing was changed: the person said no, or didn't answer in time. Respect that: don't ask "
     "for the same thing again or try another way to do it. Finish your answer without it."
 )
+SAID_NO_TO_READING = SAID_NO.replace("Nothing was changed", "Nothing was read")
 
 
 def _no_such_tool(name: str) -> str:
@@ -179,5 +182,7 @@ async def use_tool(
         return ToolResult(NO_ONE_TO_ASK, is_error=True)
     if isinstance(change, Plan):
         return await plans.run(change, STEP_TOOLS, approve, report)
-    result = await make_if_approved(change, approve, report)
-    return ToolResult(SAID_NO, is_error=True) if result is None else result
+    result = await make_if_approved(name, change, approve, report)
+    if result is None:
+        return ToolResult(SAID_NO_TO_READING if change.only_reads else SAID_NO, is_error=True)
+    return result

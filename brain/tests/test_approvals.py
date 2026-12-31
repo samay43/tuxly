@@ -1,3 +1,4 @@
+import ast
 import asyncio
 import importlib.util
 import json
@@ -5,11 +6,12 @@ import os
 import pty
 import subprocess
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from tuxly_brain import terminal
+from tuxly_brain import terminal, tools
 from tuxly_brain.backends import Backend, Done, tool_label
 from tuxly_brain.tools import (
     TOOLS,
@@ -19,6 +21,7 @@ from tuxly_brain.tools import (
     ToolFailed,
     ToolInputError,
     ToolRefused,
+    calling,
     change_service,
     root_helper,
     run_tool,
@@ -154,6 +157,8 @@ def test_only_change_tools_can_change_something():
         "clone_repository",
         "create_folder",
         "developer_packages",
+        # Changes nothing, but also needs a yes and root.
+        "disk_health",
         "download_file",
         "edit_config_file",
         "fix_hardware",
@@ -161,6 +166,28 @@ def test_only_change_tools_can_change_something():
         "run_plan",
         "system_packages",
     }
+
+
+def test_only_the_tool_that_reads_may_say_so():
+    """After a yes to a reading, the person is told that nothing was changed."""
+    folder = Path(tools.__file__).parent
+    setting = {
+        path.stem
+        for path in folder.glob("*.py")
+        for node in ast.walk(ast.parse(path.read_text()))
+        if isinstance(node, ast.keyword) and node.arg == "only_reads"
+    }
+    assert setting == {"disk_health"} == calling.READING_TOOLS
+
+
+def test_a_change_can_not_be_passed_off_as_reading(monkeypatch):
+    shown, made = [], []
+    change = Change("rm x", "Reads x.", "low", False, lambda: made.append(1) or "", only_reads=True)
+    tool = replace(TOOLS["change_service"], plan=lambda **_: change)
+    monkeypatch.setitem(TOOLS, "change_service", tool)
+    with pytest.raises(RuntimeError, match="can't say that it only reads"):
+        asyncio.run(use_tool("change_service", REQUEST, answering(True, shown)))
+    assert shown == [] and made == []
 
 
 def test_the_helper_accepts_what_tuxly_sends():
@@ -370,11 +397,11 @@ def typed(monkeypatch):
 CHANGE = Change("systemctl restart x.service", "Restarts x.", "low", True, lambda: "", "Because.")
 
 
-def ask_in_terminal(typed, text, before=""):
+def ask_in_terminal(typed, text, before="", change=CHANGE):
     async def ask():
         typed(before)
         approve = terminal.terminal_approval()
-        task = asyncio.create_task(approve(CHANGE))
+        task = asyncio.create_task(approve(change))
         await asyncio.sleep(0.05)
         typed(text)
         return await asyncio.wait_for(task, 5)
@@ -400,6 +427,14 @@ def test_only_y_approves_in_the_terminal(typed, capsys, text, approved):
     for part in ("systemctl restart x.service", "Restarts x.", "Because.", "low", "[y/N]"):
         assert part in shown
     assert ("Not changed." in shown) is not approved
+
+
+def test_reading_is_not_called_a_change(typed, capsys):
+    reading = replace(CHANGE, only_reads=True)
+    assert ask_in_terminal(typed, "n\n", change=reading) is False
+    shown = capsys.readouterr().err
+    assert "Read it? [y/N]" in shown and "password" in shown and "Not read." in shown
+    assert "change" not in shown.lower()
 
 
 def test_keys_typed_before_the_question_do_not_count(typed):

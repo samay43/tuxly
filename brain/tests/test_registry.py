@@ -15,6 +15,7 @@ def test_exactly_these_tools_are_registered():
         "clone_repository",
         "create_folder",
         "developer_packages",
+        "disk_health",
         "disk_usage",
         "disks_and_partitions",
         "download_file",

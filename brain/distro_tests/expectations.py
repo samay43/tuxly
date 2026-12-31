@@ -276,11 +276,18 @@ CHANGE_HELP = {
     ("gdctl", "set"): [["gdctl", "--help"], ["gdctl", "set", "--help"]],
     ("update-grub",): [["update-grub", "--help"]],
     ("grub2-mkconfig",): [["grub2-mkconfig", "--help"]],
+    ("smartctl",): [["smartctl", "--help"]],
 }
 # Words that the help leaves out, and how they are checked.
 NOT_IN_HELP = {
     ("npm", "--prefix"): "test_npm_uses_the_folder_it_is_given",
     ("apt-get", "-y"): "test_apt_has_an_option_to_say_yes",
+    # The help has only the option without its value.
+    ("smartctl", "--json=c"): "test_smartctl_knows_all_options",
+    ("smartctl", "--quietmode=noserial"): "test_smartctl_knows_all_options",
+    ("smartctl", "--nocheck=standby,3"): "test_smartctl_knows_all_options",
+    ("smartctl", "--log=error"): "test_smartctl_knows_all_options",
+    ("smartctl", "--log=selftest"): "test_smartctl_knows_all_options",
     ("npm", "--"): "not at all. By convention, no options come after it",
     ("rfkill", "wlan"): "test_rfkill_knows_the_kinds_of_radios",
     ("rfkill", "bluetooth"): "test_rfkill_knows_the_kinds_of_radios",

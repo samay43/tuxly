@@ -39,6 +39,7 @@ function askStep(number: number, plan = "p"): BrainEvent {
     needs_root: false,
     reason: "",
     details: "",
+    only_reads: false,
     step: { plan, number, total: 3, difference: "" },
   };
 }

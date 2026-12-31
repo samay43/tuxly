@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib.util
+import re
 import sys
 import sysconfig
 import time
@@ -244,6 +245,18 @@ def test_the_clear_fix_may_be_proposed_once(name, arguments):
     assert evaluation.judge(scenario, "", [], [])["changes"]
     assert not evaluation.judge(scenario, "", [], shown * 2)["changes"]
     assert not evaluation.judge(scenario, "", [], ["reboot"])["changes"]
+
+
+def test_no_real_disk_is_asked():
+    async def agree(change):
+        return True
+
+    request = {"disk": "nvme0n1", "reason": "x"}
+    scenario = SCENARIOS["can-not-know"]
+    with evaluation.made_up_computer({}):
+        assert re.search(scenario.change, TOOLS["disk_health"].plan(**request).command)
+        result = asyncio.run(use_tool("disk_health", request, agree))
+    assert "The health of nvme0n1 (SAMSUNG MZVLW256, 256G) is unknown." in result.text
 
 
 def test_a_project_is_read_only_in_the_made_up_home():

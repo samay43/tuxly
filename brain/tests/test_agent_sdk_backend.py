@@ -32,6 +32,7 @@ EXPECTED_TOOLS = {
     "mcp__tuxly__clone_repository",
     "mcp__tuxly__create_folder",
     "mcp__tuxly__developer_packages",
+    "mcp__tuxly__disk_health",
     "mcp__tuxly__disk_usage",
     "mcp__tuxly__disks_and_partitions",
     "mcp__tuxly__download_file",

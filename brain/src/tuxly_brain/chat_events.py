@@ -86,6 +86,8 @@ def _is_event(event: Any) -> bool:
     return (
         request is not None
         and _fits(event, request)
+        # Chats that were saved before this field existed have none, and only had real changes.
+        and isinstance(event.get("only_reads", False), bool)
         and ("step" not in event or _fits(event["step"], STEP_OF_PLAN))
     )
 

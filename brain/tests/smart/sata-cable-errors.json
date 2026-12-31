@@ -1,0 +1,221 @@
+{
+ "smartctl": {
+  "version": [
+   7,
+   0
+  ],
+  "argv": [
+   "smartctl",
+   "-x",
+   "-j",
+   "/dev/sda"
+  ],
+  "exit_status": 0
+ },
+ "device": {
+  "name": "/dev/sda",
+  "info_name": "/dev/sda [SAT]",
+  "type": "sat",
+  "protocol": "ATA"
+ },
+ "model_name": "Samsung SSD 840 Series",
+ "smart_status": {
+  "passed": true
+ },
+ "ata_smart_attributes": {
+  "table": [
+   {
+    "id": 5,
+    "name": "Reallocated_Sector_Ct",
+    "value": 100,
+    "worst": 100,
+    "thresh": 10,
+    "when_failed": "",
+    "raw": {
+     "value": 0,
+     "string": "0"
+    }
+   },
+   {
+    "id": 9,
+    "name": "Power_On_Hours",
+    "value": 96,
+    "worst": 96,
+    "thresh": 0,
+    "when_failed": "",
+    "raw": {
+     "value": 19497,
+     "string": "19497"
+    }
+   },
+   {
+    "id": 12,
+    "name": "Power_Cycle_Count",
+    "value": 95,
+    "worst": 95,
+    "thresh": 0,
+    "when_failed": "",
+    "raw": {
+     "value": 4169,
+     "string": "4169"
+    }
+   },
+   {
+    "id": 177,
+    "name": "Wear_Leveling_Count",
+    "value": 98,
+    "worst": 98,
+    "thresh": 0,
+    "when_failed": "",
+    "raw": {
+     "value": 14,
+     "string": "14"
+    }
+   },
+   {
+    "id": 179,
+    "name": "Used_Rsvd_Blk_Cnt_Tot",
+    "value": 100,
+    "worst": 100,
+    "thresh": 10,
+    "when_failed": "",
+    "raw": {
+     "value": 0,
+     "string": "0"
+    }
+   },
+   {
+    "id": 181,
+    "name": "Program_Fail_Cnt_Total",
+    "value": 100,
+    "worst": 100,
+    "thresh": 10,
+    "when_failed": "",
+    "raw": {
+     "value": 0,
+     "string": "0"
+    }
+   },
+   {
+    "id": 182,
+    "name": "Erase_Fail_Count_Total",
+    "value": 100,
+    "worst": 100,
+    "thresh": 10,
+    "when_failed": "",
+    "raw": {
+     "value": 0,
+     "string": "0"
+    }
+   },
+   {
+    "id": 183,
+    "name": "Runtime_Bad_Block",
+    "value": 100,
+    "worst": 100,
+    "thresh": 10,
+    "when_failed": "",
+    "raw": {
+     "value": 0,
+     "string": "0"
+    }
+   },
+   {
+    "id": 187,
+    "name": "Uncorrectable_Error_Cnt",
+    "value": 100,
+    "worst": 100,
+    "thresh": 0,
+    "when_failed": "",
+    "raw": {
+     "value": 0,
+     "string": "0"
+    }
+   },
+   {
+    "id": 190,
+    "name": "Airflow_Temperature_Cel",
+    "value": 67,
+    "worst": 44,
+    "thresh": 0,
+    "when_failed": "",
+    "raw": {
+     "value": 33,
+     "string": "33"
+    }
+   },
+   {
+    "id": 195,
+    "name": "ECC_Error_Rate",
+    "value": 200,
+    "worst": 200,
+    "thresh": 0,
+    "when_failed": "",
+    "raw": {
+     "value": 0,
+     "string": "0"
+    }
+   },
+   {
+    "id": 199,
+    "name": "CRC_Error_Count",
+    "value": 99,
+    "worst": 99,
+    "thresh": 0,
+    "when_failed": "",
+    "raw": {
+     "value": 108,
+     "string": "108"
+    }
+   },
+   {
+    "id": 235,
+    "name": "POR_Recovery_Count",
+    "value": 99,
+    "worst": 99,
+    "thresh": 0,
+    "when_failed": "",
+    "raw": {
+     "value": 3583,
+     "string": "3583"
+    }
+   },
+   {
+    "id": 241,
+    "name": "Total_LBAs_Written",
+    "value": 99,
+    "worst": 99,
+    "thresh": 0,
+    "when_failed": "",
+    "raw": {
+     "value": 10935822505,
+     "string": "10935822505"
+    }
+   }
+  ]
+ },
+ "power_on_time": {
+  "hours": 19497
+ },
+ "temperature": {
+  "current": 33,
+  "power_cycle_min": 31,
+  "power_cycle_max": 44,
+  "lifetime_min": 0,
+  "lifetime_max": 70,
+  "op_limit_min": 0,
+  "op_limit_max": 70,
+  "limit_min": 0,
+  "limit_max": 70
+ },
+ "ata_smart_error_log": {
+  "extended": {
+   "count": 0
+  }
+ },
+ "ata_smart_self_test_log": {
+  "extended": {
+   "count": 0
+  }
+ }
+}

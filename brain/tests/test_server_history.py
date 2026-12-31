@@ -23,7 +23,9 @@ from tuxly_brain.backends import (
     ToolStarted,
 )
 from tuxly_brain.backends.base import NOTICE_OPEN
-from tuxly_brain.tools import PlanStep
+from tuxly_brain.chat_history import recall
+from tuxly_brain.tools import PlanStep, disk_health
+from tuxly_brain.tools.root_helper import Reply
 
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
@@ -244,6 +246,53 @@ def test_the_model_knows_what_was_decided_before_a_restart(planning, home, appro
     assert "mkdir" in card["arguments"]
     expected = "Approved and made. Created ~/a." if approved else "The person said no."
     assert card["result"].startswith(expected)
+
+
+@pytest.fixture
+def reading(planning, monkeypatch):
+    """A question about the health of a disk, which has no real disk behind it."""
+    client, backend = planning
+    backend.calls = [("disk_health", {"disk": "sda", "reason": "x"})]
+    monkeypatch.setattr(disk_health, "is_there", lambda program: True)
+    monkeypatch.setattr(disk_health, "check_helper", lambda action: None)
+    monkeypatch.setattr(disk_health, "_disks", lambda: {"sda": {}})
+    message = json.dumps({"exit_status": 8, "report": {}})
+    monkeypatch.setattr(disk_health, "ask_helper", lambda *_, **__: Reply(message))
+    return client
+
+
+@pytest.mark.parametrize(
+    ("saved", "expected"),
+    [
+        (["denied"], "The person said no. Nothing was read."),
+        (["expired"], "The person didn't answer in time. Nothing was read."),
+        (["stopped"], "Stopped before the person decided. Nothing was read."),
+        (["approved", "done"], "Approved and read. sda"),
+        (["approved", "failed"], "Approved, but it failed. sda"),
+        (["approved", "unknown"], "It is not known whether it was read. sda"),
+        # Cut off, before or after the decision.
+        (["approved"], "It is not known whether it was read."),
+        ([], "It is not known whether it was read."),
+    ],
+)
+def test_a_saved_reading_is_never_called_a_change(reading, saved, expected):
+    with reading.websocket_connect(CHAT) as websocket:
+        ask(websocket, "is it failing?")
+        decide(websocket, read(websocket, "approval")[-1])
+        read(websocket, "done")
+    [turn] = turns(reading)
+    [card, *_] = turn["events"]
+    assert card["only_reads"] is True
+
+    ends = [{"type": "approval_end", "id": card["id"], "outcome": name} for name in saved[:1]]
+    ends += [
+        {"type": "approval_result", "id": card["id"], "outcome": name, "text": "sda"}
+        for name in saved[1:]
+    ]
+    recalled = recall(chat_store.SavedTurn(turn["id"], turn["question"], [card, *ends]))
+    text = str(recalled.tools)
+    assert expected in text and "a reading" in text
+    assert "change" not in text.replace(card["command"], "")
 
 
 def test_a_plan_is_saved_without_its_arguments(planning, home, memory_folder):
@@ -529,6 +578,8 @@ APPROVAL = {"type": "approval", "id": "r", "timeout_s": 600, "kind": "change",
         '{"type": "approval", "id": "r", "timeout_s": 1, "kind": "plan", "goal": "", "steps": [1]}',
         json.dumps({**APPROVAL, "step": {}}),
         json.dumps({**APPROVAL, "kind": []}),
+        # Would make the card say that nothing was changed.
+        json.dumps({**APPROVAL, "only_reads": "no"}),
     ],
 )
 def test_an_event_that_can_not_be_read_cuts_the_turn_off(client, bad):

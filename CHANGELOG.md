@@ -6,6 +6,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Added
 
+- Disk health: Tuxly can read what a disk reports about itself (SMART), and suggests a backup if there are warning signs. It asks first, because the system then wants your password. It needs `smartctl` from the package `smartmontools`, and the helper has to be installed again.
 - "Coming from Windows", a guide with five short chapters for programmers who are new to Linux: files, the terminal, installing software, permissions and dev tools. Its commands are run on Fedora and Ubuntu for every change, and its [sources](docs/guide/SOURCES.md) are listed with their licences.
 - Find software by its everyday name, such as "VS Code" or "Zoom". Tuxly says where it comes from, why another source than the distribution is needed, and its version and size. This is the search of Flathub with a wider reach: `search_flathub` is now called `find_software`, and also looks in a short checked list and in the repositories of dnf or apt.
 - Use your own Claude API key instead of a login: set `ANTHROPIC_API_KEY`, or put it into a `.env` file in Tuxly's folder. Tuxly says before the first question what is sent and that your API account is charged, and the window waits until you confirm it. `TUXLY_API_MODEL` chooses another model.
