@@ -1,4 +1,3 @@
-import type { ErrorKind } from "../brain";
 import {
   type Approval,
   commandOf,
@@ -22,11 +21,12 @@ const TOOL_ICONS = {
   stopped: "dash",
 } as const;
 
-const ERROR_TITLES: Record<ErrorKind, string> = {
+const ERROR_TITLES: Record<NonNullable<Turn["error"]>["kind"], string> = {
   offline: "Can’t reach the online model",
   login: "You need to log in first",
   internal: "Something went wrong in Tuxly",
   other: "Tuxly couldn’t answer",
+  cut_off: "This answer isn’t complete",
 };
 
 function ToolLine({ tool }: { tool: ToolRun }) {
@@ -108,6 +108,11 @@ export function TurnView({ turn, onDecide, onRetry }: TurnViewProps) {
         </p>
       )}
       {turn.status === "stopped" && <p className="fine-print">You stopped this answer.</p>}
+      {turn.notSaved && (
+        <p className="fine-print" role="status">
+          This answer isn’t saved, or only a part of it. {turn.notSaved}
+        </p>
+      )}
       {turn.status === "failed" && (
         <div className="notice" role="alert">
           <Icon name="warning" size={20} />

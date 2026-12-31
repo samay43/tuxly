@@ -73,6 +73,8 @@ CHANGE_TOOLS = {
 NO_OWN_CHANGE = {
     "run_plan": "each of its steps is a call of a tool above. test_effects.py has its lookups",
 }
+# Tools whose commands depend on the hardware, which a container doesn't have.
+OWN_TESTS = {"fix_hardware": "test_hardware_fixes.py"}
 # The same for each action of the root helper: what it is asked.
 HELPER_ACTIONS = {
     "install_packages": [{"packages": ["bash"]}],
@@ -94,7 +96,8 @@ NO_HELPER_COMMANDS = {"write_file": "only uses Python"}
 
 def test_no_tool_is_forgotten(helper):
     changing = {name for name, tool in TOOLS.items() if isinstance(tool, ChangeTool)}
-    assert changing == CHANGE_TOOLS.keys() | NO_OWN_CHANGE.keys()
+    assert changing == CHANGE_TOOLS.keys() | NO_OWN_CHANGE.keys() | OWN_TESTS.keys()
+    assert all((Path(__file__).parent / test).exists() for test in OWN_TESTS.values())
     # Only a tool that can't be a step of a plan may be left out.
     assert not NO_OWN_CHANGE.keys() & (CHANGE_TOOLS.keys() | STEP_TOOLS.keys())
     assert TOOLS.keys() - changing == test_commands.CASES.keys() | test_commands.NO_COMMANDS.keys()
@@ -206,6 +209,11 @@ def test_apt_has_an_option_to_say_yes(recorder, distribution):
     assert run_command(["apt-get", "-y", "--simulate", "install", "fakeroot"]).returncode == 0
     run_command(["apt-get", "--tuxly-gone", "--simulate", "install", "fakeroot"])
     assert problem(recorder.ran[-1], distribution)
+
+
+def test_rfkill_knows_the_kinds_of_radios(recorder):
+    for kind in ("wlan", "bluetooth"):
+        assert "invalid identifier" not in run_command(["rfkill", "list", kind]).note
 
 
 def test_the_signing_key_is_checked(recorder, helper, tmp_path, monkeypatch):

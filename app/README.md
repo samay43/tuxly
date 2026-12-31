@@ -52,6 +52,7 @@ After a change in `src-tauri/`, also run `cargo fmt --check` and `cargo clippy` 
 - `src/useBrain.ts`: starts the brain and watches that it is still running
 - `src/chat.ts`, `src/useChat.ts`: turn the brain's events into the chat on screen
 - `src/plan.ts`: follows the steps of a plan
+- `src/history.ts`, `src/useHistory.ts`: the saved chats in the sidebar
 - `src/follow.ts`, `src/useFollow.ts`: keep the end of the chat in view
 - `src/components/`: what you see
 - `src/styles.css`: all colours and sizes, for light and dark

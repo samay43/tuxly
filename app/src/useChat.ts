@@ -1,53 +1,80 @@
-import { useEffect, useReducer, useRef } from "react";
-import { type Answer, ask, type Connection } from "./brain";
+import { useEffect, useReducer, useRef, useState } from "react";
+import { type Answer, ask, type Connection, fetchChat } from "./brain";
 import { chatReducer, openApproval } from "./chat";
-
-/** crypto.randomUUID() would be shorter, but some webviews only have it on https pages. */
-function newChatId(): string {
-  return crypto.getRandomValues(new Uint32Array(4)).join("-");
-}
+import { CurrentChat } from "./currentChat";
 
 export function useChat(connection: Connection | null) {
   const [turns, dispatch] = useReducer(chatReducer, []);
   const answer = useRef<Answer | null>(null);
-  // Follow-up questions work because the brain remembers the chat with this ID.
-  const chat = useRef(newChatId());
+  // Follow-up questions work because the brain remembers and saves the chat with this ID.
+  const [current] = useState(() => new CurrentChat());
+  // The same, for what is drawn. After a wait only `current` is right.
+  const [id, setId] = useState(current.id);
 
   useEffect(() => () => answer.current?.abandon(), []);
 
   const last = turns.at(-1);
   const answering = last?.status === "answering";
 
-  function open(question: string) {
+  function start(question: string) {
     if (!connection) return;
-    answer.current = ask(connection, chat.current, question, (event) => dispatch({ type: "event", event }));
+    current.stay();
+    answer.current = ask(connection, current.id, current.saved, question, (event) => {
+      if (event.type === "saved") current.saved = true;
+      dispatch({ type: "event", event });
+    });
+  }
+
+  function clear() {
+    answer.current?.abandon();
+    setId(current.startNew());
+    dispatch({ type: "clear" });
   }
 
   return {
+    id,
     turns,
     answering,
     send(question: string) {
       if (!connection || answering) return;
       dispatch({ type: "ask", question });
-      open(question);
+      start(question);
     },
     retry() {
       if (!connection || answering || !last) return;
       dispatch({ type: "retry" });
-      open(last.question);
+      start(last.question);
     },
     decide(id: string, approved: boolean) {
       if (openApproval(last)?.id !== id) return;
+      // Opening another chat now would cut off what was just approved.
+      current.stay();
       dispatch({ type: "decide", id, approved });
       answer.current?.decide(id, approved);
     },
     stop() {
       answer.current?.stop();
     },
-    clear() {
+    /** Shows a saved chat. Returns false if the user has done something else in the meantime. */
+    async open(saved: string): Promise<boolean> {
+      if (!connection) return false;
+      const turns = await current.open(saved, () => fetchChat(connection, saved));
+      // Deleted in the very moment it was opened.
+      if (!turns || current.id !== saved) return false;
       answer.current?.abandon();
-      chat.current = newChatId();
-      dispatch({ type: "clear" });
+      setId(saved);
+      dispatch({ type: "load", turns });
+      return true;
     },
+    /**
+     * Deletes a saved chat with `work`, and clears the screen if that chat is on it by then.
+     * Returns what `work` does, and whether the screen was cleared.
+     */
+    async remove<T>(saved: string, work: () => Promise<T>) {
+      const { result, wasOpen } = await current.remove(saved, work);
+      if (wasOpen) clear();
+      return { result, cleared: wasOpen };
+    },
+    clear,
   };
 }

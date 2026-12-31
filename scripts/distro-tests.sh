@@ -22,6 +22,8 @@ fedora_packages=(
   pciutils usbutils util-linux procps-ng btrfs-progs findutils systemd which
   # Sound, Bluetooth, network and apps
   wireplumber pulseaudio-utils bluez iproute NetworkManager systemd-resolved flatpak dbus-daemon
+  # pw-dump, and gdctl with the part of GNOME that it talks to
+  pipewire pipewire-utils mutter python3-gobject-base
   # Developer tools
   python3 python3-pip nodejs nodejs-npm git-core docker-cli podman gcc make
   java-latest-openjdk-headless rust cargo /usr/bin/ruby php-cli golang
@@ -34,6 +36,7 @@ fedora_guide_packages=(sudo less glib2 openssh-clients)
 ubuntu_packages=(
   pciutils usbutils util-linux util-linux-extra procps btrfs-progs findutils systemd debianutils
   wireplumber pulseaudio-utils bluez iproute2 network-manager systemd-resolved flatpak dbus rfkill
+  pipewire pipewire-bin mutter mutter-common-bin ubuntu-drivers-common
   python3 python3-pip python3-venv nodejs npm git docker.io podman gcc make
   default-jre-headless rustc cargo ruby php-cli golang-go
   gpg gpg-agent grub2-common
@@ -75,6 +78,9 @@ setup() {
       ;;
     ubuntu)
       export DEBIAN_FRONTEND=noninteractive
+      # The image keeps apt's lists compressed, unlike an installed Ubuntu. ubuntu-drivers jumps
+      # around in them, which then takes minutes.
+      echo 'Acquire::GzipIndexes "false";' >/etc/apt/apt.conf.d/zz-tests
       apt-get -o Acquire::Retries=5 update
       apt-get -o Acquire::Retries=5 -y --no-install-recommends install "${ubuntu_packages[@]}"
       ;;

@@ -28,11 +28,18 @@ WARNINGS = {
     r"(dbus|dbus-broker|systemd-.*|polkit|user@.*)": (
         "The system depends on this service, and may need a restart if it goes wrong."
     ),
-    r"(NetworkManager|wpa_supplicant|iwd|firewalld|ufw|nftables)": (
-        "This can cut off your network connection or change its protection."
+    r"(NetworkManager|systemd-networkd|wpa_supplicant|iwd|firewalld|ufw|nftables)": (
+        "This can cut off your network connection or change its protection. If you use this "
+        "computer from another one, such as over SSH, your session can end, and someone may have "
+        "to be at this computer to fix it."
     ),
     r"(sshd?)": "This can cut off remote access to this computer.",
 }
+
+BLUETOOTH = (
+    "Connected Bluetooth devices are interrupted, also a keyboard or mouse, and may not come back "
+    "by themselves."
+)
 
 
 def _unit(operation: str, service: str) -> str:
@@ -52,6 +59,8 @@ def change_service(operation: str, service: str, reason: str) -> Change:
     for pattern, warning in WARNINGS.items():
         if re.fullmatch(pattern, ENDING.sub("", unit)):
             explanation, risk = f"{explanation} {warning}", "high"
+    if unit == "bluetooth.service" and operation in ("restart", "stop"):
+        explanation, risk = f"{explanation} {BLUETOOTH}", "medium"
     return Change(
         command=f"systemctl {operation} {unit}",
         explanation=explanation,
@@ -70,7 +79,7 @@ PROPERTIES = "LoadState,ActiveState,UnitFileState,Type,Result,InvocationID"
 SETTLE_SECONDS = 2
 
 
-def _state(unit: str) -> dict[str, str]:
+def state_of(unit: str) -> dict[str, str]:
     result = run_command(["systemctl", "--no-pager", "show", f"--property={PROPERTIES}", unit])
     state = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
     if result.returncode != 0 or "ActiveState" not in state:
@@ -86,9 +95,9 @@ def _is_enabled(state: dict[str, str]) -> bool:
     return state.get("UnitFileState", "").startswith("enabled")
 
 
-def _changed(operation: str, service: str) -> Effect:
+def effect_of(operation: str, service: str) -> Effect:
     unit = _unit(operation, service)
-    before = _state(unit)
+    before = state_of(unit)
     if before.get("LoadState") == "masked" and operation in ("start", "restart", "enable"):
         raise ToolRefused(f"{unit} is masked, which means that it was blocked on purpose.")
     problem = ""
@@ -104,7 +113,7 @@ def _changed(operation: str, service: str) -> Effect:
     def check(result: str) -> None:
         if operation in ("start", "restart", "stop"):
             time.sleep(SETTLE_SECONDS)
-        state = _state(unit)
+        state = state_of(unit)
         if operation in ("start", "restart"):
             ended_well = (
                 state.get("Type") == "oneshot"
@@ -127,7 +136,7 @@ def _changed(operation: str, service: str) -> Effect:
             raise ToolFailed(f"{unit} is not as expected. It is now: {now}.")
 
     def undo_now(old_version: str | None) -> str:
-        state = _state(unit)
+        state = state_of(unit)
         if one_job:
             return undo if ran_again(state) else ""
         words = []
@@ -189,5 +198,5 @@ TOOL = ChangeTool(
         "additionalProperties": False,
     },
     plan=change_service,
-    effect=_changed,
+    effect=effect_of,
 )
