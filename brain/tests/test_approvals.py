@@ -172,12 +172,15 @@ def test_only_the_tool_that_reads_may_say_so():
     """After a yes to a reading, the person is told that nothing was changed."""
     folder = Path(tools.__file__).parent
     setting = {
-        path.stem
+        (path.stem, ast.unparse(node.value))
         for path in folder.glob("*.py")
         for node in ast.walk(ast.parse(path.read_text()))
         if isinstance(node, ast.keyword) and node.arg == "only_reads"
     }
-    assert setting == {"disk_health"} == calling.READING_TOOLS
+    # The activity log only copies what the request says.
+    setting.remove(("activity_log", "change.only_reads"))
+    assert setting == {("disk_health", "True")}
+    assert calling.READING_TOOLS == {"disk_health"}
 
 
 def test_a_change_can_not_be_passed_off_as_reading(monkeypatch):
