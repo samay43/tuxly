@@ -517,7 +517,8 @@ TOOL = ChangeTool(
     name="system_packages",
     description=(
         "Install or remove packages from the repositories set up on this computer, with dnf or "
-        "apt. Needs exact names, which find_software returns."
+        "apt. The person sees everything that would be installed or removed, and it happens only "
+        "if they say yes. Needs exact names, which find_software returns."
     ),
     progress="checking a change to the installed packages",
     finished="changed the installed packages",
