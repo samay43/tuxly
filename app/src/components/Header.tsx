@@ -10,7 +10,8 @@ const STATUS_TEXT = {
 
 interface HeaderProps {
   status: BrainState["status"];
-  children?: ReactNode;
+  /** The controls on the right. */
+  children: ReactNode;
 }
 
 export function Header({ status, children }: HeaderProps) {
@@ -24,11 +25,15 @@ export function Header({ status, children }: HeaderProps) {
           Tuxly
         </span>
       </div>
-      {children}
-      <span className="status" role="status">
-        <span className={`status-dot status-${status}`} />
-        {STATUS_TEXT[status]}
-      </span>
+      <div className="header-controls">
+        <span className="status" role="status">
+          <span className={`status-dot status-${status}`} />
+          <span className={status === "connected" ? "status-text-wide" : undefined}>
+            {STATUS_TEXT[status]}
+          </span>
+        </span>
+        {children}
+      </div>
     </header>
   );
 }

@@ -1,9 +1,9 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { type Answer, ask, type Connection, fetchChat } from "./brain";
+import { type Answer, ask, type Connection, fetchChat, type Mode } from "./brain";
 import { chatReducer, openApproval } from "./chat";
 import { CurrentChat } from "./currentChat";
 
-export function useChat(connection: Connection | null) {
+export function useChat(connection: Connection | null, mode: Mode | null) {
   const [turns, dispatch] = useReducer(chatReducer, []);
   const answer = useRef<Answer | null>(null);
   // Follow-up questions work because the brain remembers and saves the chat with this ID.
@@ -19,7 +19,7 @@ export function useChat(connection: Connection | null) {
   function start(question: string) {
     if (!connection) return;
     current.stay();
-    answer.current = ask(connection, current.id, current.saved, question, (event) => {
+    answer.current = ask(connection, current.id, current.saved, question, mode, (event) => {
       if (event.type === "saved") current.saved = true;
       dispatch({ type: "event", event });
     });

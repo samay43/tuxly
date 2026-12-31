@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 import uvicorn
 from fastapi import FastAPI, WebSocket
+from pydantic import BaseModel, ConfigDict
 from starlette.datastructures import Headers, QueryParams
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
@@ -26,8 +27,10 @@ from .backends import Backend, Done, Event, Failed, event_to_dict
 from .backends.base import NOTICE_OPEN
 from .chat_history import ChatHistory, ChatState, Recording
 from .chat_store import ChatDeletedError, HistoryError
+from .prompts import MODES, Mode
+from .settings import current_mode, save_mode
 from .system_info import system_info
-from .tools import Change, ChangeEnded, Plan, PlannedStep, PlanStep, ToolResult
+from .tools import Change, ChangeEnded, Plan, PlannedStep, PlanStep, ToolFailed, ToolResult
 from .tools.redact import redact
 
 HOST = "127.0.0.1"
@@ -45,6 +48,8 @@ CHAT_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 INTERNAL_ERROR = (
     "Something went wrong inside Tuxly. Try again, or restart Tuxly if it keeps failing."
 )
+# Never the error's own text, which has paths and other details. They go to the log.
+SETTINGS_PROBLEM = "Tuxly's memory can't be used. Try again, or run `tuxly memory show` to see why."
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +128,8 @@ class Ask:
     chat_id: str | None
     # The window shows this chat as a saved one.
     saved: bool
+    # None means the one in the settings.
+    mode: Mode | None
 
 
 @dataclass(frozen=True)
@@ -161,8 +168,19 @@ def _parse(text: str | None) -> Ask | Stop | Decision:
             saved = message.get("saved", False)
             if not isinstance(saved, bool):
                 raise ValueError("saved must be true or false.")
-            return Ask(question.strip(), chat_id, saved)
+            mode = message.get("mode")
+            if mode is not None and mode not in MODES:
+                raise ValueError(f"The mode must be one of: {', '.join(MODES)}.")
+            return Ask(question.strip(), chat_id, saved, mode)
     raise ValueError("The message must be a question, a decision or a stop message.")
+
+
+class SettingsChange(BaseModel):
+    """What the window can change. The types are checked, and anything else is refused."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    mode: Mode
 
 
 Outcome = Literal["approved", "denied", "expired", "stopped"]
@@ -453,7 +471,7 @@ class Chat:
 
         self.approvals = Approvals(tell, self.approval_timeout)
         self.recording = recording
-        answer = self._answer(message.question, chat, self.approvals, recording)
+        answer = self._answer(message, chat, self.approvals, recording)
         self.current = asyncio.create_task(answer)
         self.tasks.add(self.current)
         self.current.add_done_callback(self.tasks.discard)
@@ -490,7 +508,7 @@ class Chat:
 
     async def _answer(
         self,
-        question: str,
+        message: Ask,
         chat: ChatState,
         approvals: Approvals,
         recording: Recording | None,
@@ -498,12 +516,15 @@ class Chat:
         try:
             if recording is not None:
                 await recording.start()
+            # The window sends the mode it shows. Other programs don't have to.
+            mode = message.mode or (await asyncio.to_thread(current_mode))[0]
+            if recording is not None:
                 problem = await recording.new_problem()
                 await self.websocket.send_json(
                     {"type": "saved"} if problem is None else _not_saved(problem)
                 )
             answer = self.backend.ask(
-                question, approvals.approve, chat.conversation, approvals.report
+                message.question, approvals.approve, chat.conversation, approvals.report, mode
             )
             async with aclosing(answer) as events:
                 async for event in events:
@@ -551,7 +572,7 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     app.add_middleware(
         CORSMiddleware,
         allow_origins=ALLOWED_ORIGINS,
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
 
@@ -563,6 +584,23 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     @app.get("/system")
     def system() -> dict[str, Any]:
         return system_info()
+
+    # Not async for the same reason: these read and write a file.
+    @app.get("/settings")
+    def settings() -> dict[str, Any]:
+        mode, problem = current_mode()
+        if problem is not None:
+            logger.warning("The settings can't be read: %s", problem)
+        return {"mode": mode, "problem": None if problem is None else SETTINGS_PROBLEM}
+
+    @app.patch("/settings")
+    def change_settings(change: SettingsChange) -> JSONResponse:
+        try:
+            save_mode(change.mode)
+        except ToolFailed as error:
+            logger.warning("The settings can't be saved: %s", error)
+            return JSONResponse({"error": SETTINGS_PROBLEM}, status_code=503)
+        return JSONResponse({"mode": change.mode, "problem": None})
 
     activity.add_routes(app)
 

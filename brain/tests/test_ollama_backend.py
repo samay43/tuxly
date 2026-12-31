@@ -16,7 +16,7 @@ from tuxly_brain.backends import Done, Failed, TextChunk, ToolEnded, ToolStarted
 from tuxly_brain.backends.conversation import Conversation
 from tuxly_brain.backends.ollama import OllamaBackend
 from tuxly_brain.backends.ollama_client import NotThisComputer, local_address
-from tuxly_brain.prompts import load_system_prompt
+from tuxly_brain.prompts import MODES, load_system_prompt
 from tuxly_brain.server import MAX_QUESTION_LENGTH
 from tuxly_brain.tools import TOOLS, Plan
 
@@ -310,9 +310,11 @@ def test_a_model_that_reads_less_gets_a_smaller_context(fake):
     assert len(fake.chats) == 1
 
 
-def test_instructions_leave_enough_room(fake):
+@pytest.mark.parametrize("mode", MODES)
+def test_instructions_leave_enough_room(fake, mode):
     """Fails when the prompt or the tools have grown so much that CONTEXT must grow too."""
-    room = ollama._room(load_system_prompt(chat=True) + ollama.RULES, ollama.CONTEXT)
+    prompt = load_system_prompt(chat=True, mode=mode)
+    room = ollama._room(prompt + ollama.RULES, ollama.CONTEXT)
     assert room > MAX_QUESTION_LENGTH + 1_000
 
 
