@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the brain's tests, and its real read-only commands, on Fedora or Ubuntu.
+# Runs the brain's tests, its real read-only commands and those of the guide, on Fedora or Ubuntu.
 #
 # Only for a container that is thrown away afterwards, because `setup` installs packages. Never for
 # one that is kept, such as those of Toolbx and Distrobox. From the repository's folder (the same
@@ -8,7 +8,7 @@
 #   podman run --rm --security-opt label=disable -v "$PWD:/src:ro" fedora:latest \
 #     /src/scripts/distro-tests.sh
 #
-# CI runs the three steps one by one: setup, suite and commands.
+# CI runs the four steps one by one: setup, suite, commands and guide.
 set -euo pipefail
 
 source=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,6 +22,8 @@ fedora_packages=(
   pciutils usbutils util-linux procps-ng btrfs-progs findutils systemd which
   # Sound, Bluetooth, network and apps
   wireplumber pulseaudio-utils bluez iproute NetworkManager systemd-resolved flatpak dbus-daemon
+  # pw-dump, and gdctl with the part of GNOME that it talks to
+  pipewire pipewire-utils mutter python3-gobject-base
   # Developer tools
   python3 python3-pip nodejs nodejs-npm git-core docker-cli podman gcc make
   java-latest-openjdk-headless rust cargo /usr/bin/ruby php-cli golang
@@ -30,14 +32,18 @@ fedora_packages=(
   # For this script
   tar
 )
+fedora_guide_packages=(sudo less glib2 openssh-clients)
 ubuntu_packages=(
   pciutils usbutils util-linux util-linux-extra procps btrfs-progs findutils systemd debianutils
   wireplumber pulseaudio-utils bluez iproute2 network-manager systemd-resolved flatpak dbus rfkill
+  pipewire pipewire-bin mutter mutter-common-bin ubuntu-drivers-common
   python3 python3-pip python3-venv nodejs npm git docker.io podman gcc make
   default-jre-headless rustc cargo ruby php-cli golang-go
   gpg gpg-agent grub2-common smartmontools
   tar
 )
+# sudo-rs is what an installed Ubuntu uses for sudo.
+ubuntu_guide_packages=(sudo sudo-rs less libglib2.0-bin openssh-client)
 
 as_user() {
   # Without this shell's variables, so that a CI runner's settings don't matter.
@@ -72,6 +78,9 @@ setup() {
       ;;
     ubuntu)
       export DEBIAN_FRONTEND=noninteractive
+      # The image keeps apt's lists compressed, unlike an installed Ubuntu. ubuntu-drivers jumps
+      # around in them, which then takes minutes.
+      echo 'Acquire::GzipIndexes "false";' >/etc/apt/apt.conf.d/zz-tests
       apt-get -o Acquire::Retries=5 update
       apt-get -o Acquire::Retries=5 -y --no-install-recommends install "${ubuntu_packages[@]}"
       ;;
@@ -83,7 +92,7 @@ setup() {
   # Tuxly never runs as root, and this group may read the system's log.
   useradd --create-home --groups systemd-journal "$user"
   # A copy, so that nothing is ever written to the repository.
-  tar -C "$source" --exclude=.venv --exclude=__pycache__ -cf - brain | as_user tar -C "$work" -xf -
+  tar -C "$source" --exclude=.venv --exclude=__pycache__ -cf - brain docs/guide scripts | as_user tar -C "$work" -xf -
   as_user python3 -m venv "$work/venv"
   as_user "$work/venv/bin/pip" install --quiet --no-cache-dir -e "$work/brain[dev]"
   start_services
@@ -98,6 +107,24 @@ commands() {
   as_user TUXLY_DISTRO_TESTS=1 sh -c "cd '$work/brain' && ../venv/bin/pytest distro_tests"
 }
 
+# The commands of docs/guide/. They come last, because they really install and remove packages.
+guide() {
+  # The programs that every desktop has, but not these images.
+  if command -v dnf; then
+    dnf -y --setopt=install_weak_deps=False install "${fedora_guide_packages[@]}"
+    usermod --append --groups wheel "$user"
+  else
+    DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends install \
+      "${ubuntu_guide_packages[@]}"
+    usermod --append --groups sudo "$user"
+  fi
+  # No one is here to type a password.
+  echo "$user ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/zz-tuxly-tests
+  chmod 440 /etc/sudoers.d/zz-tuxly-tests
+  sudo --version
+  as_user TUXLY_DISTRO_TESTS=1 USER="$user" python3 "$work/scripts/guide_commands.py"
+}
+
 if [ ! -e /run/.containerenv ] && [ ! -e /.dockerenv ]; then
   echo "This installs packages, so it only runs in a container." >&2
   exit 2
@@ -108,16 +135,17 @@ if [ -e /run/.toolboxenv ] || [ -e /run/host/etc ]; then
   exit 2
 fi
 case ${1:-all} in
-  setup | suite | commands) "$1" ;;
+  setup | suite | commands | guide) "$1" ;;
   all)
     setup
     status=0
     suite || status=1
     commands || status=1
+    guide || status=1
     exit "$status"
     ;;
   *)
-    echo "Usage: $0 [setup|suite|commands]" >&2
+    echo "Usage: $0 [setup|suite|commands|guide]" >&2
     exit 2
     ;;
 esac

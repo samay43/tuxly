@@ -42,6 +42,7 @@ def test_network_status_fedora_with_wifi_off(commands):
     assert "Soft blocked: yes" in text
     assert "wlo1 DOWN" in text
     assert "Kernel driver in use: mt7921e" in text
+    assert "No driver is in use" not in text
     assert "Host bridge" not in text
     assert "NVIDIA" not in text and "nvidia" not in text
 
@@ -55,7 +56,9 @@ def test_network_status_ubuntu_server_with_no_wifi_driver(commands):
     assert "`nmcli` is not installed" in text
     assert "enp2s0 UP" in text
     assert "BCM4360" in text
-    assert "driver in use" not in text
+    # Said in words, because a model overlooks a line that is missing.
+    assert text.count("No driver is in use for this device.") == 1
+    assert "Kernel driver in use" not in text
 
 
 def test_network_status_when_networkmanager_is_stopped(commands):
@@ -65,7 +68,7 @@ def test_network_status_when_networkmanager_is_stopped(commands):
 
 def test_network_status_without_pci_network_hardware(commands):
     commands.reply("lspci", stdout=FEDORA_LSPCI.splitlines()[0])
-    assert "No PCI network hardware found" in run_tool("network_status", {}).text
+    assert "No such PCI hardware found" in run_tool("network_status", {}).text
 
 
 def test_recent_logs_fedora(commands):

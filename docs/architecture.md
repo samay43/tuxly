@@ -295,6 +295,7 @@ Everything else runs as the user, without the helper:
 | Clone a repository | `https://` on github.com, gitlab.com and codeberg.org, into a new folder in the home folder |
 | Create a folder | In the home folder |
 | Download a file | `https://` from the same websites, into `~/Downloads`. Never overwrites, opens or runs anything. |
+| Fix hardware | [A fixed list of fixes](#fixing-hardware), only for devices that the system reports |
 
 For system packages, the user also sees what else would be installed or removed, as worked out by dnf or apt. The path of each config file backup is saved as a note in Tuxly's memory.
 
@@ -322,6 +323,27 @@ Disks keep a report about themselves, called SMART. Only root may read it, so `d
 
 Bad signs come first: they also count when the disk gave no overall result. Errors in the disk's log and on the cable are mentioned, but alone they are not called a sign of a failing disk. Errors of SCSI disks that couldn't be corrected, and the wear of SATA SSDs, are not read yet.
 
+## Fixing hardware
+
+`hardware_status` looks at sound, displays, Bluetooth or drivers, and `network_status` at the network. `fix_hardware` makes one of these fixes:
+
+| Area | Fixes | Runs as |
+|---|---|---|
+| Network | Turn Wi-Fi on, reconnect | The user |
+| Network | Restart the network service | Root, through the helper |
+| Sound | Restart the sound service, choose the default device, unmute | The user |
+| Bluetooth | Turn on, reconnect a paired device | The user |
+| Bluetooth | Restart the Bluetooth service | Root, through the helper |
+| Display | Use the resolution that a monitor recommends, which also turns on one that is off | The user |
+
+Drivers have no fix of their own. `hardware_status` names the package, and `system_packages` installs it from the distribution's repositories.
+
+- **Names.** The model says which device it means, but the command gets the name or number that the system reports. If the name fits no device, or several, nothing happens and the model gets the list.
+- **Between the question and the yes.** Tuxly works the fix out again after the yes. If the command or the device is different by then, nothing is changed.
+- **Check.** Every fix is checked, also outside a plan, by looking at the state itself: a new connection, a new run of the service, the default device, the volume. If that can't be confirmed, the result is an error and not "Done".
+- **Network.** The card says when a fix interrupts the connection, that a remote session such as SSH can end, and that someone may then have to be at the computer. When several network services are installed, Tuxly restarts the one that is running. It only says that the network is back when there is more than a local bridge, and every Wi-Fi and cable connection from before is there again. Without NetworkManager it can't tell, and only says that the service runs.
+- **Displays.** A wrong setting can leave a black screen. GNOME asks whether to keep the change and goes back after 20 seconds without an answer, so Tuxly uses that, and asks GNOME first whether it accepts the arrangement. KDE's `kscreen-doctor` can't go back by itself, so on KDE and other desktops, also those that are only based on GNOME, Tuxly only points to the display settings.
+
 ## Plans
 
 When a request needs several changes, such as setting up a development environment, the model proposes them together with the `run_plan` tool.
@@ -345,6 +367,7 @@ When a request needs several changes, such as setting up a development environme
 | pip, npm, cargo | The installed version. For a virtual environment, also that its own Python works. |
 | Flathub app | The list of installed apps |
 | Vendor repository | The repository file and its key |
+| Hardware | See [Fixing hardware](#fixing-hardware) |
 | Clone, folder, download | That it is there, has the right origin and code, or has the SHA-256 of what was received |
 
 What to undo comes from comparing before and after, so it also covers a step that failed halfway. "Before" is recorded again right after the yes. If the user created the same folder or edited the same file while the question was open, that is their work, and Tuxly doesn't suggest to undo it. A tool that stops before it did anything raises `NothingDone`, so that nothing is suggested at all. A command to undo something is never shortened.

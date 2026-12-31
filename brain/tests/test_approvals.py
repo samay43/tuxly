@@ -67,7 +67,9 @@ def test_a_change_is_made_only_after_yes(asked):
     [change] = shown
     assert change.command == "systemctl restart bluetooth.service"
     assert "starts it again" in change.explanation
-    assert change.risk == "low"
+    assert change.risk == "medium"
+    # The person may be about to lose the mouse that they answer with.
+    assert "also a keyboard or mouse" in change.explanation
     assert change.needs_root
     assert change.reason == REQUEST["reason"]
 
@@ -130,7 +132,10 @@ def test_bad_requests_are_refused_before_asking(asked):
 @pytest.mark.parametrize(
     ("operation", "service", "risk"),
     [
-        ("restart", "bluetooth", "low"),
+        ("restart", "bluetooth", "medium"),
+        ("stop", "bluetooth", "medium"),
+        ("start", "bluetooth", "low"),
+        ("restart", "cups", "low"),
         ("disable", "cups.socket", "medium"),
         ("restart", "gdm", "high"),
         ("stop", "NetworkManager.service", "high"),
@@ -156,6 +161,7 @@ def test_only_change_tools_can_change_something():
         "disk_health",
         "download_file",
         "edit_config_file",
+        "fix_hardware",
         "flatpak_app",
         "run_plan",
         "system_packages",
