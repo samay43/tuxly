@@ -6,6 +6,7 @@ They write only to Tuxly's own memory, never to anything else on the system.
 import re
 from typing import Any
 
+from ..prompts import MODES
 from . import memory_store
 from .base import Label, Tool, ToolInputError
 from .memory_store import Note
@@ -19,7 +20,7 @@ MAX_SEARCH = 50
 BACKUP_PATTERN = r"/[^\x00-\x1f\x7f]{1,300}"
 
 PREFERENCES = {
-    "mode": ("beginner|expert", "beginner (plain explanations) or expert (exact commands)"),
+    "mode": ("|".join(MODES), "beginner (plain explanations) or expert (exact commands)"),
     "install_source": ("distribution|flathub", "where to install apps from: distribution, flathub"),
     "editor": (r"[A-Za-z0-9][A-Za-z0-9 .+_-]{0,39}", "the text editor to suggest"),
 }

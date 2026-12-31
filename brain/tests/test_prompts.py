@@ -2,7 +2,7 @@
 
 import pytest
 
-from tuxly_brain.prompts import load_system_prompt
+from tuxly_brain.prompts import MODES, load_system_prompt
 from tuxly_brain.tools import TOOLS, ChangeTool
 from tuxly_brain.tools.calling import READING_TOOLS
 
@@ -20,10 +20,11 @@ RULES = (
 )
 
 
+@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("chat", [False, True])
 @pytest.mark.parametrize("rule", RULES)
-def test_the_rules_for_changes_are_in_the_instructions(rule, chat):
-    assert rule in load_system_prompt(chat=chat)
+def test_the_rules_for_changes_are_in_the_instructions(rule, chat, mode):
+    assert rule in load_system_prompt(chat=chat, mode=mode)
 
 
 def test_the_rules_come_with_every_tool_that_changes_something():

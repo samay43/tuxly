@@ -11,8 +11,10 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from fastapi.testclient import TestClient
 from test_prompts import APPROVAL
 
+from tuxly_brain import server
 from tuxly_brain.backends import (
     Done,
     Failed,
@@ -620,6 +622,31 @@ def test_nothing_is_sent_before_the_notice_is_confirmed(fake):
     fake.replies = [text("ok"), text("ok")]
     # Once is enough.
     assert asyncio.run(questions())[-1] == asyncio.run(questions())[-1] == Done("ok")
+
+
+def test_the_notice_comes_before_the_mode_counts(fake):
+    """In the window: choosing a mode works at once, but asks and confirms nothing."""
+    word = "test-word"
+    headers = {"Authorization": f"Bearer {word}"}
+    backend = ClaudeApiBackend(KEY)
+    fake.replies = [text("ok"), text("ok")]
+
+    def answer(websocket, **more):
+        websocket.send_json({"type": "ask", "question": "q", **more})
+        while (event := websocket.receive_json())["type"] not in ("done", "error", "rejected"):
+            pass
+        return event
+
+    with TestClient(server.create_app(backend, word), headers=headers) as client:
+        assert client.patch("/settings", json={"mode": "expert"}).status_code == 200
+        with client.websocket_connect(f"/chat?token={word}") as websocket:
+            refused = answer(websocket, mode="expert")
+            assert refused == {"type": "rejected", "message": base.NOTICE_OPEN}
+            assert fake.requests == []
+            client.post(f"/notice/{backend.notice.id}")
+            assert answer(websocket)["type"] == answer(websocket, mode="beginner")["type"] == "done"
+    sent = [request["system"][0]["text"] for request in fake.requests]
+    assert sent == [load_system_prompt(chat=True, mode=mode) for mode in ("expert", "beginner")]
 
 
 def test_the_notice_says_what_matters(monkeypatch):

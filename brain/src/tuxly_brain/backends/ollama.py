@@ -10,7 +10,7 @@ from contextlib import aclosing
 from dataclasses import dataclass, replace
 from typing import Any
 
-from ..prompts import load_system_prompt
+from ..prompts import MODES, load_system_prompt
 from ..tools import TOOLS, ToolResult
 from .base import (
     Backend,
@@ -275,8 +275,10 @@ class OllamaBackend(Backend):
         self.model = (model or os.environ.get(MODEL_VARIABLE, "")).strip() or DEFAULT_MODEL
 
     def history_limit(self, question: str) -> int:
-        # A long question leaves less room for what was said before it.
-        room = _room(load_system_prompt(chat=True) + RULES, CONTEXT) - len(question) - 1_000
+        # A long question leaves less room for what was said before it. The mode doesn't matter
+        # much, so this takes the one with the longest instructions.
+        prompt = max((load_system_prompt(chat=True, mode=mode) for mode in MODES), key=len)
+        room = _room(prompt + RULES, CONTEXT) - len(question) - 1_000
         return max(0, min(MAX_HISTORY, room))
 
     def remembered(self, answer: str) -> str:

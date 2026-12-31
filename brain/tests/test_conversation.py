@@ -6,6 +6,7 @@ import pytest
 from tuxly_brain import cli
 from tuxly_brain.backends import Backend, BackendError, Done, conversation
 from tuxly_brain.backends.conversation import Conversation
+from tuxly_brain.prompts import MODES, load_system_prompt
 from tuxly_brain.tools import ToolResult
 
 
@@ -69,6 +70,16 @@ def test_the_model_knows_whether_it_is_in_a_chat(backend):
     single, chat = (request.system_prompt for request in backend.requests)
     assert "the person can't reply" in single and "This is a chat" not in single
     assert "This is a chat" in chat and "the person can't reply" not in chat
+
+
+def test_the_mode_only_changes_who_the_answer_is_for():
+    """The same rules and tools for everyone. `_events` never even hears about the mode."""
+    for chat in (False, True):
+        texts = {mode: load_system_prompt(chat=chat, mode=mode) for mode in MODES}
+        rules = {text.partition("# The reader")[0] for text in texts.values()}
+        assert len(set(texts.values())) == len(MODES) == 2
+        assert len(rules) == 1 and "# Making changes" in rules.pop()
+        assert load_system_prompt(chat=chat) == texts["beginner"]
 
 
 def test_failed_and_stopped_turns_are_remembered(backend, home):

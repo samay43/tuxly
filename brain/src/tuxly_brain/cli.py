@@ -10,6 +10,7 @@ from contextlib import aclosing, suppress
 from . import __version__, activity
 from .backends import Backend, Done, Failed, ToolStarted
 from .backends.conversation import Conversation
+from .settings import current_mode
 from .terminal import show_progress, terminal_approval
 
 CHARGE_WARNING = (
@@ -174,7 +175,10 @@ def run_memory(args: argparse.Namespace) -> int:
 
 async def ask(backend: Backend, question: str, conversation: Conversation | None = None) -> int:
     """Print the answer to stdout, and progress to stderr so that it can be piped away."""
-    answer = backend.ask(question, terminal_approval(), conversation, show_progress)
+    mode, problem = current_mode()
+    if problem:
+        print(f"warning: using the {mode} mode. {problem}", file=sys.stderr)
+    answer = backend.ask(question, terminal_approval(), conversation, show_progress, mode)
     async with aclosing(answer) as events:
         async for event in events:
             match event:

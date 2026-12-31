@@ -36,15 +36,15 @@ afterEach(() => vi.unstubAllGlobals());
 function start() {
   const events: BrainEvent[] = [];
   const connection = { host: "127.0.0.1", port: 1, token: "t" };
-  const answer = ask(connection, "chat", true, "question", (event) => events.push(event));
+  const answer = ask(connection, "chat", true, "question", "expert", (event) => events.push(event));
   const socket = FakeSocket.last;
   socket.onopen?.();
   return { answer, socket, events, types: () => events.map(({ type }) => type) };
 }
 
-test("a question says which chat it belongs to, and that this one is saved", () => {
+test("a question says which chat it belongs to, that this one is saved, and who it is for", () => {
   expect(start().socket.sent).toEqual([
-    { type: "ask", question: "question", chat: "chat", saved: true },
+    { type: "ask", question: "question", chat: "chat", saved: true, mode: "expert" },
   ]);
 });
 
