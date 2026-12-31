@@ -315,6 +315,7 @@ def remove_old_kernels(reason: str) -> Change:
         make=make,
         reason=reason,
         details=plan.plan,
+        log_details=True,
     )
 
 
@@ -374,6 +375,7 @@ def remove_runtimes(reason: str) -> Change:
         details="\n".join(
             f"{each.size:>10}  {each.ref}, {SCOPE_NAMES[each.scope]}" for each in unused
         ),
+        log_details=True,
     )
 
 

@@ -253,6 +253,7 @@ def update_system(reason: str) -> Change:
         make=make,
         reason=reason,
         details=plan.plan,
+        log_details=True,
         needs_backup=bool(important),
     )
 

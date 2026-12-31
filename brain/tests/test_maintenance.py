@@ -20,6 +20,7 @@ from test_helper_packages import (
 from tuxly_brain.tools import (
     ToolFailed,
     ToolRefused,
+    activity_log,
     cleanup,
     kernels,
     maintenance,
@@ -1013,6 +1014,30 @@ def test_every_action_asks_first(computer, act, helper_requests, bin_, action):
     assert helper_requests == []
     assert (bin_ / "files/film.mkv").exists()
     assert computer.asked("flatpak", "update") == computer.asked("flatpak", "uninstall") == []
+
+
+def test_the_log_says_what_was_changed_but_no_names_of_the_trash(computer, act, bin_):
+    computer.running = NEW
+    computer.kernels(fedora(F44, F45, NEW))
+    computer.commands.reply("dnf", "--assumeno", "remove", stdout=table(REMOVED), code=1)
+    rows = "".join(f" package{n} x86_64 0:2-1.fc45 updates 1 MiB\n" for n in range(1500))
+    upgrade = f"Upgrading:\n{rows}\nTransaction Summary:\n"
+    computer.commands.reply("dnf", "--assumeno", "upgrade", stdout=upgrade, code=1)
+
+    def logged(action, answer=False):
+        act("maintenance", answer, action=action, reason=WHY)
+        return activity_log.load(1)[0].entry
+
+    assert "package1499 " in logged("update_system").details
+    assert f"kmod-nvidia-{F44}" in logged("old_kernels").details
+    _runtimes(computer)
+    assert UNUSED in logged("flatpak_runtimes").details
+    _flatpak(computer)
+    assert RAIDER in logged("update_flatpaks").details
+    (bin_ / "files/letter.odt").chmod(0o600)
+    entry = logged("trash", True)
+    assert "Deleted 3 of 3 items" in entry.result and "Deletes 3 items" in entry.explanation
+    assert not re.search("film|letter|project", str(entry))
 
 
 def test_only_known_actions(computer, act):
