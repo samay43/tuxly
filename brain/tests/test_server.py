@@ -78,7 +78,7 @@ def ask(websocket, question):
 
 def receive_until_end(websocket):
     events = [websocket.receive_json()]
-    while events[-1]["type"] not in ("done", "error", "stopped"):
+    while events[-1]["type"] not in ("done", "error", "stopped", "rejected"):
         events.append(websocket.receive_json())
     return events
 
@@ -275,14 +275,12 @@ def test_no_answer_before_the_notice_is_confirmed(client, backend):
     }
     with client.websocket_connect(CHAT) as websocket:
         ask(websocket, "hi")
-        assert receive_until_end(websocket) == [
-            {"type": "error", "message": NOTICE_OPEN, "kind": "other"}
-        ]
+        assert receive_until_end(websocket) == [{"type": "rejected", "message": NOTICE_OPEN}]
         # Not without the token, and not for another text than the one that was shown.
         assert client.post(f"/notice/{shown['id']}").status_code == 401
         assert client.post("/notice/another", headers=AUTH).json() == {"notice": shown}
         ask(websocket, "hi")
-        assert receive_until_end(websocket)[-1]["type"] == "error"
+        assert receive_until_end(websocket)[-1]["type"] == "rejected"
         assert backend.questions == []
 
         for _ in range(2):

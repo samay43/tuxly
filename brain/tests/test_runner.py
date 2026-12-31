@@ -10,6 +10,7 @@ REQUIRED = {
     "largest_folders": {"path": "home"},
     "largest_files": {"path": "home"},
     "run_readonly": {"command": "uptime"},
+    "hardware_status": {"area": "drivers"},
 }
 
 # The others use Tuxly's own memory, files or the web, and have their own tests. So do the ones that
@@ -27,6 +28,8 @@ OTHERS = {
 COMMAND_TOOLS = sorted(
     name for name, tool in TOOLS.items() if name not in OTHERS and not isinstance(tool, ChangeTool)
 )
+USES = [(name, REQUIRED.get(name, {})) for name in COMMAND_TOOLS]
+USES += [("hardware_status", {"area": area}) for area in ("sound", "display", "bluetooth")]
 
 
 # Put together here, so that no scanner takes it for a real one.
@@ -101,9 +104,9 @@ def test_truncate_keeps_the_requested_end():
     assert truncate("short") == "short"
 
 
-@pytest.mark.parametrize("name", COMMAND_TOOLS)
-def test_every_command_is_locked_down(commands, name):
-    run_tool(name, REQUIRED.get(name, {}))
+@pytest.mark.parametrize(("name", "arguments"), USES)
+def test_every_command_is_locked_down(commands, name, arguments):
+    run_tool(name, arguments)
     assert commands.calls
     for argv, options in commands.calls:
         assert isinstance(argv, list)
@@ -112,16 +115,16 @@ def test_every_command_is_locked_down(commands, name):
         assert options["stdin"] == subprocess.DEVNULL
 
 
-@pytest.mark.parametrize("name", COMMAND_TOOLS)
-def test_tools_survive_missing_commands(commands, name):
-    result = run_tool(name, REQUIRED.get(name, {}))
+@pytest.mark.parametrize(("name", "arguments"), USES)
+def test_tools_survive_missing_commands(commands, name, arguments):
+    result = run_tool(name, arguments)
     assert not result.is_error
     assert "is not installed" in result.text
 
 
-@pytest.mark.parametrize("name", COMMAND_TOOLS)
-def test_tools_survive_timeouts(commands, name):
+@pytest.mark.parametrize(("name", "arguments"), USES)
+def test_tools_survive_timeouts(commands, name, arguments):
     commands.reply(error=subprocess.TimeoutExpired("any", 10))
-    result = run_tool(name, REQUIRED.get(name, {}))
+    result = run_tool(name, arguments)
     assert not result.is_error
     assert "no answer within" in result.text

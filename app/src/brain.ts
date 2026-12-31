@@ -93,6 +93,10 @@ export interface PlanProgress {
 }
 
 export type BrainEvent =
+  /** The question is saved, and the answer will be too. */
+  | { type: "saved" }
+  /** Something of this answer couldn't be saved. The answer itself goes on. */
+  | { type: "not_saved"; message: string }
   | { type: "text"; text: string }
   | { type: "tool_start"; id: string; name: string; label: string; makes_changes: boolean }
   | {
@@ -132,14 +136,18 @@ async function request<T>(
   { host, port, token }: Connection,
   path: string,
   timeoutMs: number,
-  method: "GET" | "POST" = "GET",
+  method: "GET" | "POST" | "DELETE" = "GET",
 ): Promise<T> {
   const response = await fetch(`http://${host}:${port}${path}`, {
     method,
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!response.ok) throw new Error(`${path} answered with status ${response.status}`);
+  if (!response.ok) {
+    // For some problems the brain has a text for the user.
+    const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(error ?? `${path} answered with status ${response.status}`);
+  }
   return (await response.json()) as T;
 }
 
@@ -174,6 +182,35 @@ export function fetchSystem(connection: Connection): Promise<SystemInfo> {
   return request(connection, "/system", 20_000);
 }
 
+export interface ChatSummary {
+  id: string;
+  title: string;
+  /** When the last question was asked, in ISO 8601. */
+  updated_at: string;
+}
+
+/** Without an event that ends it, the answer was cut off or is still being given elsewhere. */
+export interface SavedTurn {
+  id: number;
+  question: string;
+  events: BrainEvent[];
+}
+
+/** The newest first. */
+export async function fetchChats(connection: Connection): Promise<ChatSummary[]> {
+  return (await request<{ chats: ChatSummary[] }>(connection, "/chats", 10_000)).chats;
+}
+
+export async function fetchChat(connection: Connection, id: string): Promise<SavedTurn[]> {
+  return (await request<{ turns: SavedTurn[] }>(connection, `/chats/${id}`, 10_000)).turns;
+}
+
+/** Returns what the user should know, if the chat is gone but something else went wrong. */
+export async function deleteChat(connection: Connection, id: string): Promise<string | null> {
+  const path = `/chats/${id}`;
+  return (await request<{ problem: string | null }>(connection, path, 20_000, "DELETE")).problem;
+}
+
 export interface Answer {
   /** Answer an approval request. The brain says what came of it with `approval_end`. */
   decide: (id: string, approved: boolean) => void;
@@ -184,12 +221,14 @@ export interface Answer {
 
 /**
  * Asks one question on its own WebSocket. The brain remembers what was said before with the same
- * `chat`, which can be any ID. `onEvent` always ends with exactly one `done`, `error`
+ * `chat`, which can be any ID. `saved` says that this chat was saved before, so that the brain
+ * refuses if it was deleted, instead of starting it again without what is on screen. `onEvent` always ends with exactly one `done`, `error`
  * or `stopped`, unless the answer is abandoned.
  */
 export function ask(
   connection: Connection,
   chat: string,
+  saved: boolean,
   question: string,
   onEvent: (event: BrainEvent) => void,
 ): Answer {
@@ -205,7 +244,7 @@ export function ask(
     socket.close();
   }
 
-  socket.onopen = () => socket.send(JSON.stringify({ type: "ask", question, chat }));
+  socket.onopen = () => socket.send(JSON.stringify({ type: "ask", question, chat, saved }));
   socket.onmessage = (message: MessageEvent<string>) => {
     if (over) return;
     const event = JSON.parse(message.data) as BrainEvent;
