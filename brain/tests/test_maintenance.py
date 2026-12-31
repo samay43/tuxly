@@ -307,7 +307,8 @@ def test_the_list_of_updates_is_short_and_starts_with_the_restart(computer):
     assert "new release of the distribution is not something" in text
 
 
-# Flatpak. The output is from Fedora 45, where the sizes have a no-break space.
+# Flatpak. The output is from Fedora 45, where the sizes have a no-break space, and an empty last
+# column is missing. Only `remote-ls` puts the kind in front.
 
 RAIDER = "com.github.ADBeveridge.Raider/x86_64/stable"
 PLATFORM = "org.gnome.Platform/x86_64/50"
@@ -327,16 +328,19 @@ directory=share/runtime/locale
 """
 
 
-def _flatpak(computer, active=OLD, new=METADATA):
+def _flatpak(computer, active=OLD, new=METADATA, end=""):
     reply = computer.commands.reply
     reply("flatpak", stdout="")
     reply(
         "flatpak", "list", "--system", "--columns=ref,active",
         stdout=f"{RAIDER}\t{active}\n{PLATFORM}\t{OLD}\n",
     )  # fmt: skip
-    rows = "" if active != OLD else f"{RAIDER}\tflathub\t{FRESH}\t247.8\xa0kB\n"
-    # A new one, which isn't an update.
-    rows += f"org.example.New/x86_64/stable\tflathub\t{FRESH}\t1.0\xa0GB\n"
+    reply("flatpak", "list", "--system", "--app", stdout=f"{RAIDER}\n")
+    rows = "" if active != OLD else f"app/{RAIDER}\tflathub\t{FRESH}\t247.8\xa0kB{end}\n"
+    # A new one, which isn't an update. Its text has line breaks, as that of a real one.
+    rows += (
+        f"app/org.example.New/x86_64/stable\tflathub\t{FRESH}\t1.0\xa0GB\teol=It ends.\n\nBye.\n"
+    )
     reply("flatpak", "remote-ls", "--system", "--updates", stdout=rows)
     reply("flatpak", "info", "--system", "--show-metadata", RAIDER, stdout=METADATA)
     reply("flatpak", "remote-info", "--system", "--show-metadata", "flathub", RAIDER, stdout=new)
@@ -370,6 +374,96 @@ def test_an_update_of_a_flatpak_is_checked(computer, monkeypatch):
 
     monkeypatch.setattr(updates, "run_command", run)
     assert change.make() == "Checked: all 1 have the new version."
+    # The log keeps the names, because this can't be undone.
+    assert change.log_details and RAIDER in change.details
+    # It isn't the package manager, which nothing stops.
+    assert "closing it can end this halfway" in change.explanation
+    assert "stopped after 1 hour" in change.explanation
+
+
+# As Flathub has it for org.gnome.Manuals. The text itself can have commas.
+RENAMED = "\teol=Renamed, sorry.,eol-rebase=app/org.example.Raider/x86_64/stable"
+
+
+def test_an_app_that_would_be_replaced_is_left_out(computer):
+    _flatpak(computer, end=RENAMED)
+    by_hand = f"By hand: flatpak update --system {RAIDER}"
+    with pytest.raises(ToolFailed, match="install org.example.Raider/x86_64/stable") as error:
+        plan("update_flatpaks")
+    assert by_hand in str(error.value)
+    assert by_hand in run_tool("maintenance_check", {"area": "updates"}).text
+    # Also with another one, whose update is fine.
+    more = f"runtime/{PLATFORM}\tflathub\t{FRESH}\t1\xa0MB\n"
+    computer.commands.reply(
+        "flatpak", "remote-ls", "--system", "--updates",
+        stdout=f"app/{RAIDER}\tflathub\t{FRESH}\t1\xa0MB{RENAMED}\n{more}",
+    )  # fmt: skip
+    change = plan("update_flatpaks")
+    assert change.command == f"flatpak update --system --noninteractive {PLATFORM}"
+    assert "1 would be replaced by another app and are left out" in change.explanation
+    assert by_hand in change.details
+    # Without the option, Flatpak doesn't show the end at all.
+    assert computer.asked("flatpak", "remote-ls")[0][2:5] == ["--system", "--updates", "--all"]
+
+
+@pytest.mark.parametrize(
+    "end", ["\teol-rebase=app/$(id)", "\teol=x\neol-rebase=app/a.b.c/x/y", "\teol-rebase="]
+)
+def test_an_unclear_replacement_is_left_out_too(computer, end):
+    _flatpak(computer, end=end)
+    with pytest.raises(ToolFailed, match="NOT updated here") as error:
+        plan("update_flatpaks")
+    assert "$(id)" not in str(error.value)
+
+
+def test_an_app_that_was_replaced_after_all_is_noticed(computer, monkeypatch):
+    _flatpak(computer)
+    change = plan("update_flatpaks")
+    real = updates.run_command
+
+    def run(argv, *rest, **options):
+        if argv[1] == "update":
+            _flatpak(computer, active=FRESH[:12])
+            computer.commands.reply(
+                "flatpak", "list", "--system", "--app", stdout="org.example.Raider/x86_64/stable\n"
+            )
+        return real(argv, *rest, **options)
+
+    monkeypatch.setattr(updates, "run_command", run)
+    with pytest.raises(NotConfirmed) as error:
+        change.make()
+    assert f"NOT ON THE CARD: these apps are gone now: {RAIDER}." in str(error.value)
+    assert "these apps are new: org.example.Raider/x86_64/stable." in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "shown"),
+    [
+        # Kinds of permissions that came later.
+        ("", "\n[USB Devices]\nenumerable-devices=all\n", "USB Devices: enumerable-devices=all"),
+        ("", "\n[Policy Tuxly]\nx=y;\n", "Policy Tuxly: x=y"),
+        # A limit that ends.
+        (
+            "\n[Context]\nfilesystems=host;!~/.ssh;\n",
+            "\n[Context]\nfilesystems=host;\n",
+            "=!~/.ssh",
+        ),
+        ("\n[System Bus Policy]\na.b.c=none\n", "", "System Bus Policy: a.b.c=none"),
+        # Not one of them.
+        ("", "\n[Context]\nfilesystems=!~/.ssh;\n", None),
+        ("", "\n[Extension a.b.c]\ndirectory=x\n\n[Build]\nbuilt-extensions=x\n", None),
+    ],
+)
+def test_every_kind_of_permission_counts(computer, before, after, shown):
+    _flatpak(computer, new=METADATA + after)
+    computer.commands.reply(
+        "flatpak", "info", "--system", "--show-metadata", RAIDER, stdout=METADATA + before
+    )
+    details = plan("update_flatpaks").details
+    if shown is None:
+        assert "NEW" not in details
+    else:
+        assert "NEW PERMISSIONS" in details.splitlines()[0] and shown in details.splitlines()[0]
 
 
 def test_what_a_flatpak_newly_wants_is_on_the_card(computer):
@@ -382,6 +476,10 @@ def test_what_a_flatpak_newly_wants_is_on_the_card(computer):
     assert second.endswith("NEW RUNTIME, which is installed too: org.gnome.Platform/x86_64/51")
     _flatpak(computer, new="")
     assert "NOT KNOWN whether it wants new permissions" in plan("update_flatpaks").details
+    # An app that can't be read is not a runtime, which can't ask for anything.
+    _flatpak(computer)
+    computer.commands.reply("flatpak", "info", stderr="error: broken", code=1)
+    assert "NOT KNOWN whether it wants new permissions" in plan("update_flatpaks").details
 
 
 def test_other_updates_than_shown_are_not_installed(computer):
@@ -389,7 +487,7 @@ def test_other_updates_than_shown_are_not_installed(computer):
     change = plan("update_flatpaks")
     computer.commands.reply(
         "flatpak", "remote-ls", "--system", "--updates",
-        stdout=f"{RAIDER}\tflathub\t{'d' * 64}\t247.8\xa0kB\n",
+        stdout=f"app/{RAIDER}\tflathub\t{'d' * 64}\t247.8\xa0kB\n",
     )  # fmt: skip
     with pytest.raises(NothingDone, match="not the same as shown"):
         change.make()
@@ -397,10 +495,18 @@ def test_other_updates_than_shown_are_not_installed(computer):
 
 
 @pytest.mark.parametrize(
-    "row", ["--force/x/y\tflathub\tabcdef12\t1", "a.b.c/x/y\tflathub\t$(id)\t1", "a.b.c/x/y"]
+    "row",
+    [
+        "app/--force/x/y\tflathub\tabcdef12\t1",
+        "app/a.b.c/x/y\tflathub\t$(id)\t1",
+        "app/a.b.c/x/y",
+        "a.b.c/x/y\tflathub\tabcdef12\t1",
+    ],
 )
 def test_an_unclear_answer_of_flatpak_updates_nothing(computer, row):
     _flatpak(computer)
+    installed = f"{RAIDER}\t{OLD}\n--force/x/y\t{OLD}\n"
+    computer.commands.reply("flatpak", "list", "--system", "--columns=ref,active", stdout=installed)
     computer.commands.reply("flatpak", "remote-ls", "--system", "--updates", stdout=f"{row}\n")
     with pytest.raises(ToolFailed, match="not clear"):
         plan("update_flatpaks")

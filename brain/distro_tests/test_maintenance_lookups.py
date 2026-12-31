@@ -56,7 +56,8 @@ def test_kernels_are_looked_for(ran, distribution):
 def test_flatpak_knows_the_columns(ran):
     assert updates.flatpak_updates() == [] and cleanup.unused_runtimes() == []
     for argv in (
-        ["remote-ls", "--user", "--updates", "--columns=ref,origin,commit,download-size"],
+        ["remote-ls", "--user", "--updates", "--all", updates.UPDATE_COLUMNS],
+        ["list", "--user", "--app", "--columns=ref"],
         ["list", "--user", "--columns=ref,active"],
         # Not asked for a place without any apps, as here.
         ["pin", "--user"],
