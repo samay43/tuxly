@@ -15,7 +15,8 @@ from .terminal import show_progress, terminal_approval
 CHARGE_WARNING = (
     "Using Claude with your own API key, from ANTHROPIC_API_KEY or from Tuxly's .env file.\n"
     "- Sent to Anthropic: your questions, the earlier messages of the chat, and what the checks "
-    "find, which can include log lines, IP addresses and file names.\n"
+    "find, which can include log lines, IP addresses and file names. This can also be Tuxly's "
+    "notes about earlier problems, and parts of the files of a project that you name.\n"
     "- Every answer is charged to your API account.\n"
     "To use your Claude login instead, remove the key from both places. To send nothing, use "
     "--offline."

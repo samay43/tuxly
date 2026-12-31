@@ -99,7 +99,8 @@ def test_an_api_key_is_used_and_the_cost_is_said_before_anything_is_sent(
     assert cli.main(["ask", "hello"]) == 0
     assert KeyBackend.key == "made-up"
     assert seen == [f"{cli.CHARGE_WARNING}\n"]
-    assert "charged to your API account" in seen[0]
+    for part in ("charged to your API account", "notes about earlier problems", "a project"):
+        assert part in seen[0]
     assert "made-up" not in seen[0]
 
 

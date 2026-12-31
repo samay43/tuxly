@@ -109,7 +109,9 @@ def _notice(model: str) -> Notice:
             Fact(
                 "What is sent to Anthropic",
                 "Your questions, the earlier messages of the chat, and what the checks find, "
-                "which can include log lines, IP addresses and file names.",
+                "which can include log lines, IP addresses and file names. This can also be "
+                "Tuxly's notes about earlier problems, and parts of the files of a project that "
+                "you name.",
             ),
             Fact(
                 "What it costs",

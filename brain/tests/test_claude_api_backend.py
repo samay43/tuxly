@@ -624,7 +624,14 @@ def test_the_notice_says_what_matters(monkeypatch):
     monkeypatch.setenv("TUXLY_API_MODEL", "claude-haiku-5-5")
     notice = ClaudeApiBackend(KEY).notice
     said = " ".join([notice.title, *(fact.text for fact in notice.facts)])
-    for part in ("charged to your Claude API account", "claude-haiku-5-5", "Your questions", "log"):
+    for part in (
+        "charged to your Claude API account",
+        "claude-haiku-5-5",
+        "Your questions",
+        "log",
+        "notes",
+        "project",
+    ):
         assert part in said
 
 
