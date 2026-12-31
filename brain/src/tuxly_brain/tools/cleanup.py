@@ -94,7 +94,7 @@ def unused_runtimes() -> list[Runtime]:
             raise ToolFailed(f"The installed Flatpaks can't be listed. {result.note}")
         for line in result.stdout.splitlines():
             fields = [field.replace("\xa0", " ").strip() for field in line.split("\t")]
-            if len(fields) != 3 or not REF.fullmatch(fields[0]):
+            if len(fields) != 3:
                 raise ToolFailed("The installed Flatpaks can't be listed: the answer is not clear.")
             rows.append((scope, *fields))
         if not any(row[0] == scope for row in rows):
@@ -112,6 +112,8 @@ def unused_runtimes() -> list[Runtime]:
         for scope, ref, _, size in rows
         # Add-ons such as org.gnome.Platform.Locale belong to a runtime and go with it.
         if ref.split("/")[0].endswith((".Platform", ".Sdk"))
+        # One with a name that can't be read stays, and doesn't keep the others from going.
+        and REF.fullmatch(ref)
         and ref not in used
         and not _is_pinned(ref, pins[scope])
     ]

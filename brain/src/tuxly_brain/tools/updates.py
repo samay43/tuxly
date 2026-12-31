@@ -337,8 +337,8 @@ class FlatpakUpdate(NamedTuple):
     remote: str
     commit: str
     size: str
-    # What Flatpak would install in its place, or empty.
-    replacement: str
+    # Why Tuxly doesn't update this one, or empty.
+    why_not: str
 
 
 def installed_refs(scope: str) -> dict[str, str]:
@@ -352,23 +352,36 @@ def installed_refs(scope: str) -> dict[str, str]:
 
 def _read_update(scope: str, entry: str, installed: Container[str]) -> FlatpakUpdate | None:
     """One entry, or None if it isn't installed: an update never brings anything else."""
-    fields = [field.replace("\xa0", " ").strip() for field in entry.split("\t")]
-    # Without the last one if it is empty.
+    # The last one can have any text in it. It is missing if it is empty.
+    fields = [field.replace("\xa0", " ").strip() for field in entry.split("\t", 4)]
     if len(fields) == 4:
         fields.append("")
     kind, _, ref = fields[0].partition("/")
     is_clear = len(fields) == 5 and kind in ("app", "runtime") and COMMIT.fullmatch(fields[2])
     if is_clear and ref not in installed:
         return None
-    if not is_clear or not REF.fullmatch(ref):
+    if not is_clear:
         raise ToolFailed("Updates of Flatpaks can't be listed: the answer is not clear.")
     _, remote, commit, size, options = fields
-    replacement = ""
-    if "eol-rebase" in options:
+    why_not = ""
+    if not REF.fullmatch(ref):
+        why_not = "Tuxly can't read its name."
+    elif "eol" in options:
+        # Whoever runs the source writes the text about the end. It can have line breaks and look
+        # like another entry, which would hide the replacement. So without one, it isn't certain.
         found = REPLACED.findall(options)
-        replacement = found[-1] if found and REF.fullmatch(found[-1]) else "an unclear name"
+        if found and REF.fullmatch(found[-1]):
+            why_not = (
+                f"It has come to its end, and Flatpak would remove it and install {found[-1]} in "
+                "its place."
+            )
+        else:
+            why_not = (
+                "It has come to its end, and it isn't certain whether Flatpak would install "
+                "another one in its place."
+            )
     size = size if size.isprintable() else "unknown size"
-    return FlatpakUpdate(scope, ref, kind == "app", remote, commit, size, replacement)
+    return FlatpakUpdate(scope, ref, kind == "app", remote, commit, size, why_not)
 
 
 def flatpak_updates() -> list[FlatpakUpdate]:
@@ -447,11 +460,11 @@ def _what_is_new(update: FlatpakUpdate, installed: set[str]) -> list[str]:
 
 
 def _left_out(update: FlatpakUpdate) -> str:
+    if not REF.fullmatch(update.ref):
+        name = update.ref if update.ref.isprintable() else ascii(update.ref)
+        return f"NOT updated here: {name}. {update.why_not}"
     command = shlex.join(["flatpak", "update", update.scope, update.ref])
-    return (
-        f"NOT updated here: {update.ref}. It has come to its end, and Flatpak would remove it and "
-        f"install {update.replacement} in its place. By hand: {command}"
-    )
+    return f"NOT updated here: {update.ref}. {update.why_not} By hand: {command}"
 
 
 def _update_commands(updates: Sequence[FlatpakUpdate]) -> list[list[str]]:
@@ -464,8 +477,8 @@ def _update_commands(updates: Sequence[FlatpakUpdate]) -> list[list[str]]:
 
 def update_flatpaks(reason: str) -> Change:
     found = flatpak_updates()
-    updates = [update for update in found if not update.replacement]
-    left_out = [_left_out(update) for update in found if update.replacement]
+    updates = [update for update in found if not update.why_not]
+    left_out = [_left_out(update) for update in found if update.why_not]
     if not updates:
         why = "\n".join(left_out) or "There are no updates for Flatpaks."
         raise NothingToDo(f"Nothing was changed. {why}")
@@ -482,7 +495,8 @@ def update_flatpaks(reason: str) -> Change:
         explanation += " IT ALSO BRINGS SOMETHING NEW: see the first lines below."
     if left_out:
         explanation += (
-            f" {len(left_out)} would be replaced by another app and are left out: see below."
+            f" LEFT OUT: {len(left_out)}, for example because another app would take its place. "
+            "See below."
         )
     explanation += (
         f" Let Tuxly stay open, because closing it can end this halfway. It is stopped after "
@@ -597,7 +611,7 @@ def _system_updates() -> str:
 
 def _flatpak_updates() -> str:
     rows = [
-        f"- {_left_out(each) if each.replacement else f'{each.ref}, {SCOPE_NAMES[each.scope]}'}"
+        f"- {_left_out(each) if each.why_not else f'{each.ref}, {SCOPE_NAMES[each.scope]}'}"
         for each in flatpak_updates()
     ]
     return "\n".join(rows) or "There are none."

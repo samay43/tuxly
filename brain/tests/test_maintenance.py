@@ -417,20 +417,47 @@ def test_an_app_that_would_be_replaced_is_left_out(computer):
     )  # fmt: skip
     change = plan("update_flatpaks")
     assert change.command == f"flatpak update --system --noninteractive {PLATFORM}"
-    assert "1 would be replaced by another app and are left out" in change.explanation
+    assert "LEFT OUT: 1, for example because another app" in change.explanation
     assert by_hand in change.details
     # Without the option, Flatpak doesn't show the end at all.
     assert computer.asked("flatpak", "remote-ls")[0][2:5] == ["--system", "--updates", "--all"]
 
 
 @pytest.mark.parametrize(
-    "end", ["\teol-rebase=app/$(id)", "\teol=x\neol-rebase=app/a.b.c/x/y", "\teol-rebase="]
+    "end",
+    [
+        "\teol-rebase=app/$(id)",
+        "\teol-rebase=",
+        "\teol=It ends.",
+        "\teol=A tab\tin it.",
+        # The text looks like another entry, so that the replacement isn't seen with this one.
+        f"\teol=x\nruntime/x.y.z/x86_64/1\tflathub\t{FRESH}\t1\teol-rebase=app/a.b.c/x86_64/1",
+    ],
 )
 def test_an_unclear_replacement_is_left_out_too(computer, end):
     _flatpak(computer, end=end)
     with pytest.raises(ToolFailed, match="NOT updated here") as error:
         plan("update_flatpaks")
-    assert "$(id)" not in str(error.value)
+    assert "$(id)" not in str(error.value) and "isn't certain" in str(error.value)
+
+
+# A real one of Flathub, with more parts than Tuxly expects in a name.
+LONG = "org.gnome.gitlab.somas.Apostrophe.Plugin.TexLive.Sources/x86_64/stable"
+
+
+def test_one_name_that_can_not_be_read_does_not_block_the_others(computer):
+    _flatpak(computer)
+    installed = f"{RAIDER}\t{OLD}\n{PLATFORM}\t{OLD}\n{LONG}\t{OLD}\n"
+    rows = f"runtime/{LONG}\tflathub\t{FRESH}\t6\xa0GB\napp/{RAIDER}\tflathub\t{FRESH}\t1\xa0kB\n"
+    reply = computer.commands.reply
+    reply("flatpak", "list", "--system", "--columns=ref,active", stdout=installed)
+    reply("flatpak", "remote-ls", "--system", "--updates", stdout=rows)
+    change = plan("update_flatpaks")
+    assert change.command == f"flatpak update --system --noninteractive {RAIDER}"
+    assert f"NOT updated here: {LONG}. Tuxly can't read its name." in change.details
+    # Nor does it keep the unused runtimes from being removed.
+    _runtimes(computer, (LONG, "", "6.3\xa0GB"))
+    assert plan("flatpak_runtimes").command.split()[-2:] == [UNUSED, SDK]
 
 
 def test_an_app_that_was_replaced_after_all_is_noticed(computer, monkeypatch):
@@ -514,7 +541,6 @@ def test_other_updates_than_shown_are_not_installed(computer):
 @pytest.mark.parametrize(
     "row",
     [
-        "app/--force/x/y\tflathub\tabcdef12\t1",
         "app/a.b.c/x/y\tflathub\t$(id)\t1",
         "app/a.b.c/x/y",
         "a.b.c/x/y\tflathub\tabcdef12\t1",
@@ -522,8 +548,6 @@ def test_other_updates_than_shown_are_not_installed(computer):
 )
 def test_an_unclear_answer_of_flatpak_updates_nothing(computer, row):
     _flatpak(computer)
-    installed = f"{RAIDER}\t{OLD}\n--force/x/y\t{OLD}\n"
-    computer.commands.reply("flatpak", "list", "--system", "--columns=ref,active", stdout=installed)
     computer.commands.reply("flatpak", "remote-ls", "--system", "--updates", stdout=f"{row}\n")
     with pytest.raises(ToolFailed, match="not clear"):
         plan("update_flatpaks")
