@@ -529,6 +529,9 @@ APPROVAL = {"type": "approval", "id": "r", "timeout_s": 600, "kind": "change",
         '{"type": "approval", "id": "r", "timeout_s": 1, "kind": "plan", "goal": "", "steps": [1]}',
         json.dumps({**APPROVAL, "step": {}}),
         json.dumps({**APPROVAL, "kind": []}),
+        # The window would try to show it as text.
+        json.dumps({**APPROVAL, "not_logged": {}}),
+        '{"type": "approval_result", "id": "r", "outcome": "done", "text": "", "not_logged": [1]}',
     ],
 )
 def test_an_event_that_can_not_be_read_cuts_the_turn_off(client, bad):
