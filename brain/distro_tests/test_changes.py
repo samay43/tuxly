@@ -239,6 +239,15 @@ def test_the_commands_of_the_root_helper(action, helper, monkeypatch, distributi
             assert _unknown_words(argv) == [], argv
 
 
+def test_dnf_knows_where_its_lists_come_from(distribution):
+    if distribution != "fedora":
+        return
+    for value, known in (("metadata", True), ("tuxly-gone", False)):
+        setting = f"--setopt=cacheonly={value}"
+        result = run_command(["dnf", "--assumeno", setting, "install", "fakeroot"], 120)
+        assert ("not allowed" not in result.stderr) is known, result
+
+
 @pytest.mark.parametrize("start", [start for start in CHANGE_HELP if start[0] not in OTHER])
 def test_a_missing_word_is_noticed(start):
     assert _unknown_words([*start, "--tuxly-gone"]) == ["--tuxly-gone"]
