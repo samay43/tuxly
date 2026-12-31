@@ -141,6 +141,9 @@ commands:
   uptime:
     description: Time since startup, and system load.
     forms: [""]
+  uname:
+    description: The version of the running kernel.
+    forms: ["-r"]
   hostnamectl:
     description: Computer name, model, firmware and operating system.
     forms: ["", "status"]
