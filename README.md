@@ -43,7 +43,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - ✅ **System overview** of your distribution, hardware and disks, next to the chat
 - ✅ **Chat history** saved on your machine, to read again, continue or delete in the window
 - ✅ **Activity log** of everything Tuxly asked you to approve: when, the exact command, your decision and what came of it
-- ✅ **[Coming from Windows](docs/guide/README.md)**, a short guide for programmers who are new to Linux
+- ✅ **[Coming from Windows](docs/guide/README.md)**, a short guide for programmers who are new to Linux, also in the window and offline
 
 ## How it works
 

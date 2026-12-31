@@ -86,7 +86,7 @@ export function Sidebar(props: SidebarProps) {
                     disabled={!connected}
                     onClick={() => {
                       setExpanded(false);
-                      if (chat.id !== current) props.onOpen(chat.id);
+                      props.onOpen(chat.id);
                     }}
                   >
                     {chat.title}

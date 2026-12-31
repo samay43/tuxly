@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { Activity, useCallback, useEffect, useState } from "react";
 import { revisionOf } from "./changes";
+import { openApproval } from "./chat";
 import { ActivityPanel } from "./components/ActivityPanel";
 import { ChangesPanel } from "./components/ChangesPanel";
 import { Chat } from "./components/Chat";
+import { Guide } from "./components/Guide";
 import { Header } from "./components/Header";
 import { Launch } from "./components/Launch";
 import { ModeToggle } from "./components/ModeToggle";
@@ -29,6 +31,7 @@ export function App() {
   const [problem, setProblem] = useState<string | null>(null);
   // Changes with each other chat, which clears the draft and moves the focus to the question box.
   const [chatKey, setChatKey] = useState(0);
+  const [reading, setReading] = useState(false);
   const finishLaunch = useCallback(() => setLaunched(true), []);
   const failed = chat.turns.findLast(({ status }) => status === "failed")?.id;
   const notice = useNotice(connection, failed);
@@ -36,15 +39,23 @@ export function App() {
   if (!launched) return <Launch brain={state} onRetry={restart} onDone={finishLaunch} />;
 
   function newChat() {
+    setReading(false);
     setProblem(null);
     chat.clear();
     setChatKey((key) => key + 1);
   }
 
   async function openChat(id: string) {
+    // It's there already, maybe behind the guide. Loading it would cut off a running answer.
+    if (id === chat.id) {
+      setReading(false);
+      return;
+    }
     setProblem(null);
     try {
-      if (await chat.open(id)) setChatKey((key) => key + 1);
+      if (!(await chat.open(id))) return;
+      setReading(false);
+      setChatKey((key) => key + 1);
     } catch (error) {
       setProblem(`The chat couldn’t be opened. ${messageOf(error)}`);
     }
@@ -65,6 +76,9 @@ export function App() {
   return (
     <div className="app">
       <Header status={state.status}>
+        <button type="button" className="guide-button" onClick={() => setReading(!reading)}>
+          {reading ? "Back to Chat" : "Guide"}
+        </button>
         <ModeToggle mode={settings.mode} onChoose={settings.chooseMode} />
       </Header>
       <div className="panels">
@@ -78,7 +92,13 @@ export function App() {
           onOpen={(id) => void openChat(id)}
           onDelete={(id) => void deleteChat(id)}
         />
-        <Chat key={chatKey} chat={chat} brain={state} notice={notice} onRestart={restart} />
+        {/* Hidden and not removed, so that a draft and the open page are still there later. */}
+        <Activity mode={reading ? "hidden" : "visible"}>
+          <Chat key={chatKey} chat={chat} brain={state} notice={notice} onRestart={restart} />
+        </Activity>
+        <Activity mode={reading ? "visible" : "hidden"}>
+          <Guide waiting={openApproval(chat.turns.at(-1)) !== undefined} />
+        </Activity>
         <aside className="side side-right" aria-label="System and activity">
           <SystemPanel connection={connection} />
           <ActivityPanel turns={chat.turns} />
