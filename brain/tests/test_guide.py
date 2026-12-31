@@ -43,7 +43,7 @@ output
 def test_all_chapters_are_there():
     assert [name[0] for name in CHAPTERS] == ["1", "2", "3", "4", "5"]
     index = (guide.GUIDE / "README.md").read_text(encoding="utf-8")
-    assert re.findall(r"\]\((\S+\.md)\)", index) == list(CHAPTERS)
+    assert re.findall(r"\]\((\S+\.md)\)", index) == [*CHAPTERS, "SOURCES.md"]
 
 
 def test_finds_the_commands():
@@ -134,6 +134,61 @@ def test_a_folder_is_only_removed_after_a_warning(name):
     if removes:
         assert "If `mkdir` says that the folder exists, stop" in before
         assert "\nrm -r -I tuxly-practice\n" in CHAPTERS[name]
+
+
+def _sources() -> dict[str, str]:
+    """The address of each source in SOURCES.md, with the rest of its row."""
+    text = (guide.GUIDE / "SOURCES.md").read_text(encoding="utf-8")
+    rows = re.findall(r"^\| \[[^]]+\]\((https://[^)]+)\)(.*)$", text, re.MULTILINE)
+    header = re.findall(r"^\| (?!Source |---).*$", text, re.MULTILINE)
+    assert len(rows) == len(header), "Every row must start with a link to the source."
+    return dict(rows)
+
+
+def _source_of(link: str) -> list[str]:
+    return [source for source in _sources() if f"{link.rstrip('/')}/".startswith(source)]
+
+
+def test_every_source_has_a_credit_and_a_licence():
+    for source, row in _sources().items():
+        # Without the slash, "https://example.org" would also cover "https://example.org.evil".
+        assert source.endswith("/")
+        credit, licence = guide.cells(row)[-2:]
+        assert credit
+        assert re.search(r"\]\(https://\S+\)", licence), f"{source}: where does it say so?"
+
+
+def _links(markdown: str) -> list[str]:
+    """Every web address outside code, in whatever way Markdown lets someone write it."""
+    text = re.sub(r"^```.*?^```$|`[^`\n]+`", "", markdown, flags=re.MULTILINE | re.DOTALL)
+    found = re.findall(r"(?:https?://|\bwww\.)[^\s<>()\[\]\"|]+", text, re.IGNORECASE)
+    return [link.rstrip(".,;:!?'*_") for link in found]
+
+
+def test_finds_every_kind_of_link():
+    markdown = """\
+[a](https://a.org/x) [b](<https://b.org>) [c][1] <https://c.org> and https://d.org/y. "http://e.org"
+www.f.org [g](https://g.org "title") `https://code.org`
+
+[1]: https://h.org
+
+```bash
+curl https://block.org
+```
+"""
+    links = [link.partition(".org")[0][-1] for link in _links(markdown)]
+    assert links == ["a", "b", "c", "d", "e", "f", "g", "h"]
+
+
+@pytest.mark.parametrize("name", ["README.md", *CHAPTERS])
+def test_every_link_is_a_listed_source(name):
+    links = _links((guide.GUIDE / name).read_text(encoding="utf-8"))
+    assert [link for link in links if len(_source_of(link)) != 1] == []
+
+
+def test_every_source_is_used():
+    links = _links("\n".join(CHAPTERS.values()))
+    assert _sources().keys() - {source for link in links for source in _source_of(link)} == set()
 
 
 def test_exceptions_are_still_needed():
