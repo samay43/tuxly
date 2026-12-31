@@ -4,6 +4,7 @@ import json
 import platform
 import re
 import shutil
+from collections.abc import Sequence
 from typing import Any, NamedTuple
 
 from .base import (
@@ -17,6 +18,7 @@ from .base import (
     ToolInputError,
 )
 from .changing import REASON, check_reason, shorten
+from .kernels import guard_kernels
 from .root_helper import ask_helper
 from .runner import SEARCH_PATH, run_command
 from .scan import human_size
@@ -146,13 +148,28 @@ def _dnf_removed(columns: list[str]) -> Removed:
     return Removed(name, f"{rest[1]}.{rest[0]}" if len(rest) > 1 else "")
 
 
-def preview(manager: str, operation: str, packages: list[str]) -> Preview:
+class NothingToDo(ToolFailed):
+    """The package manager has nothing to change."""
+
+
+def as_changes(plan: Preview) -> list[str]:
+    """The plan as the root helper writes it, which makes only exactly this."""
+    return [
+        *(f"+ {package.name} {package.version}" for package in plan.incoming),
+        *(f"- {package.name} {package.version}" for package in plan.removed),
+    ]
+
+
+def preview(
+    manager: str,
+    operation: str,
+    packages: Sequence[str] = (),
+    options: Sequence[str] = (),
+    timeout: int = PREVIEW_TIMEOUT,
+) -> Preview:
     """Ask the package manager what would happen."""
-    if manager == "dnf":
-        argv = ["dnf", "--assumeno", operation, *packages]
-    else:
-        argv = ["apt-get", "--simulate", operation, *packages]
-    result = run_command(argv, PREVIEW_TIMEOUT)
+    argv = ["dnf", "--assumeno"] if manager == "dnf" else ["apt-get", "--simulate"]
+    result = run_command([*argv, operation, *options, *packages], timeout)
     if result.returncode is None:
         raise ToolFailed(f"Nothing was changed. {result.note}")
     output = f"{result.stdout}\n{result.stderr}"
@@ -195,7 +212,8 @@ def preview(manager: str, operation: str, packages: list[str]) -> Preview:
         removed = [Removed(name, "".join(rest[:1]).strip("[]")) for _, name, *rest in gone]
         incoming = [Incoming(*found) for found in APT_INCOMING.findall(output)]
     if not changes:
-        raise ToolFailed(f"Nothing was changed. {shorten(output.strip())}")
+        problem = NothingToDo if result.returncode == 0 else ToolFailed
+        raise problem(f"Nothing was changed. {shorten(output.strip())}")
     if manager != "dnf" and incoming:
         rows = [f"  {name} {version} from {source}" for name, version, source in incoming]
         plan = "\n".join([plan, "Versions and sources:", *rows, _apt_sizes(incoming)])
@@ -222,7 +240,7 @@ def is_own(source: str) -> bool | None:
     return any(part.partition(":")[0].strip() in own for part in source.split(","))
 
 
-def _where_from(manager: str, incoming: list[Incoming]) -> str:
+def where_from(manager: str, incoming: list[Incoming]) -> str:
     """A sentence about where the packages come from."""
     others: dict[str, set[str]] = {}
     for package in incoming:
@@ -231,7 +249,7 @@ def _where_from(manager: str, incoming: list[Incoming]) -> str:
     if others:
         # In quotes, because whoever runs a source for apt writes its label.
         listed = "; ".join(
-            f"{json.dumps(source[:MAX_LABEL])} ({_some(names)})" for source, names in others.items()
+            f"{json.dumps(source[:MAX_LABEL])} ({some(names)})" for source, names in others.items()
         )
         return (
             f"NOT everything is from {distribution()} itself. From a source added later: {listed}."
@@ -249,12 +267,14 @@ def system_packages(operation: str, packages: list[str], reason: str) -> Change:
     packages = check_names(packages)
     reason = check_reason(reason)
     manager = package_manager()
-    plan, removed, incoming = preview(manager, operation, packages)
+    planned = preview(manager, operation, packages)
+    guard_kernels(manager, as_changes(planned))
+    plan, removed, incoming = planned
 
     names = ", ".join(packages)
     if operation == "install":
         explanation = f"Installs {names} from the repositories set up on this computer."
-        if source := _where_from(manager, incoming):
+        if source := where_from(manager, incoming):
             explanation += f" {source}"
         risk = "low"
         if removed:
@@ -375,7 +395,7 @@ def _check(
         raise NotConfirmed(f"This is {state} installed: {', '.join(wrong)}.")
 
 
-def _check_plan(removed: list[Removed], incoming: list[Incoming], now: Installed) -> None:
+def check_plan(removed: list[Removed], incoming: list[Incoming], now: Installed) -> None:
     """Did everything happen that the package manager planned, and that the user approved?"""
     missing = {package.name for package in incoming if package.name not in now}
     other = {
@@ -390,11 +410,11 @@ def _check_plan(removed: list[Removed], incoming: list[Incoming], now: Installed
     }
     problems = []
     if missing:
-        problems.append(f"This is not installed: {_some(missing)}.")
+        problems.append(f"This is not installed: {some(missing)}.")
     if other:
-        problems.append(f"This is not the planned version: {_some(other)}.")
+        problems.append(f"This is not the planned version: {some(other)}.")
     if left:
-        problems.append(f"This is still installed: {_some(left)}.")
+        problems.append(f"This is still installed: {some(left)}.")
     if problems:
         raise NotConfirmed(" ".join(problems))
 
@@ -412,12 +432,12 @@ def _confirm(
     except ToolFailed as error:
         return f"NOT CHECKED: the package manager reported no error, but {error}"
     try:
-        _check_plan(removed, incoming, now)
+        check_plan(removed, incoming, now)
         _check(operation, packages, now, before, {})
     except NotConfirmed as error:
         raise NotConfirmed(f"The package manager reported no error, but {error}") from None
     if operation == "remove":
-        return f"Checked: no longer installed: {_some({package.name for package in removed})}."
+        return f"Checked: no longer installed: {some({package.name for package in removed})}."
     stand_ins = _stand_ins(packages, now)
     found = [each for name in packages for each in sorted(stand_ins.get(name, {name}))]
     states = [
@@ -428,7 +448,7 @@ def _confirm(
     return f"Checked: installed now: {'; '.join(states)}."
 
 
-def _some(names: set[str]) -> str:
+def some(names: set[str]) -> str:
     """For reading only. In a command, a part of the names would be wrong."""
     listed = sorted(names)
     more = len(listed) - MAX_SHOWN
@@ -457,9 +477,9 @@ def _changed(operation: str, packages: list[str]) -> Effect:
             parts.append(f"run `sudo {manager} install {' '.join(sorted(gone))}`")
         # Not in a command, because something else could have installed or updated them too.
         if new - asked:
-            parts.append(f"these are new too, and can stay: {_some(new - asked)}")
+            parts.append(f"these are new too, and can stay: {some(new - asked)}")
         if updated:
-            parts.append(f"these were updated, which can't be undone here: {_some(updated)}")
+            parts.append(f"these were updated, which can't be undone here: {some(updated)}")
         return "; ".join(parts)
 
     if not install:
