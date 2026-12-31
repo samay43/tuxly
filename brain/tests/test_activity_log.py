@@ -28,6 +28,7 @@ from test_plans import (
 
 from tuxly_brain import activity, cli, server
 from tuxly_brain.backends import Backend, Done
+from tuxly_brain.backends.base import Fact, Notice
 from tuxly_brain.tools import (
     STEP_TOOLS,
     TOOLS,
@@ -975,3 +976,36 @@ def test_the_window_hears_that_a_change_is_not_logged(home, tool):
     [result] = [event for event in events if event["type"] == "approval_result"]
     assert "can't be used" in asked["not_logged"] and "can't be used" in result["not_logged"]
     assert result["outcome"] == "done" and result["text"] == "Fine."
+
+
+def test_a_question_before_the_notice_is_confirmed_leaves_nothing_in_the_log(home, tool):
+    """It is refused before the model is asked, so nothing can be proposed, asked or changed."""
+
+    class Changing(Backend):
+        async def _events(self, request):
+            yield Done((await request.run_tool("touch", {})).text)
+
+    def ask(websocket, last):
+        websocket.send_json({"type": "ask", "question": "x", "chat": "a"})
+        types = []
+        while last not in types:
+            event = websocket.receive_json()
+            types.append(event["type"])
+            if event["type"] == "approval":
+                decision = {"type": "decision", "id": event["id"], "approved": True}
+                websocket.send_json(decision)
+        return types
+
+    backend = Changing()
+    backend.notice = Notice("It costs money", (Fact("How much", "A lot"),))
+    with (
+        TestClient(server.create_app(backend, TOKEN), headers=AUTH) as client,
+        client.websocket_connect(f"/chat?token={TOKEN}") as websocket,
+    ):
+        assert ask(websocket, "rejected") == ["rejected"]
+        assert not tool.made and not log_path().exists()
+        assert client.get("/activity").json() == {"actions": []}
+
+        client.post(f"/notice/{backend.notice.id}")
+        assert "approval" in ask(websocket, "done")
+    assert tool.made == [1] and only().state == "done"
