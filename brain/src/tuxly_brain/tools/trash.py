@@ -72,7 +72,8 @@ def _mounts() -> list[Path]:
     else tells it from an ordinary folder. Deleting that one would delete the real files.
     """
     try:
-        lines = MOUNTS.read_text(encoding="utf-8", errors="surrogateescape").split("\n")
+        # As bytes, because reading it as text would turn a carriage return into the end of a line.
+        lines = os.fsdecode(MOUNTS.read_bytes()).split("\n")
         # The kernel writes a space as \040, for example.
         places = [
             Path(re.sub(r"\\([0-7]{3})", lambda code: chr(int(code[1], 8)), line.split(" ")[4]))

@@ -827,21 +827,25 @@ def _mounted(tmp_path, monkeypatch, *places):
         place = str(place).replace(" ", "\\040")
         lines.append(f"99 68 0:35 /home/sam/Documents {place} rw shared:1 - btrfs /dev/x rw")
     file = tmp_path / "mountinfo"
-    file.write_text("".join(f"{line}\n" for line in lines))
+    file.write_bytes("".join(f"{line}\n" for line in lines).encode())
     monkeypatch.setattr(trash, "MOUNTS", file)
 
 
-def test_a_folder_that_is_mounted_in_the_trash_is_left_alone(computer, bin_, tmp_path, monkeypatch):
+# The kernel writes a space as a code, but not a carriage return.
+@pytest.mark.parametrize("folder", ["old system", "old\rsystem"])
+def test_a_folder_that_is_mounted_in_the_trash_is_left_alone(
+    computer, bin_, tmp_path, monkeypatch, folder
+):
     """Of the same drive, so that nothing else tells it from an ordinary one."""
-    _file(bin_ / "files/old system/home/real", 10)
-    _mounted(tmp_path, monkeypatch, bin_ / "files/old system/home")
+    _file(bin_ / f"files/{folder}/home/real", 10)
+    _mounted(tmp_path, monkeypatch, bin_ / f"files/{folder}/home")
     change = plan("trash")
     why = "another folder or drive is mounted in it"
     assert f"Left alone: 1 item ({why})" in change.explanation
     assert "Deletes 3 items" in change.explanation
-    assert change.details.endswith(f"files/old system/home': {why}")
+    assert change.details.endswith(f": {why}") and "system/home" in change.details
     change.make()
-    assert (bin_ / "files/old system/home/real").exists()
+    assert (bin_ / f"files/{folder}/home/real").exists()
     with pytest.raises(ToolFailed, match=r"leaves alone.*1 item \(another folder.*Files app"):
         plan("trash")
 
