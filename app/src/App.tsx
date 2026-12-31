@@ -39,6 +39,11 @@ export function App() {
   }
 
   async function openChat(id: string) {
+    // It's there already, maybe behind the guide. Loading it would cut off a running answer.
+    if (id === chat.id) {
+      setReading(false);
+      return;
+    }
     setProblem(null);
     try {
       if (!(await chat.open(id))) return;
