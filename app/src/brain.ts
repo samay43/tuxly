@@ -135,6 +135,10 @@ export interface LoggedAction {
 }
 
 export type BrainEvent =
+  /** The question is saved, and the answer will be too. */
+  | { type: "saved" }
+  /** Something of this answer couldn't be saved. The answer itself goes on. */
+  | { type: "not_saved"; message: string }
   | { type: "text"; text: string }
   | { type: "tool_start"; id: string; name: string; label: string; makes_changes: boolean }
   | {
@@ -184,15 +188,24 @@ function send(connection: Connection, path: string, options: RequestInit): Promi
   });
 }
 
-async function get<T>(connection: Connection, path: string, signal: AbortSignal): Promise<T> {
-  const response = await send(connection, path, { signal });
-  if (!response.ok) throw new Error(`${path} answered with status ${response.status}`);
+async function request<T>(
+  connection: Connection,
+  path: string,
+  timeoutMs: number,
+  method: "GET" | "DELETE" = "GET",
+): Promise<T> {
+  const response = await send(connection, path, { method, signal: AbortSignal.timeout(timeoutMs) });
+  if (!response.ok) {
+    // For some problems the brain has a text for the user.
+    const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(error ?? `${path} answered with status ${response.status}`);
+  }
   return (await response.json()) as T;
 }
 
 export async function isHealthy(connection: Connection): Promise<boolean> {
   try {
-    const health = await get<{ status: string }>(connection, "/health", AbortSignal.timeout(5000));
+    const health = await request<{ status: string }>(connection, "/health", 5000);
     return health.status === "ok";
   } catch {
     return false;
@@ -200,7 +213,36 @@ export async function isHealthy(connection: Connection): Promise<boolean> {
 }
 
 export function fetchSystem(connection: Connection): Promise<SystemInfo> {
-  return get(connection, "/system", AbortSignal.timeout(20_000));
+  return request(connection, "/system", 20_000);
+}
+
+export interface ChatSummary {
+  id: string;
+  title: string;
+  /** When the last question was asked, in ISO 8601. */
+  updated_at: string;
+}
+
+/** Without an event that ends it, the answer was cut off or is still being given elsewhere. */
+export interface SavedTurn {
+  id: number;
+  question: string;
+  events: BrainEvent[];
+}
+
+/** The newest first. */
+export async function fetchChats(connection: Connection): Promise<ChatSummary[]> {
+  return (await request<{ chats: ChatSummary[] }>(connection, "/chats", 10_000)).chats;
+}
+
+export async function fetchChat(connection: Connection, id: string): Promise<SavedTurn[]> {
+  return (await request<{ turns: SavedTurn[] }>(connection, `/chats/${id}`, 10_000)).turns;
+}
+
+/** Returns what the user should know, if the chat is gone but something else went wrong. */
+export async function deleteChat(connection: Connection, id: string): Promise<string | null> {
+  const path = `/chats/${id}`;
+  return (await request<{ problem: string | null }>(connection, path, 20_000, "DELETE")).problem;
 }
 
 /** The last changes, newest first. Rejects with a text for the user. */
@@ -247,12 +289,14 @@ export interface Answer {
 
 /**
  * Asks one question on its own WebSocket. The brain remembers what was said before with the same
- * `chat`, which can be any ID. `onEvent` always ends with exactly one `done`, `error`
+ * `chat`, which can be any ID. `saved` says that this chat was saved before, so that the brain
+ * refuses if it was deleted, instead of starting it again without what is on screen. `onEvent` always ends with exactly one `done`, `error`
  * or `stopped`, unless the answer is abandoned.
  */
 export function ask(
   connection: Connection,
   chat: string,
+  saved: boolean,
   question: string,
   onEvent: (event: BrainEvent) => void,
 ): Answer {
@@ -268,7 +312,7 @@ export function ask(
     socket.close();
   }
 
-  socket.onopen = () => socket.send(JSON.stringify({ type: "ask", question, chat }));
+  socket.onopen = () => socket.send(JSON.stringify({ type: "ask", question, chat, saved }));
   socket.onmessage = (message: MessageEvent<string>) => {
     if (over) return;
     const event = JSON.parse(message.data) as BrainEvent;

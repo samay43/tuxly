@@ -25,6 +25,7 @@ const OUTCOMES: Record<Decided, { icon: "spinner" | "check" | "cross" | "dash" |
   denied: { icon: "dash", text: "Denied. Nothing was changed." },
   expired: { icon: "dash", text: "Expired without an answer. Nothing was changed." },
   stopped: { icon: "dash", text: "The answer ended before you decided. Nothing was changed." },
+  lost: { icon: "warning", text: "It isn’t known what came of this, because it wasn’t saved." },
 };
 
 function Outcome({ approval, needsRoot }: { approval: Approval; needsRoot: boolean }) {
@@ -132,6 +133,7 @@ export function ApprovalCard({ approval, goal, onDecide }: ApprovalCardProps) {
   const needsRoot = request.kind === "change" && request.needs_root;
   // A plan that was started has its own words for how it goes.
   const started = isPlan && ["making", "done", "partial"].includes(status);
+  const showSteps = started || status === "lost";
   const titleId = useId();
   const [armed, setArmed] = useState(false);
 
@@ -154,7 +156,7 @@ export function ApprovalCard({ approval, goal, onDecide }: ApprovalCardProps) {
       body = waiting ? (
         <PlanProposal plan={request} />
       ) : (
-        <PlanProgressList plan={request} steps={started ? approval.steps : undefined} />
+        <PlanProgressList plan={request} steps={showSteps ? approval.steps : undefined} />
       );
       break;
   }

@@ -37,11 +37,15 @@ class FakeCommands:
 
 
 @pytest.fixture(autouse=True)
-def memory_folder(tmp_path, monkeypatch):
-    """Keep every test away from the real memory."""
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    monkeypatch.setattr("tuxly_brain.tools.activity_log.Recording.behind", set())
-    return tmp_path / "data" / "tuxly"
+def memory_folder(tmp_path):
+    """Keep every test away from the real memory, chats and activity log.
+
+    With its own patch, so that `monkeypatch.undo()` in a test can't end that.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+        patch.setattr("tuxly_brain.tools.activity_log.Recording.behind", set())
+        yield tmp_path / "data" / "tuxly"
 
 
 @pytest.fixture

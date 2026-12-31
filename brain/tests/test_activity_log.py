@@ -10,6 +10,7 @@ import sys
 import threading
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -836,7 +837,9 @@ def test_a_broken_log_is_an_error_and_no_traceback(capsys):
 
 @pytest.fixture
 def client(home):
-    with TestClient(server.create_app(object(), TOKEN), headers=AUTH) as client:
+    with TestClient(
+        server.create_app(SimpleNamespace(remembered=str), TOKEN), headers=AUTH
+    ) as client:
         yield client
 
 

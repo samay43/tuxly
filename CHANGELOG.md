@@ -7,6 +7,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 ### Added
 
 - Activity log: Tuxly notes every change it asks about, with the time, the exact command, your decision and what came of it, also for each step of a plan. It says so when the end of a change is not known, and tells you when something can't be noted. Text that looks like a secret and the content of files are left out. `tuxly activity show` lists everything, and `tuxly activity export` writes it to a text file.
+- Saved chats: the window lists your earlier chats, and you can read them again, continue or delete them. They are kept in a file on your computer that only you can read. Deleting a chat also removes its text from that file.
 - "Coming from Windows", a guide with five short chapters for programmers who are new to Linux: files, the terminal, installing software, permissions and dev tools. Its commands are run on Fedora and Ubuntu for every change.
 - Fix common hardware problems, each time after approval: turn Wi-Fi or Bluetooth on, reconnect the network or a paired Bluetooth device, restart the sound, network or Bluetooth service, choose the sound device, unmute, and use a monitor's recommended resolution (GNOME only). Tuxly checks afterwards whether it helped, and says beforehand when a fix interrupts the network.
 - Checks for sound, displays, Bluetooth and drivers. They name devices without a driver, and the package of your distribution that has missing firmware.
