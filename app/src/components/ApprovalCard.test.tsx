@@ -89,10 +89,11 @@ test.each<[ApprovalStatus, string]>([
   ["waiting", "Tuxly wants to read something"],
   ["making", "Reading…"],
   ["done", "It was read, and nothing was changed"],
-  ["unknown", "cut off. Nothing was changed"],
+  ["unknown", "cut off, so there is no result"],
   ["denied", "Denied. Nothing was read"],
   ["expired", "Expired without an answer. Nothing was read"],
   ["stopped", "ended before you decided. Nothing was read"],
+  ["lost", "It isn’t known whether this was read"],
 ])("reading something is not called a change: %s", (status, text) => {
   const html = render(status, { only_reads: true, needs_root: true });
   expect(html).toContain(text);

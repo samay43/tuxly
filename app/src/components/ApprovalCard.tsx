@@ -32,10 +32,11 @@ const OUTCOMES: Record<Decided, { icon: "spinner" | "check" | "cross" | "dash" |
 const READING_OUTCOMES: Partial<Record<Decided, string>> = {
   making: "Approved. Reading…",
   done: "Approved. It was read, and nothing was changed.",
-  unknown: "Approved, but cut off. Nothing was changed.",
+  unknown: "Approved, but cut off, so there is no result.",
   denied: "Denied. Nothing was read.",
   expired: "Expired without an answer. Nothing was read.",
   stopped: "The answer ended before you decided. Nothing was read.",
+  lost: "It isn’t known whether this was read, because it wasn’t saved.",
 };
 
 interface OutcomeProps {

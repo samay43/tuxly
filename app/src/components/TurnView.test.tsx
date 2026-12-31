@@ -42,8 +42,10 @@ test("the error agrees with a card that doesn't know how the change ended", () =
 });
 
 test("reading something twice does no harm, so there is nothing to check first", () => {
-  const html = render("unknown", true);
-  expect(html).toContain("Try Again");
-  expect(html).not.toContain("Before you try again");
-  expect(html).not.toContain("made twice");
+  for (const status of ["unknown", "lost"] as const) {
+    const html = render(status, true);
+    expect(html).toContain("Try Again");
+    expect(html).not.toContain("Before you try again");
+    expect(html).not.toContain("made twice");
+  }
 });

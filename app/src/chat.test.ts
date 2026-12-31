@@ -4,6 +4,7 @@ import {
   type ApprovalStatus,
   chatReducer,
   commandOf,
+  hasUnknownChange,
   openApproval,
   type ToolRun,
   type Turn,
@@ -282,4 +283,23 @@ test("a problem with saving is kept apart from the answer", () => {
     answer: "Ok.",
   });
   expect(turn).toMatchObject({ status: "done", text: "Ok.", saved: true, notSaved: "Disk full." });
+});
+
+test("a reading in a reopened chat is still a reading, however it was cut off", () => {
+  const reading = { ...REQUEST, only_reads: true } as BrainEvent;
+  const denied: BrainEvent = { type: "approval_end", id: "r1", outcome: "denied" };
+  const cases: [BrainEvent[], ApprovalStatus][] = [
+    [[reading], "lost"],
+    [[reading, { type: "stopped" }], "stopped"],
+    [[reading, denied], "denied"],
+    [[reading, APPROVED], "unknown"],
+    [[reading, APPROVED, MADE], "done"],
+  ];
+  for (const [events, status] of cases) {
+    const turn = reopen(...events);
+    expect(turn.approvals[0]).toMatchObject({ status, request: { only_reads: true } });
+    expect(hasUnknownChange(turn)).toBe(false);
+  }
+  expect(hasUnknownChange(reopen(REQUEST))).toBe(true);
+  expect(hasUnknownChange(reopen(REQUEST, APPROVED))).toBe(true);
 });
