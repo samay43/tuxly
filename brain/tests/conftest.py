@@ -40,6 +40,7 @@ class FakeCommands:
 def memory_folder(tmp_path, monkeypatch):
     """Keep every test away from the real memory."""
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr("tuxly_brain.tools.activity_log.Recording.behind", set())
     return tmp_path / "data" / "tuxly"
 
 

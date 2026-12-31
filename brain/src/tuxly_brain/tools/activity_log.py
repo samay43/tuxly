@@ -15,7 +15,7 @@ from contextlib import closing, contextmanager
 from dataclasses import astuple, dataclass, field, fields, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import ClassVar, Literal
 
 from .base import Change, Plan
 from .memory_store import memory_path
@@ -70,6 +70,13 @@ Status = Literal[
 ]
 
 
+# Here it is certain that this entry changed nothing.
+NOTHING_CHANGED = ("waiting", "asking", "declined", "stopped")
+LOOK_FIRST = (
+    "It is not certain what Tuxly did here, so look first whether there is anything to undo."
+)
+
+
 class ActivityLogError(Exception):
     """The log can't be used. The message is written for the user."""
 
@@ -122,7 +129,8 @@ class Entry:
     `nothing_done` means that a failed change certainly changed nothing, and `stopped` that the
     answer was stopped while the change was being made. For a step, `confirmed` is what the check
     came to, if there was one, and `found` says what it found. `old_version` is a file that can be
-    put back.
+    put back. `undo` says how to undo it if it was made. Whether it was is only in the status, so
+    use `Action.undo` instead.
     """
 
     tool: str
@@ -266,6 +274,14 @@ class Action:
     state: str
     steps: tuple["Action", ...] = ()
 
+    @property
+    def undo(self) -> str:
+        """How to undo it. Unless it is certain that Tuxly made it, the text says so first."""
+        undo = self.entry.undo
+        if not undo or self.state == "done":
+            return undo
+        return f"{LOOK_FIRST} {undo[:1].upper()}{undo[1:]}"
+
 
 def _state(entry: Entry, plan: Entry | None) -> str:
     alive = _is_running(entry.process)
@@ -329,9 +345,12 @@ def _entry(row: tuple[object, ...]) -> Entry:
 class Recording:
     """A change, or a plan with its steps, while it happens.
 
-    What is known is set at once, and `save` writes all of it from whatever thread. So it doesn't
-    matter if two of them overtake each other.
+    What is known is set at once, and `save` writes all of it from whatever thread. Writing can
+    wait for another program, and has a lock of its own, so that setting something never waits.
     """
+
+    # Those whose end is missing in the log. They are saved with the next one that can be.
+    behind: ClassVar[set["Recording"]] = set()
 
     def __init__(self, entries: Sequence[Entry]) -> None:
         self.entries = list(entries)
@@ -339,13 +358,26 @@ class Recording:
         self.problem = ""
         # Is any of this in the log? Then the log would be wrong without what follows.
         self.is_in_log = False
+        # Held only for a moment, because stopping needs it too.
         self.lock = threading.RLock()
+        self.writing = threading.Lock()
 
     def save(self) -> bool:
         """Never raises, because a problem with the log must not hide what happened."""
-        with self.lock:
+        if not self._write():
+            return False
+        for other in list(Recording.behind):
+            if not other._write():
+                break
+        return True
+
+    def _write(self) -> bool:
+        with self.writing:
+            # Copied only now, so that nothing older is written after something newer.
+            with self.lock:
+                entries = list(self.entries)
             try:
-                _save(self.entries)
+                _save(entries)
             except ActivityLogError as error:
                 self.problem = str(error)
             except Exception:
@@ -354,7 +386,11 @@ class Recording:
             else:
                 self.problem = ""
                 self.is_in_log = True
-            return not self.problem
+                Recording.behind.discard(self)
+                return True
+            if self.is_in_log:
+                Recording.behind.add(self)
+            return False
 
 
 class Recorded:
@@ -370,7 +406,11 @@ class Recorded:
 
     def set(self, **values: object) -> None:
         with self.recording.lock:
-            self.recording.entries[self.index] = replace(self.entry, **values)  # type: ignore[arg-type]
+            entry = replace(self.entry, **values)  # type: ignore[arg-type]
+            if entry.nothing_done or entry.status in NOTHING_CHANGED:
+                # Whoever sets it, and in whatever order: what is there now is the user's own.
+                entry = replace(entry, undo="", old_version="")
+            self.recording.entries[self.index] = entry
 
     def ask(self, change: Change) -> None:
         self.set(

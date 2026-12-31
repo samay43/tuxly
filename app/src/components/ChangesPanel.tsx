@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import {
   type Connection,
   type ExportFolder,
@@ -91,7 +91,13 @@ function ExportForm({ connection }: { connection: Connection }) {
   const [folder, setFolder] = useState<ExportFolder>("home");
   const [writing, setWriting] = useState(false);
   const [result, setResult] = useState("");
+  const shown = useRef<HTMLParagraphElement>(null);
   const id = useId();
+
+  // In a narrow window, it would appear below what can be seen.
+  useEffect(() => {
+    if (result) shown.current?.scrollIntoView({ block: "nearest" });
+  }, [result]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -132,7 +138,7 @@ function ExportForm({ connection }: { connection: Connection }) {
         <button type="submit" className="change-button">
           Export
         </button>
-        <p className="change-result" aria-live="polite">
+        <p ref={shown} className="change-result" aria-live="polite">
           {revealHidden(result)}
         </p>
       </form>

@@ -551,6 +551,9 @@ async def run(
         raise
     finally:
         # Also when the user stops the answer or something crashes: what was done stays done.
+        if current is not None and log.entries[current.number].status == "stopped":
+            # The yes was there, but the change was never started.
+            current.state = "waiting"
         record.save()
         if current is not None:
             _log_check(current, Recorded(log, current.number))

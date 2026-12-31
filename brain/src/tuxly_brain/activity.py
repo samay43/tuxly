@@ -95,7 +95,7 @@ def _facts(action: Action) -> Iterable[tuple[str, str]]:
         yield "What changes", f"{entry.lines_left_out} lines were shown to you. They are not saved."
     yield "What the tool reported", entry.result
     yield "What the check found", entry.found
-    yield "Undo", entry.undo
+    yield "Undo", action.undo
     yield "Old version", entry.old_version
 
 
@@ -235,6 +235,7 @@ def _as_json(action: Action) -> dict[str, Any]:
         "kind": kind,
         "state": action.state,
         "summary": describe_state(action),
+        "undo": action.undo,
         "steps": list(map(_as_json, action.steps)),
     }
 

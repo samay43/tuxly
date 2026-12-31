@@ -360,6 +360,137 @@ def test_a_plan_that_is_stopped_while_a_step_asks(system, home):  # noqa: F811
     assert not (home / "dev").exists()
 
 
+# An undo that would take away something of the user's
+
+
+@pytest.mark.parametrize(
+    ("error", "state", "words"),
+    [
+        (NothingDone("It is there already."), "failed", None),
+        (ToolRefused("It is there already."), "failed", None),
+        (ToolFailed("It broke."), "failed", "It is not certain"),
+        (RuntimeError(), "unknown", "It is not certain"),
+        (None, "done", "To undo it, if needed: delete the folder ~/dev"),
+    ],
+)
+def test_the_undo_after_a_stop_during_a_step(
+    system,  # noqa: F811
+    home,
+    monkeypatch,
+    client,
+    error,
+    state,
+    words,
+):
+    """The folder is there at the end in every case, but it is not always Tuxly's."""
+    started, go_on = threading.Event(), threading.Event()
+    create = TOOLS["create_folder"]
+
+    def plan(**arguments):
+        def make():
+            started.set()
+            assert go_on.wait(5)
+            (home / "dev").mkdir()
+            if error:
+                raise error
+            return "Fine."
+
+        return replace(create.plan(**arguments), make=make)
+
+    monkeypatch.setitem(TOOLS, "create_folder", replace(create, plan=plan))
+    seen = []
+
+    async def stop():
+        goal = {"goal": "x", "steps": [FOLDER, LAST]}
+        task = asyncio.create_task(use_tool("run_plan", goal, User().approve))
+        await asyncio.to_thread(started.wait, 5)
+        task.cancel()
+        await asyncio.wait([task])
+        seen.append((await asyncio.to_thread(only)).steps[0])
+        go_on.set()
+
+    asyncio.run(stop())
+    assert seen[0].state == "running" and seen[0].undo.startswith("It is not certain")
+    entry = only().steps[0]
+    assert entry.state == state
+    [plan] = client.get("/activity").json()["actions"]
+    assert plan["steps"][0]["undo"] == entry.undo
+    text = activity.as_text(load())
+    if words:
+        assert entry.undo.startswith(words) and "delete the folder ~/dev" in entry.undo
+        assert f"Undo: {words}" in text
+    else:
+        assert "Nothing was changed" in activity.describe_state(entry)
+        assert entry.undo == entry.entry.undo == "" and "Undo" not in text
+
+
+def test_no_undo_if_the_stop_came_before_the_start(system, home, monkeypatch):  # noqa: F811
+    """The yes to the second step is there, but its change has not begun yet."""
+    begin = Recorded.begin
+    monkeypatch.setattr(
+        Recorded, "begin", lambda self: self.index != 2 and begin(self) or self.stop()
+    )
+    tasks = []
+
+    async def stop():
+        async def approve(shown):
+            if isinstance(shown, Change) and "last" in shown.command:
+                asyncio.get_running_loop().call_soon(tasks[0].cancel)
+            return True
+
+        goal = {"goal": "x", "steps": [FOLDER, LAST]}
+        tasks.append(asyncio.create_task(use_tool("run_plan", goal, approve)))
+        await asyncio.wait(tasks)
+
+    asyncio.run(stop())
+    first, second = only().steps
+    assert first.undo and second.state == "stopped" and second.undo == ""
+    [note] = memory_store.list_notes()
+    assert "Not started: create the folder ~/last" in note.solution
+
+
+@pytest.mark.parametrize("status", ["waiting", "asking", "declined", "stopped"])
+def test_an_entry_that_changed_nothing_never_has_an_undo(status):
+    recorded = record_change("touch")
+    recorded.set(status="started", undo="delete it", old_version="/a")
+    recorded.set(status=status)
+    assert recorded.entry.undo == recorded.entry.old_version == ""
+    recorded.set(undo="delete it", old_version="/a")
+    assert recorded.entry.undo == recorded.entry.old_version == ""
+
+
+# Stopping
+
+
+def test_saving_never_holds_up_a_stop_and_keeps_the_order(monkeypatch):
+    """Another program can keep the log busy, and stopping happens where the whole server runs."""
+    writing, go_on = threading.Event(), threading.Event()
+    written = []
+
+    def save(entries):
+        written.append(entries[0])
+        writing.set()
+        assert go_on.wait(5)
+
+    monkeypatch.setattr("tuxly_brain.tools.activity_log._save", save)
+    recorded = record_change("touch")
+    recorded.begin()
+    savers = [threading.Thread(target=recorded.recording.save) for _ in range(2)]
+    savers[0].start()
+    assert writing.wait(5)
+    savers[1].start()
+    # Time for the second one to do something wrong.
+    savers[1].join(0.1)
+    stopping = threading.Thread(target=recorded.stop)
+    stopping.start()
+    stopping.join(2)
+    assert not stopping.is_alive() and len(written) == 1
+    go_on.set()
+    for thread in (*savers, stopping):
+        thread.join(5)
+    assert [entry.stopped for entry in written] == [False, True]
+
+
 # When the log can't be written
 
 
@@ -379,6 +510,10 @@ def test_no_change_if_the_log_would_go_on_saying_that_nothing_happened(tool, loc
     assert "Nothing was changed" in result.text and "locked" in result.text
     lock.release()
     assert only().state in ("asking", "stopped")
+    # The next one that can be saved brings it up to date.
+    tool.use()
+    assert [action.state for action in load()] == ["done", "failed"]
+    assert not Recording.behind
 
 
 def test_an_end_that_is_not_saved_is_never_a_done(tool, lock):
@@ -413,6 +548,17 @@ def test_a_plan_stops_before_a_step_that_can_not_be_logged(system, home, lock): 
     result, _ = carry_out(FOLDER, LAST, user=User(before=before))
     assert result.is_error and "can't be logged" in result.text
     assert (home / "dev").exists() and not (home / "last").exists()
+
+
+def test_a_plan_that_can_not_be_logged_never_starts(system, home, lock):  # noqa: F811
+    def before(shown):
+        if not isinstance(shown, Change):
+            lock()
+
+    result, user = carry_out(FOLDER, LAST, user=User(before=before))
+    assert result.is_error and "can't be logged" in result.text
+    # Not even asked about a step.
+    assert len(user.shown) == 1 and not (home / "dev").exists()
 
 
 def test_a_full_disk(tool, monkeypatch):
@@ -471,6 +617,15 @@ def test_no_secret_of_a_plan_gets_into_the_file(system, home):  # noqa: F811
     assert b"[hidden]" in saved
     for secret in FAKE.values():
         assert secret.encode() not in saved
+
+
+def test_an_export_hides_what_was_saved_before_tuxly_knew_it(tool, monkeypatch):
+    tool.do = lambda: FAKE["github"]
+    with monkeypatch.context() as patch:
+        patch.setattr("tuxly_brain.tools.activity_log._clean", lambda name, value: value)
+        tool.use()
+    assert only().entry.result == FAKE["github"]
+    assert FAKE["github"] not in activity.export_text(load())
 
 
 def test_a_secret_is_hidden_before_the_text_is_cut(tool):
@@ -757,6 +912,22 @@ def test_the_window_does_not_follow_a_link_to_a_folder(client, home, tmp_path):
     response = client.post("/activity/export", json={"folder": "documents"})
     assert response.status_code == 400 and "is a link" in response.json()["error"]
     assert list(outside.iterdir()) == []
+
+
+def test_a_folder_that_is_swapped_does_not_redirect_an_export(client, home, tmp_path, monkeypatch):
+    documents, outside, moved = home / "Documents", tmp_path / "outside", home / "moved"
+    documents.mkdir()
+    outside.mkdir()
+    create = activity._create
+
+    def swap_first(*arguments):
+        documents.rename(moved)
+        documents.symlink_to(outside)
+        create(*arguments)
+
+    monkeypatch.setattr(activity, "_create", swap_first)
+    client.post("/activity/export", json={"folder": "documents"})
+    assert len(list(moved.iterdir())) == 1 and list(outside.iterdir()) == []
 
 
 def test_a_broken_export_from_the_window_leaves_no_half_file(client, home, monkeypatch):
