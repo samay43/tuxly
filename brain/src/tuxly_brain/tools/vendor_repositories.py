@@ -86,6 +86,7 @@ def add_vendor_repository(name: str, reason: str) -> Change:
         needs_root=True,
         make=make,
         reason=check_reason(reason),
+        log_details=True,
         details=(
             f"Repository file: {path}\n"
             f"Signing key:     {key_path}\n"

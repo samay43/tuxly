@@ -22,6 +22,10 @@ def _model_says(label: str, text: str, indent: int) -> list[str]:
     return [f"{' ' * indent}{label}, in the model's words:", *lines]
 
 
+def _not_logged(problem: str) -> list[str]:
+    return [f"  This can't be noted in the activity log. {problem}.", ""] if problem else []
+
+
 def describe(change: Change) -> str:
     title = "Tuxly wants to make a change:"
     if change.only_reads:
@@ -29,6 +33,7 @@ def describe(change: Change) -> str:
     if part := change.part_of:
         title = f"Step {part.number} of {len(part.plan.steps)} of the plan is this change:"
     lines = ["", title, "", f"    {change.command}", ""]
+    lines += _not_logged(change.not_logged)
     if change.difference:
         lines += [f"  {change.difference}", ""]
     # Before the rest, so that a long list doesn't push the explanation off the screen.
@@ -76,6 +81,7 @@ def describe_plan(plan: Plan) -> str:
         [
             *lines,
             "",
+            *_not_logged(plan.not_logged),
             "A yes changes nothing yet: Tuxly shows each change again and asks before making it.",
             "It checks every step, and stops at the first one that fails or that you say no to.",
         ]
@@ -85,6 +91,9 @@ def describe_plan(plan: Plan) -> str:
 async def show_progress(step: ChangeEnded | PlanStep) -> None:
     if not isinstance(step, PlanStep):
         # How a change ended is in the answer, and in the next line about the plan.
+        if step.not_logged:
+            problem = f"How this ended is missing in the activity log. {step.not_logged}."
+            print(f"! {problem}", file=sys.stderr, flush=True)
         return
     start = f"Step {step.number} of {step.total}"
     match step.status:

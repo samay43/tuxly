@@ -211,6 +211,11 @@ test("what was said before a request stays above it until the final answer", () 
   expect(turn).toMatchObject({ before: "", text: "Installed." });
 });
 
+test("a result says if the activity log doesn’t have it", () => {
+  const turn = play(REQUEST, APPROVED, { ...MADE, not_logged: "The disk is full" });
+  expect(turn.approvals[0]).toMatchObject({ status: "done", notLogged: "The disk is full" });
+});
+
 const reopen = (...events: BrainEvent[]): Turn =>
   chatReducer([play()], { type: "load", turns: [{ id: 7, question: "old", events }] })[0]!;
 

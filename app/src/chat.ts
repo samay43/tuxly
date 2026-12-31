@@ -55,6 +55,8 @@ export interface Approval {
   status: ApprovalStatus;
   /** What the tool said about the finished change. */
   result?: string;
+  /** Why the activity log doesn't have the end of it, if that is so. */
+  notLogged?: string;
   /** How far a plan is. */
   steps?: StepRun[];
 }
@@ -298,8 +300,8 @@ function applyEvent(turn: Turn, event: BrainEvent): Turn {
       return updateStep(ended, event.id, outcome === "approved" ? "making" : "denied");
     }
     case "approval_result": {
-      const { outcome, text: result } = event;
-      const ended = updateApproval(turn, event.id, () => ({ status: outcome, result }));
+      const { outcome, text: result, not_logged: notLogged } = event;
+      const ended = updateApproval(turn, event.id, () => ({ status: outcome, result, notLogged }));
       return updateStep(ended, event.id, outcome === "unknown" ? "unknown" : "checking");
     }
     case "plan_step":

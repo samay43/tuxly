@@ -85,6 +85,23 @@ test.each<[ApprovalStatus, string]>([
   expect(html).not.toContain("<button");
 });
 
+test("a change that can’t be logged says so before the decision", () => {
+  expect(render("waiting", { not_logged: "The disk is full" })).toContain(
+    "can’t be noted in the activity log. The disk is full.",
+  );
+  expect(render("waiting")).not.toContain("activity log");
+});
+
+test("an end that is missing in the log is said without hiding what happened", () => {
+  const approval = { id: "r1", request: CHANGE, timeoutS: 600, status: "done", result: "Fine." } as const;
+  const html = renderToStaticMarkup(
+    <ApprovalCard approval={{ ...approval, notLogged: "The disk is full" }} onDecide={() => {}} />,
+  );
+  expect(html).toContain("The change was made.");
+  expect(html).toContain("missing in the activity log. The disk is full.");
+  expect(html).toContain("don’t do it again");
+});
+
 test.each<[ApprovalStatus, string]>([
   ["waiting", "Tuxly wants to read something"],
   ["making", "Reading…"],

@@ -42,6 +42,7 @@ Picture a fresh Fedora install on a laptop whose Wi-Fi driver is missing. You ne
 - 🚧 **Beginner and expert modes** for plain explanations or exact commands
 - ✅ **System overview** of your distribution, hardware and disks, next to the chat
 - ✅ **Chat history** saved on your machine, to read again, continue or delete in the window
+- ✅ **Activity log** of everything Tuxly asked you to approve: when, the exact command, your decision and what came of it
 - ✅ **[Coming from Windows](docs/guide/README.md)**, a short guide for programmers who are new to Linux
 
 ## How it works
@@ -124,6 +125,8 @@ tuxly chat
 Passwords, keys and the contents of files are not meant to be stored. Notes are limited to one line, and text that looks like a secret is hidden first. The file stays on your computer, but when Tuxly uses its memory to answer a question, those parts are sent to the online model like any other result. See everything with `tuxly memory show`, and delete it with `tuxly memory clear`. Backups of your own files are in `~/.local/share/tuxly/backups`, and stay until you delete them.
 
 **What Tuxly saves of your chats:** in the window, your questions, the answers, which checks ran, and every change you were asked about with what came of it. A change to a config file includes the lines that changed. What the checks returned is not saved. This is a second file, `~/.local/share/tuxly/chats.db`, that only your user account can read, and text that looks like a secret is hidden first. Deleting a chat in the window removes its text from that file. Copies elsewhere, such as in your own backups, stay. If you continue an old chat with the online model, what was said in it is sent again. Chats in the window stay until you delete them. Chats in the terminal are not saved.
+
+**What Tuxly logs:** everything it asks you to approve is noted in `~/.local/share/tuxly/activity.db`: the time, the exact command, your decision and what came of it. That includes changes you said no to, changes that failed, and every step of a plan. Reading the health of a disk is noted too, with what the disk reported, and marked as read and not as a change. If Tuxly or the computer stops in the middle of a change, the log says that the end is not known. It is a file of its own that only your user account can read, so it stays when you clear the memory or delete a chat. Text that looks like a secret is hidden before it is saved, and the lines of edited files are left out. Tuxly doesn't send the log to a model. The last 2,000 changes and plans are kept, and older ones are deleted. The window shows the newest ones under **Changes** and can write all of them to a text file. In the terminal, see them with `tuxly activity show`, and write them to a file with `tuxly activity export ~/tuxly-activity.txt`. To delete it, close Tuxly and remove the file.
 
 <a id="your-own-api-key"></a>**Your own API key:** with a key for the Claude API, you need no other login. Create one at [platform.claude.com](https://platform.claude.com), and either set `ANTHROPIC_API_KEY` or put this line into a file called `.env` in the `tuxly` folder, which Git ignores:
 

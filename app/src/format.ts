@@ -63,6 +63,13 @@ export function revealHidden(text: string): string {
     });
 }
 
+const time = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+/** A time from the brain, in the user's own time zone. */
+export function formatTime(iso: string): string {
+  return time.format(new Date(iso));
+}
+
 /** "1 line" or "38 lines". */
 export function countLines(text: string): string {
   const lines = text.replace(/\n$/, "").split("\n").length;

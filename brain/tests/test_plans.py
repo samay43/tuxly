@@ -33,6 +33,7 @@ from tuxly_brain.tools import (
     use_tool,
     vendor_repositories,
 )
+from tuxly_brain.tools.activity_log import record_change
 from tuxly_brain.tools.calling import make_if_approved
 from tuxly_brain.tools.root_helper import Reply
 
@@ -858,14 +859,19 @@ def test_notes_stay_in_order(home, monkeypatch):
 
 
 def test_a_crash_while_making_a_change_is_reported(system, home, monkeypatch):
+    mkdir = Path.mkdir
+
     def crash(self, *arguments, **options):
-        raise RuntimeError("a bug")
+        if self.name == "dev":
+            raise RuntimeError("a bug")
+        mkdir(self, *arguments, **options)
 
     user = User()
     change = folders.create_folder("~/dev", "x")
     monkeypatch.setattr(Path, "mkdir", crash)
     with pytest.raises(RuntimeError, match="a bug"):
-        asyncio.run(make_if_approved("x", change, user.approve, user.report))
+        recorded = record_change("create_folder")
+        asyncio.run(make_if_approved(change, recorded, user.approve, user.report))
     [event] = user.reported
     assert isinstance(event, ChangeEnded)
     assert event.change is change and event.result is None

@@ -7,7 +7,7 @@ import sys
 from collections.abc import Sequence
 from contextlib import aclosing, suppress
 
-from . import __version__
+from . import __version__, activity
 from .backends import Backend, Done, Failed, ToolStarted
 from .backends.conversation import Conversation
 from .terminal import show_progress, terminal_approval
@@ -119,6 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Listens on this computer only, and prints its port and token as JSON.",
     )
     serve.add_argument("--port", type=_port, default=0, help="default: any free port")
+    activity.add_command(commands)
     memory = commands.add_parser("memory", help="see or delete what Tuxly remembers")
     actions = memory.add_subparsers(dest="action", required=True)
     actions.add_parser("show", help="show everything Tuxly remembers")
@@ -219,6 +220,8 @@ def chat(backend: Backend) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "activity":
+        return activity.run_command(args)
     if args.command == "memory":
         return run_memory(args)
     try:
