@@ -1,6 +1,6 @@
 #!/bin/bash
 # Makes app/src-tauri/brain for the packaged app: a Python that runs from any folder, with the brain
-# and its dependencies. Needs pip for nothing else, so the computer's own Python isn't used.
+# and its dependencies. The computer's own Python isn't used.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
