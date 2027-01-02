@@ -198,7 +198,8 @@ def test_system_returns_data_without_the_model(client, backend, commands):
     commands.reply("free", stdout="Mem: 2000 500 1500")
     response = client.get("/system", headers=AUTH)
     assert response.status_code == 200
-    assert set(response.json()) == {"distribution", "kernel", "cpu", "memory", "filesystems"}
+    parts = {"distribution", "kernel", "cpu", "memory", "filesystems", "network"}
+    assert set(response.json()) == parts
     assert response.json()["memory"] == {"total_bytes": 2000, "used_bytes": 500}
     assert backend.questions == []
 
