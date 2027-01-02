@@ -5,7 +5,9 @@ import json
 import logging
 import re
 import secrets
+import signal
 import socket
+import sys
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from contextlib import aclosing
@@ -664,6 +666,9 @@ def serve(backend: Backend, port: int = 0) -> None:
         ws_max_size=MAX_MESSAGE_BYTES,
         timeout_graceful_shutdown=3,
     )
+    # uvicorn sends itself the signal again when it has finished. By default, that would end the
+    # brain at once, and the program that the Agent SDK started would stay behind.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
     with open_socket(port) as sock:
         # The socket already accepts connections, so a client that connects now just waits.
         print(ready_line(sock, token), flush=True)
