@@ -2,6 +2,7 @@
 
 import os
 import platform
+import re
 from typing import Any
 
 from .tools.disk_usage import EXCLUDE
@@ -58,6 +59,34 @@ def _filesystems() -> list[dict[str, Any]]:
     return filesystems
 
 
+def _network() -> list[dict[str, str | None]] | None:
+    """The active connections, as NetworkManager sees them. None if it can't tell."""
+    result = run_command(["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "device", "status"])
+    if result.returncode != 0:
+        return None
+    connections: list[dict[str, str | None]] = []
+    unmanaged = False
+    for line in result.stdout.splitlines():
+        kind, state, name = (*line.split(":", 2), "", "")[:3]
+        if kind in ("wifi", "ethernet") and state == "unmanaged":
+            unmanaged = True
+        # "connected (externally)" is the computer itself, or a network for containers.
+        if state != "connected" and not state.startswith("connecting"):
+            continue
+        # nmcli puts a backslash before some characters. Anyone can name a Wi-Fi network.
+        name = re.sub(r"\\(.)", r"\1", name)
+        name = "".join(char if char.isprintable() else "\ufffd" for char in name)
+        connections.append(
+            {
+                "type": kind,
+                "state": state.partition(" ")[0],
+                "name": name if kind == "wifi" and name else None,
+            }
+        )
+    # Something else looks after that device, so it can be connected all the same.
+    return None if unmanaged and not connections else connections
+
+
 def system_info() -> dict[str, Any]:
     """Anything that can't be read is None, or left out of the list of filesystems."""
     return {
@@ -66,4 +95,5 @@ def system_info() -> dict[str, Any]:
         "cpu": _cpu(),
         "memory": _memory(),
         "filesystems": _filesystems(),
+        "network": _network(),
     }
