@@ -239,9 +239,26 @@ def test_the_user_sees_what_is_saved():
 def test_clear_keeps_the_choice_to_stay_offline(memory_folder, capsys):
     save_setting("mode", "expert")
     save_setting("connection", "offline_only")
+    memory_store.save_profile("Fedora", "private computer")
+    with memory_store.notes_stay_offline(True):
+        memory_store.save_note("private task", "done")
     assert cli.main(["memory", "clear", "--yes"]) == 0
+    assert memory_store.load_notes() == [] and memory_store.load_profile() is None
+    assert b"private" not in (memory_folder / "memory.db").read_bytes()
     assert load_settings() == Settings(connection="offline_only")
     assert "stay offline was kept" in capsys.readouterr().out
+
+
+def test_a_clear_that_fails_does_not_lose_the_choice(memory_folder, capsys):
+    save_setting("connection", "offline_only")
+    memory_store.save_note("task", "done")
+    with sqlite3.connect(memory_folder / "memory.db") as database:
+        database.execute(
+            "CREATE TRIGGER full BEFORE DELETE ON notes BEGIN SELECT RAISE(ABORT, 'full'); END"
+        )
+    assert cli.main(["memory", "clear", "--yes"]) == 1
+    assert "can't be used" in capsys.readouterr().err
+    assert load_settings() == Settings(connection="offline_only")
 
 
 def test_an_unclear_choice_never_means_online(memory_folder, capsys):

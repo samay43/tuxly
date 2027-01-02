@@ -171,6 +171,14 @@ def save_preference(name: str, value: str) -> None:
         database.execute("REPLACE INTO preferences (name, value) VALUES (?, ?)", (name, value))
 
 
+def clear_except_connection() -> None:
+    """Delete everything but the choice whether Tuxly may go online. All of it, or nothing."""
+    with _open() as database:
+        for table in ("profile", "notes", "offline_notes"):
+            database.execute(f"DELETE FROM {table}")
+        database.execute("DELETE FROM preferences WHERE name != 'connection'")
+
+
 def clear() -> bool:
     """Delete everything, even a damaged file. Returns False if there was nothing."""
     path = memory_path()

@@ -10,7 +10,7 @@ from contextlib import aclosing, suppress
 from . import __version__, activity
 from .backends import Backend, Done, Failed, ModelChosen, ToolStarted
 from .backends.conversation import Conversation
-from .settings import Settings, load_settings, save_setting
+from .settings import Settings, load_settings
 from .terminal import show_progress, terminal_approval
 
 CHARGE_WARNING = (
@@ -168,13 +168,14 @@ def clear_memory(confirmed: bool) -> int:
             return 1
     # Reading them would create the file.
     before = load_settings() if memory_store.memory_path().exists() else Settings()
+    if before.connection == "offline_only" and not before.problem:
+        # Deleting notes must not be what sends the next question to an online model.
+        memory_store.clear_except_connection()
+        print("Tuxly's memory was deleted. Your choice to stay offline was kept.")
+        return 0
     print("Tuxly's memory was deleted." if memory_store.clear() else "There was nothing to delete.")
     if before.problem:
         print("If you had chosen to stay offline, choose it again. Tuxly can go online now.")
-    elif before.connection == "offline_only":
-        # Deleting notes must not be what sends the next question to an online model.
-        save_setting("connection", "offline_only")
-        print("Your choice to stay offline was kept.")
     return 0
 
 
