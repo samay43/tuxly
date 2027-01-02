@@ -37,7 +37,8 @@ MAX_STEPS = 30
 # For one reply, with the model's thinking. It is a limit, not what an answer normally costs.
 MAX_TOKENS = 32_000
 # While the model thinks, the API keeps sending signs of life. So silence means a lost connection.
-TIMEOUT = anthropic.Timeout(120, connect=10)
+# It takes much less to find out that there is none at all.
+TIMEOUT = anthropic.Timeout(120, connect=3)
 # In seconds, before trying again when the API can't be reached or has a problem.
 RETRY_WAITS = (0.5, 2.0)
 # The API says how long to wait after too many requests. If that is longer, the user is told.
