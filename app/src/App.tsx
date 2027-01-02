@@ -77,9 +77,9 @@ export function App() {
   async function clearHistory() {
     setProblem(null);
     try {
-      const { result, cleared } = await chat.removeAll(history.clear);
-      if (cleared) setChatKey((key) => key + 1);
-      if (result) setProblem(result);
+      const { deleted, problem } = await history.clear();
+      if (chat.forget(deleted)) setChatKey((key) => key + 1);
+      if (problem) setProblem(problem);
     } catch (error) {
       setProblem(`The history couldn’t be cleared. ${messageOf(error)}`);
     }

@@ -27,8 +27,8 @@ export const UNKNOWN: SettingsState = { mode: null, connection: null, problem: n
 export class Settings {
   private state = UNKNOWN;
   private choices = 0;
-  /** The choice couldn't be saved. It then counts until the brain is started again. */
-  private unsaved = false;
+  /** Why the mode couldn't be saved. It then counts until the brain is started again. */
+  private unsaved: string | null = null;
   /** One request after the other, so that the last choice is also saved last. */
   private queue: Promise<void> = Promise.resolve();
 
@@ -43,7 +43,8 @@ export class Settings {
       const choices = this.choices;
       try {
         const saved = await fetchSettings(this.connection);
-        if (choices === this.choices && !this.unsaved) this.update(saved);
+        const newer = choices !== this.choices || this.unsaved !== null;
+        this.update(newer ? { ...this.state, connection: saved.connection } : saved);
       } catch (error) {
         this.update({ ...this.state, problem: `The settings couldn’t be read. ${messageOf(error)}` });
       }
@@ -56,12 +57,11 @@ export class Settings {
     return this.enqueue(async () => {
       try {
         await changeSettings(this.connection, { mode });
-        this.unsaved = false;
+        this.unsaved = null;
         this.update({ ...this.state, problem: null });
       } catch (error) {
-        this.unsaved = true;
-        const problem = `Your choice counts for now, but couldn’t be saved. ${messageOf(error)}`;
-        this.update({ ...this.state, problem });
+        this.unsaved = `Your choice counts for now, but couldn’t be saved. ${messageOf(error)}`;
+        this.update({ ...this.state, problem: this.unsaved });
       }
     });
   }
@@ -71,7 +71,7 @@ export class Settings {
     return this.enqueue(async () => {
       try {
         const saved = await changeSettings(this.connection, { connection });
-        this.update({ ...this.state, connection: saved.connection, problem: null });
+        this.update({ ...this.state, connection: saved.connection, problem: this.unsaved });
       } catch (error) {
         // Without an answer, nobody knows whether it was saved.
         const saved = await fetchSettings(this.connection).catch(() => this.state);

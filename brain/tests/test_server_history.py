@@ -538,7 +538,7 @@ def test_tuxly_answers_when_the_file_can_not_be_used(client, memory_folder, newe
     assert path.read_bytes() == before
 
 
-def test_no_answer_without_what_the_window_shows(client, monkeypatch):
+def test_no_resultwithout_what_the_window_shows(client, monkeypatch):
     """The file is locked for a moment, just when a reopened chat goes on."""
     answer(client, "one")
     monkeypatch.setattr(chat_store, "BUSY_TIMEOUT_S", 0.05)
@@ -646,7 +646,8 @@ def test_a_saved_chat_can_be_read_before_the_notice_is_confirmed(client, home):
 def test_clearing_the_history(client, backend, monkeypatch, caplog):
     for chat in "abc":
         answer(client, "one", chat)
-    assert client.delete("/chats").json() == {"problem": None}
+    result = client.delete("/chats").json()
+    assert sorted(result["deleted"]) == ["a", "b", "c"] and result["problem"] is None
     assert chats(client) == []
     # A window that still shows one can't bring it back, but a new chat works.
     with client.websocket_connect(CHAT) as websocket:
@@ -657,7 +658,7 @@ def test_clearing_the_history(client, backend, monkeypatch, caplog):
 
     # The details of a problem are only in the log.
     monkeypatch.setattr(chat_store.ChatStore, "_clean_up", lambda *args: "the details")
-    assert client.delete("/chats").json() == {"problem": server.CHATS_LEFT}
+    assert client.delete("/chats").json() == {"deleted": ["d"], "problem": server.CHATS_LEFT}
     assert "the details" in caplog.text
 
 
