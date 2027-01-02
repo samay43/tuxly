@@ -6,6 +6,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Added
 
+- Tuxly changes to the offline model by itself when there is no connection, and back to the online one when there is, and says so in the chat. What was said with `--offline` is not sent to the online model later, and neither are the notes that Tuxly saved then.
 - The system panel shows whether the computer is connected, and how: Wi-Fi with its name, or Ethernet.
 - Updates and cleanup, each time after approval. Tuxly lists updates of dnf, apt and Flatpak and installs exactly those that it showed. It can free space by emptying the package cache or the trash, and by removing old kernels, old system logs and unused Flatpak runtimes. It never removes the running kernel and always keeps one more, and an update removes no kernel at all. If `/boot` has no room for a new one, the other updates still work. Tuxly also says which updates wait, and why. It measures how much space was freed and says when a restart is needed, but never restarts. The helper has to be installed again (version 4).
 - "Coming from Windows", a guide with five short chapters for programmers who are new to Linux: files, the terminal, installing software, permissions and dev tools. Its commands are run on Fedora and Ubuntu for every change, and its [sources](docs/guide/SOURCES.md) are listed with their licences. **Guide** in the window shows it, also without internet.

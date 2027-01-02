@@ -7,6 +7,7 @@ import pytest
 
 from tuxly_brain import cli
 from tuxly_brain.backends import tool_label
+from tuxly_brain.settings import Settings, load_settings, save_setting
 from tuxly_brain.tools import memory_store, run_tool
 from tuxly_brain.tools.redact import HIDDEN
 
@@ -233,3 +234,45 @@ def test_the_user_sees_what_is_saved():
     assert SECRET not in hidden.running + hidden.finished
     for bad in ({}, {"task": "\x1b[2J"}, {"task": 5}):
         assert tool_label("add_note", bad).running == "saving a note"
+
+
+def test_clear_keeps_the_choice_to_stay_offline(memory_folder, capsys):
+    save_setting("mode", "expert")
+    save_setting("connection", "offline_only")
+    memory_store.save_profile("Fedora", "private computer")
+    with memory_store.notes_stay_offline(True):
+        memory_store.save_note("private task", "done")
+    assert cli.main(["memory", "clear", "--yes"]) == 0
+    assert memory_store.load_notes() == [] and memory_store.load_profile() is None
+    assert b"private" not in (memory_folder / "memory.db").read_bytes()
+    assert load_settings() == Settings(connection="offline_only")
+    assert "stay offline was kept" in capsys.readouterr().out
+
+
+def test_a_clear_that_fails_does_not_lose_the_choice(memory_folder, capsys):
+    save_setting("connection", "offline_only")
+    memory_store.save_note("task", "done")
+    with sqlite3.connect(memory_folder / "memory.db") as database:
+        database.execute(
+            "CREATE TRIGGER full BEFORE DELETE ON notes BEGIN SELECT RAISE(ABORT, 'full'); END"
+        )
+    assert cli.main(["memory", "clear", "--yes"]) == 1
+    assert "can't be used" in capsys.readouterr().err
+    assert load_settings() == Settings(connection="offline_only")
+
+
+def test_an_unclear_choice_never_means_online(memory_folder, capsys):
+    memory_store.save_preference("connection", "Offline")
+    assert load_settings().connection == "offline_only"
+    (memory_folder / "memory.db").write_text("not a database " * 100)
+    assert load_settings().connection == "offline_only"
+    # Here the person is told, and deleting it is the only way on.
+    assert cli.main(["memory", "clear", "--yes"]) == 0
+    assert "choose it again" in capsys.readouterr().out
+    assert load_settings() == Settings()
+
+
+def test_the_model_can_not_change_the_choice(memory_folder):
+    result = run_tool("set_preference", {"name": "connection", "value": "automatic"})
+    assert result.is_error
+    assert memory_store.load_preferences() == {}

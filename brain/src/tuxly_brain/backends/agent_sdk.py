@@ -1,5 +1,6 @@
 """Online backend that uses the Claude Agent SDK and the login already on this machine."""
 
+import os
 import tempfile
 import time
 from collections.abc import AsyncGenerator
@@ -38,6 +39,7 @@ from .base import (
 
 SERVER_NAME = "tuxly"
 TOOL_PREFIX = f"mcp__{SERVER_NAME}__"
+ADDRESS = "https://api.anthropic.com"
 MAX_TURNS = 30
 LOGIN_HINT = (
     "Log in by running `claude` in a terminal and typing /login, then try again. "
@@ -126,6 +128,10 @@ def _text_delta(message: StreamEvent) -> str:
 
 
 class AgentSdkBackend(Backend):
+    def __init__(self) -> None:
+        # The SDK's own program follows this variable too.
+        self.address = os.environ.get("ANTHROPIC_BASE_URL") or ADDRESS
+
     async def _events(self, request: Request) -> AsyncGenerator[Event, None]:
         login_failed = False
         running: dict[str, tuple[str, Label, float]] = {}

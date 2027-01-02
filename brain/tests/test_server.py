@@ -372,12 +372,13 @@ def reader(request):
 
 
 def test_the_mode_is_beginner_until_another_one_is_chosen(client, backend):
-    assert client.get("/settings", headers=AUTH).json() == {"mode": "beginner", "problem": None}
+    settings = {"mode": "beginner", "connection": "automatic", "problem": None}
+    assert client.get("/settings", headers=AUTH).json() == settings
     with client.websocket_connect(CHAT) as websocket:
         ask(websocket, "hi")
         receive_until_end(websocket)
     response = client.patch("/settings", headers=AUTH, json={"mode": "expert"})
-    assert response.json() == {"mode": "expert", "problem": None}
+    assert response.json() == {**settings, "mode": "expert"}
     # A new server, as after a restart.
     with TestClient(server.create_app(backend, TOKEN)) as restarted:
         assert restarted.get("/settings", headers=AUTH).json()["mode"] == "expert"
@@ -409,8 +410,28 @@ def test_an_unknown_mode_is_refused(client, backend, mode):
     assert client.get("/settings", headers=AUTH).json()["mode"] == "beginner"
 
 
-def test_unknown_settings_are_refused(client):
-    change = {"mode": "expert", "permission": "always"}
+def test_offline_only_is_kept_until_it_is_changed(client, backend):
+    for change in ({"connection": "offline_only"}, {"mode": "expert"}):
+        response = client.patch("/settings", headers=AUTH, json=change)
+        assert response.json()["connection"] == "offline_only"
+    with TestClient(server.create_app(backend, TOKEN)) as restarted:
+        settings = {"mode": "expert", "connection": "offline_only", "problem": None}
+        assert restarted.get("/settings", headers=AUTH).json() == settings
+        response = restarted.patch("/settings", headers=AUTH, json={"connection": "automatic"})
+        assert response.json() == {**settings, "connection": "automatic"}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"mode": "expert", "permission": "always"},
+        {"mode": "expert", "connection": "online"},
+        {"mode": "expert", "connection": None},
+        {"mode": "expert", "connection": True},
+    ],
+)
+def test_unknown_settings_are_refused(client, change):
     assert client.patch("/settings", headers=AUTH, json=change).status_code == 422
     assert client.get("/settings", headers=AUTH).json()["mode"] == "beginner"
 
@@ -423,11 +444,26 @@ def test_settings_need_the_token(client):
     assert client.get("/settings", headers=AUTH).json()["mode"] == "beginner"
 
 
+def test_offline_only_has_to_wait_for_an_online_answer(client, backend):
+    backend.answering_online = True
+    change = {"mode": "expert", "connection": "offline_only"}
+    response = client.patch("/settings", headers=AUTH, json=change)
+    assert (response.status_code, response.json()) == (409, {"error": server.STILL_ONLINE})
+    assert client.get("/settings", headers=AUTH).json()["mode"] == "beginner"
+    change["connection"] = "automatic"
+    assert client.patch("/settings", headers=AUTH, json=change).status_code == 200
+
+
 def test_a_damaged_memory_does_not_stop_answers(client, backend, memory_folder):
     memory_folder.mkdir(parents=True, exist_ok=True)
     (memory_folder / "memory.db").write_text("not a database " * 100)
     settings = client.get("/settings", headers=AUTH).json()
-    assert settings == {"mode": "beginner", "problem": server.SETTINGS_PROBLEM}
+    # Nobody knows what was chosen, so nothing goes online.
+    assert settings == {
+        "mode": "beginner",
+        "connection": "offline_only",
+        "problem": server.SETTINGS_PROBLEM,
+    }
     response = client.patch("/settings", headers=AUTH, json={"mode": "expert"})
     assert response.status_code == 503
     assert response.json() == {"error": server.SETTINGS_PROBLEM}

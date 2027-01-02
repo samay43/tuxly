@@ -49,3 +49,20 @@ test("reading something twice does no harm, so there is nothing to check first",
     expect(html).not.toContain("made twice");
   }
 });
+
+test("the reason for another model is shown only if there is one", () => {
+  const turn: Turn = {
+    id: 1,
+    question: "q",
+    before: "",
+    text: "",
+    tools: [],
+    approvals: [],
+    status: "answering",
+    saved: true,
+  };
+  const show = (modelNote: string) =>
+    renderToStaticMarkup(<TurnView turn={{ ...turn, modelNote }} onDecide={() => {}} />);
+  expect(show("The offline model answers.")).toContain('role="status">The offline model answers.');
+  expect(show("")).not.toContain('role="status"');
+});
