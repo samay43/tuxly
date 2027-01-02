@@ -99,11 +99,16 @@ flowchart TD
       "available_bytes": 18826813440,
       "used_percent": 75
     }
+  ],
+  "network": [
+    {"type": "wifi", "state": "connected", "name": "Home"}
   ]
 }
 ```
 
 A detail that can't be read is `null`. `used_percent` is the number `df` shows. It leaves out the space reserved for root, so it can be higher than used divided by total. On Btrfs, `/` and `/home` often share one `device` and show the same numbers, so don't add them together.
+
+`network` has the active connections from NetworkManager, with its names for the types. The `state` is `connected` or `connecting`. Only Wi-Fi has a `name`. It is the one of the saved connection, which is the name of the network unless someone changed it. There are no addresses. The list is empty if nothing is connected, and `null` if NetworkManager isn't there or something else looks after the network. Networks that other programs made, such as those for containers, are left out.
 
 ### Recent activity
 

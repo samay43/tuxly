@@ -1,5 +1,7 @@
 import platform
 
+import pytest
+
 from tuxly_brain import system_info
 
 LSCPU = """\
@@ -68,8 +70,55 @@ def test_missing_details_are_none(commands, monkeypatch):
     assert info["cpu"]["model"] is None
     assert info["memory"] == {"total_bytes": None, "used_bytes": None}
     assert info["filesystems"] == []
+    assert info["network"] is None
 
 
 def test_a_distribution_without_a_version(commands, monkeypatch):
     monkeypatch.setattr(platform, "freedesktop_os_release", lambda: {"NAME": "Debian GNU/Linux"})
     assert system_info.system_info()["distribution"]["version"] is None
+
+
+# Printed by nmcli 1.58 on Fedora, with another name for the network.
+WIFI = """\
+wifi:connected:Cafe\\: 5 GHz
+loopback:connected (externally):lo
+wifi-p2p:disconnected:
+ethernet:unavailable:
+"""
+
+
+def connection(kind, state="connected", name=None):
+    return {"type": kind, "state": state, "name": name}
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [
+        (WIFI, [connection("wifi", name="Cafe: 5 GHz")]),
+        (
+            "ethernet:connected:Wired connection 1\nwifi:disconnected:\n"
+            "bridge:connected (externally):docker0\nethernet:unmanaged:\n",
+            [connection("ethernet")],
+        ),
+        ("wifi:disconnected:\nethernet:unavailable:\nloopback:unmanaged:\n", []),
+        (
+            "wifi:connecting (getting IP configuration):Home\n",
+            [connection("wifi", "connecting", "Home")],
+        ),
+        ("wifi:connected:a\x1b[31m\u202eb\n", [connection("wifi", name="a\ufffd[31m\ufffdb")]),
+        (
+            "wifi:connected:a\u2028ethernet:connected:b\x85c\n",
+            [connection("wifi", name="a\ufffdethernet:connected:b\ufffdc")],
+        ),
+        # Another program looks after the network, so NetworkManager doesn't know.
+        ("ethernet:unmanaged:\nloopback:unmanaged:\n", None),
+    ],
+)
+def test_the_network(commands, output, expected):
+    commands.reply("nmcli", stdout=output)
+    assert system_info.system_info()["network"] == expected
+
+
+def test_networkmanager_is_not_running(commands):
+    commands.reply("nmcli", stderr="Error: NetworkManager is not running.\n", code=8)
+    assert system_info.system_info()["network"] is None
