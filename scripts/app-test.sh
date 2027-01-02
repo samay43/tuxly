@@ -55,6 +55,7 @@ ask() {
   xdotool key Return
 }
 
+close_window() { xdotool windowactivate --sync "$1" key alt+F4; }
 saved() { grep --quiet --text --fixed-strings -- "$1" "$HOME/.local/share/tuxly/chats.db"; }
 brains() { [[ $(pgrep --count --full 'tuxly_brain serve') == "$1" ]]; }
 nothing_left() { ! pgrep --full 'tuxly_brain|bin/claude|^tuxly|WebKit'; }
@@ -111,15 +112,16 @@ print(run_command(["pkexec", "--version"]).stdout)' | grep "pkexec version"
   wait_until saved "Scripted answer to first window"
 
   echo "== Closing one leaves the other"
-  xdotool windowquit "$first"
+  close_window "$first"
   wait_until brains 1
   wait "$first_app" || fail "the window that was closed ended with $?"
   ask "$window" "still here"
   wait_until saved "Scripted answer to still here"
-  xdotool windowquit "$window"
+  close_window "$window"
   wait_until nothing_left
 
-  for signal in SEGV KILL; do
+  # ABRT is how Rust and GTK crash. Rust ignores the first SEGV that another process sends.
+  for signal in ABRT KILL; do
     echo "== The window ends with $signal in the middle of an answer"
     open_window TUXLY_OFFLINE=1
     ask "$window" wait
