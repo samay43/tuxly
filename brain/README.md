@@ -117,10 +117,10 @@ sudo rm /usr/local/libexec/tuxly-helper /usr/share/polkit-1/actions/io.github.sa
 ## Adding a tool
 
 1. Create a module in `tools/` with a function that returns text, and a `TOOL` that describes it.
-2. Run commands only through `run_command`, with a fixed argument list. Validate every input and raise `ToolInputError` for bad ones.
+2. Run commands only through `run_command`, with a fixed argument list, and add each one to `tools` in `tools/allowlist.yaml`. Anything else is refused. Make the patterns for names and paths as narrow as possible. Validate every input and raise `ToolInputError` for bad ones.
 3. Add it to `TOOLS` in `tools/__init__.py`. Every backend then offers it automatically.
 
-Often no new tool is needed. The `run_readonly` tool runs any command listed in `tools/allowlist.yaml`, and the notes at the top of that file explain the format. Only add forms that can't change the system, and add the dangerous forms of the same command to the refused ones in `tests/test_run_readonly.py`.
+Often no new tool is needed. The `run_readonly` tool runs any command listed under `commands` in `tools/allowlist.yaml`, and the notes at the top of that file explain the format. Only add forms that can't change the system, and add the dangerous forms of the same command to the refused ones in `tests/test_run_readonly.py`.
 
 A tool that changes something is a `ChangeTool`. Its `plan` function checks the arguments and returns a `Change` with the exact command, an explanation and a risk, without doing anything. Tuxly writes these texts itself, so the model can't describe a change as something else. `use_tool` asks the user, makes the change, and notes both in the activity log. Set `log_details` only if `details` can never have the content of a file in them, or they would be saved. For commands that run as the user, `commands_change` in `tools/changing.py` makes sure that what is shown is what runs. If it needs root, add an action to the helper too, and check everything there again.
 
