@@ -643,11 +643,30 @@ def test_a_saved_chat_can_be_read_before_the_notice_is_confirmed(client, home):
     assert "Answer to one" in restarted.prompts[0]
 
 
+def test_clearing_the_history(client, backend, monkeypatch, caplog):
+    for chat in "abc":
+        answer(client, "one", chat)
+    assert client.delete("/chats").json() == {"problem": None}
+    assert chats(client) == []
+    # A window that still shows one can't bring it back, but a new chat works.
+    with client.websocket_connect(CHAT) as websocket:
+        websocket.send_json({"type": "ask", "question": "more", "chat": "a"})
+        assert websocket.receive_json()["type"] == "rejected"
+    answer(client, "new", "d")
+    assert [chat["id"] for chat in chats(client)] == ["d"]
+
+    # The details of a problem are only in the log.
+    monkeypatch.setattr(chat_store.ChatStore, "_clean_up", lambda *args: "the details")
+    assert client.delete("/chats").json() == {"problem": server.CHATS_LEFT}
+    assert "the details" in caplog.text
+
+
 # Protection
 
 
 @pytest.mark.parametrize(
-    ("method", "path"), [("GET", "/chats"), ("GET", "/chats/a"), ("DELETE", "/chats/a")]
+    ("method", "path"),
+    [("GET", "/chats"), ("DELETE", "/chats"), ("GET", "/chats/a"), ("DELETE", "/chats/a")],
 )
 def test_chats_need_the_token_and_a_known_origin(client, method, path):
     answer(client, "one")

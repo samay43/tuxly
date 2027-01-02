@@ -232,6 +232,15 @@ class ChatStore:
                     database.execute("INSERT OR IGNORE INTO cleanup VALUES (1)")
             return self._clean_up(database)
 
+    def delete_all(self) -> tuple[list[str], str | None]:
+        """Remove all chats. Returns their IDs, and the same text as `delete_chat`."""
+        with self._open() as database:
+            with _transaction(database):
+                rows = database.execute("DELETE FROM chats RETURNING id").fetchall()
+                if rows:
+                    database.execute("INSERT OR IGNORE INTO cleanup VALUES (1)")
+            return [chat for (chat,) in rows], self._clean_up(database)
+
     def clean_up(self) -> str | None:
         """Finish a deletion that was interrupted. Doesn't create the file."""
         if not self.path.exists():

@@ -78,6 +78,7 @@ flowchart TD
 | `GET /chats` | Lists the saved chats, the one with the newest question first |
 | `GET /chats/{id}` | Returns a saved chat |
 | `DELETE /chats/{id}` | Deletes a saved chat |
+| `DELETE /chats` | Deletes all saved chats |
 
 ### System details
 

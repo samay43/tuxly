@@ -50,6 +50,10 @@ INTERNAL_ERROR = (
 )
 # Never the error's own text, which has paths and other details. They go to the log.
 SETTINGS_PROBLEM = "Tuxly's memory can't be used. Try again, or run `tuxly memory show` to see why."
+CHATS_LEFT = (
+    "The chats are deleted, but parts of their text can still be in Tuxly's file. Tuxly tries to "
+    "remove them again each time it starts."
+)
 
 logger = logging.getLogger(__name__)
 
@@ -650,6 +654,15 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
         problem = await history.run(history.store.delete_chat, chat_id)
         conversations.forget(chat_id)
         return {"problem": problem}
+
+    @app.delete("/chats")
+    async def delete_all_chats() -> dict[str, Any]:
+        deleted, problem = await history.run(history.store.delete_all)
+        for chat_id in deleted:
+            conversations.forget(chat_id)
+        if problem is not None:
+            logger.warning("%s", problem)
+        return {"problem": None if problem is None else CHATS_LEFT}
 
     return app
 
