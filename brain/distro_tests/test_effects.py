@@ -153,7 +153,7 @@ def test_installed_packages_are_recognized(ran, distribution):
     assert all(re.search(r"\d\.\d", version) for version in installed["bash"])
     if distribution == "fedora":
         # What a package provides, and not its name.
-        assert system_packages._names_of("config(bash)") == {"bash"}
+        assert system_packages._names_of("dnf") == {"dnf5"}
     else:
         assert system_packages._names_of("awk") & {"mawk", "gawk", "original-awk"}
         assert system_packages._names_of(NO_SUCH_PACKAGE) == set()
