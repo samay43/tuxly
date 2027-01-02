@@ -10,6 +10,7 @@ from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
     ClaudeSDKError,
+    CLINotFoundError,
     ResultMessage,
     SdkMcpTool,
     StreamEvent,
@@ -42,6 +43,13 @@ MAX_TURNS = 30
 LOGIN_HINT = (
     "Log in by running `claude` in a terminal and typing /login, then try again. "
     "Or use your own Claude API key by setting ANTHROPIC_API_KEY."
+)
+# The packaged app doesn't bring Anthropic's program along.
+CLAUDE_MISSING = (
+    "Using Claude with your login needs Claude Code, which isn't installed on this computer. Get "
+    "it from https://code.claude.com/docs/en/setup and log in with it, then try again. Tuxly also "
+    "works without it: with your own Claude API key in ANTHROPIC_API_KEY, or offline with "
+    "`tuxly ask --offline`."
 )
 # The default keeps retrying for about three minutes, which looks like a hang when offline.
 MAX_RETRIES = "3"
@@ -164,5 +172,7 @@ class AgentSdkBackend(Backend):
                             if message.is_error:
                                 raise _failure(message, login_failed)
                             yield Done(message.result or "")
+            except CLINotFoundError as error:
+                raise BackendError(CLAUDE_MISSING, "login") from error
             except ClaudeSDKError as error:
                 raise BackendError(str(error)) from error

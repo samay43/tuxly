@@ -667,7 +667,7 @@ def test_a_space_from_tuxly_is_never_written(fake, home):
 
 def test_ollama_is_not_installed(monkeypatch):
     monkeypatch.setenv("OLLAMA_HOST", "127.0.0.1:1")
-    monkeypatch.setattr(ollama.shutil, "which", lambda name: None)
+    monkeypatch.setattr(ollama, "is_there", lambda name, user_path: False)
     failed = failure()
     assert failed.kind == "other"
     assert "isn't installed" in failed.message
@@ -676,7 +676,7 @@ def test_ollama_is_not_installed(monkeypatch):
 
 def test_ollama_is_not_running(monkeypatch):
     monkeypatch.setenv("OLLAMA_HOST", "127.0.0.1:1")
-    monkeypatch.setattr(ollama.shutil, "which", lambda name: "/usr/bin/ollama")
+    monkeypatch.setattr(ollama, "is_there", lambda name, user_path: True)
     failed = failure()
     assert failed.kind == "other"
     assert "ollama serve" in failed.message

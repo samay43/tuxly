@@ -1294,6 +1294,22 @@ pre,
   overflow-wrap: anywhere;
 }
 
+.notice-details {
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.notice-details .code-block {
+  margin-top: 8px;
+}
+
+.notice-details pre {
+  max-height: 200px;
+  overflow-y: auto;
+  background: var(--card);
+  color: var(--text);
+}
+
 .button-primary {
   height: 36px;
   margin-top: 14px;

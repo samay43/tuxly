@@ -376,4 +376,4 @@ def test_sdk_errors_become_error_events(monkeypatch):
     too_many = result(is_error=True, subtype="error_max_turns", errors=["Too many turns"])
     assert "Too many turns" in failure_message(monkeypatch, too_many)
     missing = CLINotFoundError("Claude Code not found")
-    assert "not found" in failure_message(monkeypatch, missing)
+    assert failure_message(monkeypatch, missing) == agent_sdk.CLAUDE_MISSING

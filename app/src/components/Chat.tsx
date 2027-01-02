@@ -5,6 +5,7 @@ import type { BrainState } from "../useBrain";
 import type { useChat } from "../useChat";
 import type { useNotice } from "../useNotice";
 import { useFollow } from "../useFollow";
+import { BrainDetails } from "./BrainDetails";
 import { Composer } from "./Composer";
 import { EmptyState } from "./EmptyState";
 import { Icon } from "./Icon";
@@ -108,6 +109,7 @@ export function Chat({ chat, brain, notice: { notice, confirm }, onRestart }: Ch
               <div>
                 <h2>Tuxly isn’t running</h2>
                 <p>{brain.message}</p>
+                <BrainDetails text={brain.details} />
                 <button type="button" className="button-primary" onClick={onRestart}>
                   Start Again
                 </button>

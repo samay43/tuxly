@@ -5,7 +5,7 @@ import { Icon } from "./Icon";
 
 const COPY_TEXT = { idle: "Copy", copied: "Copied", failed: "Couldn’t Copy" };
 
-function CodeBlock({ children }: { children?: ReactNode }) {
+export function CodeBlock({ children }: { children?: ReactNode }) {
   const [copy, setCopy] = useState<keyof typeof COPY_TEXT>("idle");
 
   useEffect(() => {
