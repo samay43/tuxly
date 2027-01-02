@@ -3,7 +3,6 @@
 import json
 import os
 import re
-import shutil
 import time
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
@@ -12,6 +11,7 @@ from typing import Any
 
 from ..prompts import MODES, load_system_prompt
 from ..tools import TOOLS, ToolResult
+from ..tools.runner import is_there
 from .base import (
     Backend,
     BackendError,
@@ -299,7 +299,7 @@ class OllamaBackend(Backend):
         except NotThisComputer as error:
             raise BackendError(str(error)) from error
         except OllamaUnreachable as error:
-            missing = shutil.which("ollama") is None
+            missing = not is_there("ollama", user_path=True)
             message = NOT_INSTALLED if missing else f"{NOT_RUNNING}\nDetails: {error}"
             raise BackendError(message.replace("{model}", self.model)) from error
         except OllamaLost as error:

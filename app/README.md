@@ -33,6 +33,8 @@ npm run tauri dev
 
 The first start compiles Tauri, which takes a few minutes. To use a brain from somewhere else, set `TUXLY_BRAIN` to the path of its `tuxly` command.
 
+If the brain doesn't start, the window shows the last lines that it printed, to copy.
+
 The development port, 1420, is fixed because the brain only accepts requests from known addresses. If you change it, change `ALLOWED_ORIGINS` in the brain's `server.py` too.
 
 ## Checks
@@ -45,6 +47,19 @@ npm run build
 ```
 
 After a change in `src-tauri/`, also run `cargo fmt --check` and `cargo clippy` there.
+
+## The packaged app
+
+It works without Python on the computer, because it brings its own. To build it, on the oldest distribution it should run on:
+
+```bash
+../scripts/build-brain.sh
+npx tauri build --config src-tauri/tauri.package.conf.json --bundles deb,rpm
+```
+
+`build-brain.sh` puts [a Python that runs from any folder](https://github.com/astral-sh/python-build-standalone) into `src-tauri/brain`, with the brain and the exact dependencies from `brain/requirements-bundle.txt`. It is a folder and not one file, which would have to unpack itself on every start. Nothing sets a library path, so the programs that Tuxly starts, such as `pkexec`, get the same environment as anywhere else. Anthropic's `claude` program is left out, because it isn't ours to pass on. Whoever uses Tuxly with a Claude login installs Claude Code, and the Agent SDK finds it.
+
+The workflow `packaged-app.yml` builds the packages. `scripts/app-test.sh` then uses the real window on Fedora and Ubuntu, with a scripted model. It also checks that no process stays behind after the window was closed, crashed or was killed.
 
 ## Layout
 

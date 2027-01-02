@@ -124,7 +124,7 @@ A check can start failing without a change from you, when a new vulnerability is
 The end of the job's log lists the findings. Look at each one before deciding:
 
 - **A secret:** if it is real, revoke it at the service first. It is public from the moment it is pushed, and deleting it in a later commit doesn't help. Then tell the maintainer, privately as described in [SECURITY.md](SECURITY.md) if it isn't yours. If it is only in your own branch, remove it from the commits as well.
-- **A vulnerable dependency:** update it. For a Python package that another one brings in, raise the lower limit in `brain/pyproject.toml`. For npm, try `npm audit fix` in `app/`, or `overrides` in `package.json`.
+- **A vulnerable dependency:** update it. For a Python package that another one brings in, raise the lower limit in `brain/pyproject.toml`. The packaged app uses the exact versions in `brain/requirements-bundle.txt`, so change it there too. For npm, try `npm audit fix` in `app/`, or `overrides` in `package.json`.
 - **A CodeQL finding:** follow the data it describes. If an attacker, a web page or a model could control it, fix it and add a test. If you found a vulnerability that is already on `main`, report it privately instead of explaining it in a pull request.
 
 ### False positives and accepted findings

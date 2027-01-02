@@ -332,6 +332,45 @@ def test_the_real_server():
     assert ready["token"] not in errors
 
 
+UNFINISHED = """
+import asyncio
+from tuxly_brain import server
+from tuxly_brain.backends import Backend, TextChunk
+
+class Unfinished(Backend):
+    async def _events(self, request):
+        yield TextChunk("Hello")
+        try:
+            await asyncio.Event().wait()
+        finally:
+            try:
+                await asyncio.sleep(60)
+            finally:
+                print("the model's program was stopped")
+
+server.serve(Unfinished())
+"""
+
+
+def test_an_unfinished_answer_is_cleaned_up_before_the_server_ends():
+    process = subprocess.Popen(
+        [sys.executable, "-c", UNFINISHED],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        ready = json.loads(process.stdout.readline())
+        with connect(f"ws://127.0.0.1:{ready['port']}/chat?token={ready['token']}") as websocket:
+            websocket.send(json.dumps({"type": "ask", "question": "q"}))
+            assert json.loads(websocket.recv(timeout=20))["type"] == "text"
+            process.terminate()
+            output, _ = process.communicate(timeout=20)
+    finally:
+        process.kill()
+    assert output == "the model's program was stopped\n"
+
+
 def questions_seen(backend):
     """The questions, with those before them in the same chat."""
     seen = []

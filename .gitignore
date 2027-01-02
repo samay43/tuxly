@@ -18,6 +18,8 @@ node_modules/
 # Tauri / Rust
 target/
 app/src-tauri/gen/schemas/
+# Made by scripts/build-brain.sh
+app/src-tauri/brain/
 
 # Secrets and local data
 .env

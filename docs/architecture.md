@@ -38,7 +38,7 @@ flowchart TD
 
 ## The parts
 
-**Desktop window (`app/`).** Shows the chat, a system overview, the checks that ran, and the guide from `docs/guide/`, which is built in. It starts `tuxly serve` when it opens, reads the address and token from its first line, and asks `/health` every few seconds whether it is still running. The kernel stops the brain when the window goes away. For now the brain runs from its virtual environment in this repository; bundling it as a Tauri sidecar comes later. The saved chats are on the left.
+**Desktop window (`app/`).** Shows the chat, a system overview, the checks that ran, and the guide from `docs/guide/`, which is built in. It starts `tuxly serve` when it opens, reads the address and token from its first line, and asks `/health` every few seconds whether it is still running. The kernel stops the brain when the window goes away. In development the brain runs from its virtual environment in this repository. The packaged app [brings its own](../app/README.md#the-packaged-app). Each window has a brain of its own, and they share the files in Tuxly's data folder. The saved chats are on the left.
 
 **Brain (`brain/`).** Runs the agent. It receives messages from the window, asks a model what to do, runs tools and streams the answer back. The connection stays on `localhost` and also carries approval requests and answers.
 

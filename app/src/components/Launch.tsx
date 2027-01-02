@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { BrainState } from "../useBrain";
+import { BrainDetails } from "./BrainDetails";
 import { Icon } from "./Icon";
 
 /** Long enough for the mark and the name to appear, so that a fast start doesn't flash. */
@@ -52,6 +53,7 @@ export function Launch({ brain, onRetry, onDone }: LaunchProps) {
           <div>
             <h2>Tuxly couldn’t start</h2>
             <p>{brain.message}</p>
+            <BrainDetails text={brain.details} />
             <button type="button" className="button-primary" onClick={onRetry}>
               Try Again
             </button>

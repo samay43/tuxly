@@ -8,7 +8,7 @@ const HEALTH_POLL_MS = 5_000;
 export type BrainState =
   | { status: "starting" }
   | { status: "connected"; connection: Connection }
-  | { status: "down"; message: string };
+  | { status: "down"; message: string; details?: string };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -35,8 +35,9 @@ export function useBrain() {
         await waitUntilHealthy(connection);
         if (!cancelled) setState({ status: "connected", connection });
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (!cancelled) setState({ status: "down", message });
+        // From the Rust side with details, and from here as an Error without them.
+        const { message, details } = error as { message: string; details?: string };
+        if (!cancelled) setState({ status: "down", message, details });
       }
     }
     void start();
