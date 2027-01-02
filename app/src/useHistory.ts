@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { type ChatSummary, type Connection, deleteChat, fetchChats } from "./brain";
+import { type ChatSummary, type Connection, deleteAllChats, deleteChat, fetchChats } from "./brain";
 import { messageOf } from "./settings";
 import { useVisits } from "./useVisits";
 
@@ -45,5 +45,14 @@ export function useHistory(connection: Connection | null, version: string) {
     [connection],
   );
 
-  return { chats, problem, remove };
+  /** The same for all of them. Also returns the IDs of the deleted chats. */
+  const clear = useCallback(async () => {
+    if (!connection) throw new Error("Tuxly isn’t running.");
+    const result = await deleteAllChats(connection);
+    setChats([]);
+    setRemovals((count) => count + 1);
+    return result;
+  }, [connection]);
+
+  return { chats, problem, remove, clear };
 }

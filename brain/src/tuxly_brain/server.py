@@ -25,6 +25,7 @@ from starlette.websockets import WebSocketDisconnect
 from . import __version__, activity
 from .backends import Backend, Done, Event, Failed, event_to_dict
 from .backends.base import NOTICE_OPEN
+from .backends.conversation import ModelUsed
 from .chat_history import ChatHistory, ChatState, Recording
 from .chat_store import ChatDeletedError, HistoryError
 from .prompts import DEFAULT_MODE, MODES, Mode
@@ -50,6 +51,10 @@ INTERNAL_ERROR = (
 )
 # Never the error's own text, which has paths and other details. They go to the log.
 SETTINGS_PROBLEM = "Tuxly's memory can't be used. Try again, or run `tuxly memory show` to see why."
+CHATS_LEFT = (
+    "The chats are deleted, but parts of their text can still be in Tuxly's file. Tuxly tries to "
+    "remove them again each time it starts."
+)
 STILL_ONLINE = (
     "The online model is still answering, so this can't be changed now. Stop the answer or wait "
     "until it is finished, then try again."
@@ -599,6 +604,24 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     def system() -> dict[str, Any]:
         return system_info()
 
+    checking = asyncio.Lock()
+    next_check: asyncio.Task[ModelUsed] | None = None
+
+    async def check_model() -> ModelUsed:
+        nonlocal next_check
+        async with checking:
+            # Who asks from here on gets a newer check, because something can have changed.
+            next_check = None
+            return await backend.model_in_use()
+
+    @app.get("/model")
+    async def model() -> dict[str, Any]:
+        """One check runs and at most one more waits, no matter how many ask."""
+        nonlocal next_check
+        if next_check is None:
+            next_check = asyncio.create_task(check_model())
+        return {"model": await asyncio.shield(next_check)}
+
     # Not async for the same reason: it reads a file.
     @app.get("/settings")
     def settings() -> dict[str, Any]:
@@ -657,6 +680,15 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
         problem = await history.run(history.store.delete_chat, chat_id)
         conversations.forget(chat_id)
         return {"problem": problem}
+
+    @app.delete("/chats")
+    async def delete_all_chats() -> dict[str, Any]:
+        deleted, problem = await history.run(history.store.delete_all)
+        for chat_id in deleted:
+            conversations.forget(chat_id)
+        if problem is not None:
+            logger.warning("%s", problem)
+        return {"deleted": deleted, "problem": None if problem is None else CHATS_LEFT}
 
     return app
 

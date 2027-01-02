@@ -1,9 +1,13 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { type Answer, ask, type Connection, fetchChat, type Mode } from "./brain";
+import { type Answer, ask, type Connection, fetchChat, type Mode, type Model } from "./brain";
 import { chatReducer, openApproval } from "./chat";
 import { CurrentChat } from "./currentChat";
 
-export function useChat(connection: Connection | null, mode: Mode | null) {
+export function useChat(
+  connection: Connection | null,
+  mode: Mode | null,
+  onModel: (model: Model) => void,
+) {
   const [turns, dispatch] = useReducer(chatReducer, []);
   const answer = useRef<Answer | null>(null);
   // Follow-up questions work because the brain remembers and saves the chat with this ID.
@@ -21,6 +25,7 @@ export function useChat(connection: Connection | null, mode: Mode | null) {
     current.stay();
     answer.current = ask(connection, current.id, current.saved, question, mode, (event) => {
       if (event.type === "saved") current.saved = true;
+      if (event.type === "model") onModel(event.model);
       dispatch({ type: "event", event });
     });
   }
@@ -74,6 +79,12 @@ export function useChat(connection: Connection | null, mode: Mode | null) {
       const { result, wasOpen } = await current.remove(saved, work);
       if (wasOpen) clear();
       return { result, cleared: wasOpen };
+    },
+    /** These chats were deleted. Returns whether the screen was cleared, because of one of them. */
+    forget(ids: string[]): boolean {
+      const wasOpen = current.forget(ids);
+      if (wasOpen) clear();
+      return wasOpen;
     },
     clear,
   };

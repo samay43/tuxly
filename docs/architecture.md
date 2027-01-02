@@ -73,11 +73,13 @@ flowchart TD
 | `GET /notice` | Returns what the user has to confirm before the first question |
 | `POST /notice/{id}` | Confirms it |
 | `WebSocket /chat` | Answers questions, with events as they happen |
+| `GET /model` | Returns which model would answer now: `{"model": "online"}`, `offline` or `offline_only` |
 | `GET /settings` | Returns the settings |
 | `PATCH /settings` | Changes a setting |
 | `GET /chats` | Lists the saved chats, the one with the newest question first |
 | `GET /chats/{id}` | Returns a saved chat |
 | `DELETE /chats/{id}` | Deletes a saved chat |
+| `DELETE /chats` | Deletes all saved chats |
 
 ### System details
 
@@ -274,7 +276,7 @@ A change that has started can't be undone halfway. After a `stop`, there is no `
 
 The brain saves each question with a `chat`, and then every message about it as it is sent to the window. So a reopened chat looks as it did, and the window needs no second way to show one. The file is `~/.local/share/tuxly/chats.db`, apart from the memory, and has the same protection: only the user can read it, and its folder.
 
-`GET /chats` returns `{"chats": [{"id": "...", "title": "...", "updated_at": "..."}]}`, and `GET /chats/{id}` returns the `id`, the `title` and the `turns`. A turn has an `id`, the `question` and the `events`, which are the messages above. If the file can't be used, the status is 503 and `error` says why, in words for the user. `DELETE` answers with a `problem`, which is `null` unless the chat is gone but parts of it can still be in the file.
+`GET /chats` returns `{"chats": [{"id": "...", "title": "...", "updated_at": "..."}]}`, and `GET /chats/{id}` returns the `id`, the `title` and the `turns`. A turn has an `id`, the `question` and the `events`, which are the messages above. If the file can't be used, the status is 503 and `error` says why, in words for the user. `DELETE` answers with a `problem`, which is `null` unless the chat is gone but parts of it can still be in the file. `DELETE /chats` does the same for all chats, and also returns the IDs of the `deleted` ones.
 
 | Saved | Not saved |
 |---|---|
@@ -313,7 +315,7 @@ Other programs running as the same user are not kept out, because they could rea
 
 ## Online or offline
 
-`SwitchingBackend` in `backends/switching.py` has an offline and an online backend, and decides when a question comes. Nothing runs in between.
+`SwitchingBackend` in `backends/switching.py` has an offline and an online backend, and decides when a question comes. Nothing else runs in between, except for [the indicator](#the-indicator).
 
 **Offline only.** With `--offline`, `TUXLY_OFFLINE=1` or the setting `offline_only`, and if the settings can't be read, the online backend isn't created, its code isn't loaded, and nothing is tested. `test_offline_only_never_reaches_for_an_online_model` watches every connection, name lookup and program that Tuxly starts.
 
@@ -324,6 +326,14 @@ Other programs running as the same user are not kept out, because they could rea
 - **Never twice.** Once a change or a plan was requested, the question isn't repeated.
 
 **What stays here.** Each turn of a chat has the `model` that answered, also when it is saved. Turns with `offline_only` are only given to a model that is `offline_only` too. `offline` is not enough, because that answer can go online with the next question. Notes work the same way: the table `offline_notes` has those that `recall_memory` leaves out otherwise. Preferences and the profile of the computer have no such mark.
+
+### The indicator
+
+The header of the window says which model answers: "Online", "Offline" or "Offline Only". During an answer it follows the `model` event. In between it asks `GET /model`, which makes the same test as before a question, and no test with `offline_only`.
+
+The window only asks when it starts, when the connection setting changes, and when the system says that the connection was lost or is back. WebKitGTK gets that from NetworkManager and passes it on as the events `online` and `offline`, about 2 seconds later. If the network is back but the online model isn't there yet, the window asks once more after 5 seconds. Wi-Fi without internet causes no event, so there the next question shows it.
+
+In the brain, one test runs at a time and at most one more waits, which everybody who asks meanwhile shares.
 
 ## The backend for an API key
 

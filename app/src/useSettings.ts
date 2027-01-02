@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Connection, Mode } from "./brain";
+import type { Connection, Mode, ModelChoice } from "./brain";
 import { Settings, UNKNOWN } from "./settings";
 import { useVisits } from "./useVisits";
 
@@ -28,5 +28,6 @@ export function useSettings(connection: Connection | null) {
     ...state,
     refresh,
     chooseMode: (mode: Mode) => void settings.current?.choose(mode),
+    chooseConnection: (choice: ModelChoice) => void settings.current?.chooseConnection(choice),
   };
 }

@@ -395,12 +395,57 @@ pre,
   background: var(--idle);
 }
 
-.status-connected {
+.status-connected,
+.status-online,
+.status-offline_only {
   background: var(--ok);
 }
 
-.status-starting {
+.status-starting,
+.status-offline {
   background: var(--full);
+}
+
+/* The pages that can take the place of the chat */
+
+.page-button {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 13px;
+}
+
+.page-button:hover {
+  border-color: var(--border-strong);
+  background: var(--hover);
+}
+
+/* Empty most of the time, but always there: a live region only announces changes inside it. */
+.page-waiting:not(:empty),
+.page-problem:not(:empty) {
+  padding: 10px 32px;
+  background: var(--notice);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: var(--notice-text);
+}
+
+@media (max-width: 900px) {
+  /* The page scrolls as a whole there, so these stay in view. */
+  .page-waiting:not(:empty) {
+    position: sticky;
+    top: 0;
+    padding-inline: 16px;
+  }
+
+  .page-problem:not(:empty) {
+    position: sticky;
+    bottom: 0;
+    padding-inline: 16px;
+  }
 }
 
 /* Chat */
@@ -1705,15 +1750,22 @@ pre,
     gap: 6px;
   }
 
-  .status:has(.status-text-wide) {
-    padding: 0 9px;
+  .status {
+    padding: 0;
+    border: 0;
+  }
+
+  .page-button {
+    padding: 0 8px;
   }
 
   .toggle button {
     padding: 0 6px;
   }
 
-  .status-text-wide {
+  /* The name is also the title of the window. */
+  .brand,
+  .wide-only {
     position: absolute;
     width: 1px;
     height: 1px;

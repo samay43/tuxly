@@ -58,6 +58,7 @@ After a change in `src-tauri/`, also run `cargo fmt --check` and `cargo clippy` 
 - `src/changes.ts`: how the entries of the activity log are named and marked
 - `src/follow.ts`, `src/useFollow.ts`: keep the end of the chat in view
 - `src/guide.ts`, `src/guide.css`: the guide from [`docs/guide/`](../docs/guide/README.md)
+- `src/components/SettingsPage.tsx`, `src/settings.css`: the settings page, with a section for each setting
 - `src/components/`: what you see
 - `src/styles.css`: all colours and sizes, for light and dark
 - `src-tauri/`: the Rust side, which opens the window, starts the brain and opens links of the guide in the browser

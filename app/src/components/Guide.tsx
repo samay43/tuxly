@@ -79,7 +79,7 @@ export function Guide({ waiting }: { waiting: boolean }) {
 
   return (
     <main className="chat guide">
-      <p className="guide-waiting" role="status">
+      <p className="page-waiting" role="status">
         {waiting && "Tuxly is waiting for your decision in the chat."}
       </p>
       {/* A new element for each page, so that it starts at the top. */}
@@ -114,7 +114,7 @@ export function Guide({ waiting }: { waiting: boolean }) {
           )}
         </div>
       </div>
-      <p className="guide-problem" role="alert">
+      <p className="page-problem" role="alert">
         {failed && (
           <>
             The browser couldn’t be opened. The address is <code>{failed}</code>

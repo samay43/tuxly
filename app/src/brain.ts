@@ -42,6 +42,19 @@ export type ErrorKind = "offline" | "login" | "key" | "internal" | "other";
 /** Who the answers are written for. The tools and the safety rules are the same. */
 export type Mode = "beginner" | "expert";
 
+/** `automatic`: the online model, and the offline one while there is no connection. */
+export type ModelChoice = "automatic" | "offline_only";
+
+/** Which model answers: `offline` is for now, because the online one can't be reached. */
+export type Model = "online" | "offline" | "offline_only";
+
+export interface SavedSettings {
+  mode: Mode;
+  connection: ModelChoice;
+  /** Set if the saved ones can't be read, so that these are only the defaults. */
+  problem: string | null;
+}
+
 export type Risk = "low" | "medium" | "high";
 
 /** What the user is asked to approve. Another kind gets its own fields here, and its own card. */
@@ -159,7 +172,7 @@ export type BrainEvent =
    * Which model answers from here on. What came before in this answer doesn't count any more.
    * `text` is empty if there is nothing to tell the user.
    */
-  | { type: "model"; model: "online" | "offline" | "offline_only"; text: string }
+  | { type: "model"; model: Model; text: string }
   | { type: "text"; text: string }
   | { type: "tool_start"; id: string; name: string; label: string; makes_changes: boolean }
   | {
@@ -261,19 +274,21 @@ export function fetchSystem(connection: Connection): Promise<SystemInfo> {
   return request(connection, "/system", 20_000);
 }
 
-/** `problem` is set if the saved ones can't be read, so that these are only the defaults. */
-export function fetchSettings(
-  connection: Connection,
-): Promise<{ mode: Mode; problem: string | null }> {
+/** Which model would answer now. Takes a while if there is no connection. */
+export async function fetchModel(connection: Connection): Promise<Model> {
+  return (await request<{ model: Model }>(connection, "/model", 15_000)).model;
+}
+
+export function fetchSettings(connection: Connection): Promise<SavedSettings> {
   return request(connection, "/settings", 10_000);
 }
 
 /** Throws if the change couldn't be saved. */
-export async function changeSettings(
+export function changeSettings(
   connection: Connection,
-  change: { mode: Mode },
-): Promise<void> {
-  await request(connection, "/settings", 10_000, "PATCH", change);
+  change: { mode: Mode } | { connection: ModelChoice },
+): Promise<SavedSettings> {
+  return request(connection, "/settings", 10_000, "PATCH", change);
 }
 
 export interface ChatSummary {
@@ -303,6 +318,13 @@ export async function fetchChat(connection: Connection, id: string): Promise<Sav
 export async function deleteChat(connection: Connection, id: string): Promise<string | null> {
   const path = `/chats/${id}`;
   return (await request<{ problem: string | null }>(connection, path, 20_000, "DELETE")).problem;
+}
+
+/** Returns the IDs of the deleted chats, and the same `problem` as `deleteChat`. */
+export function deleteAllChats(
+  connection: Connection,
+): Promise<{ deleted: string[]; problem: string | null }> {
+  return request(connection, "/chats", 20_000, "DELETE");
 }
 
 /** The last changes, newest first. Rejects with a text for the user. */

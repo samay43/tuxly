@@ -1,6 +1,6 @@
 """Whether an online model can be reached.
 
-Nothing about the user or the question is sent. Only used for a question that may go online.
+Nothing about the user or the question is sent. Only used if a question may go online.
 """
 
 import asyncio

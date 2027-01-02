@@ -8,6 +8,7 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
+import httpx2
 import pytest
 from claude_agent_sdk import CLINotFoundError
 from fastapi.testclient import TestClient
@@ -142,6 +143,49 @@ def test_the_model_in_use(computer):
     save_setting("connection", "automatic")
     assert asyncio.run(SwitchingBackend(computer.offline).model_in_use()) == "offline_only"
     assert len(computer.checks) == checks
+
+
+@pytest.mark.parametrize("how", ["setting", "option"])
+def test_the_indicator_checks_nothing_if_tuxly_stays_offline(computer, how):
+    def make_online():
+        raise AssertionError("nothing may go online")
+
+    if how == "setting":
+        save_setting("connection", "offline_only")
+    backend = SwitchingBackend(computer.offline, make_online if how == "setting" else None)
+    with TestClient(server.create_app(backend, "test"), headers=AUTH) as client:
+        assert client.get("/model").json() == {"model": "offline_only"}
+    assert computer.checks == []
+
+
+def test_checks_for_the_indicator_do_not_pile_up(computer, monkeypatch):
+    async def run():
+        release = asyncio.Event()
+
+        async def slow(address):
+            computer.checks.append(address)
+            problem = None if computer.connected else NO_CONNECTION
+            await release.wait()
+            return problem
+
+        monkeypatch.setattr(switching, "why_unreachable", slow)
+        transport = httpx2.ASGITransport(server.create_app(computer.backend, "test"))
+        async with httpx2.AsyncClient(
+            transport=transport, base_url="http://127.0.0.1", headers=AUTH
+        ) as client:
+            first = asyncio.create_task(client.get("/model"))
+            while not computer.checks:
+                await asyncio.sleep(0)
+            computer.connected = False
+            others = [asyncio.create_task(client.get("/model")) for _ in range(10)]
+            # The brain does other things meanwhile.
+            assert (await client.get("/health")).status_code == 200
+            assert len(computer.checks) == 1
+            release.set()
+            return [answer.json()["model"] for answer in await asyncio.gather(first, *others)]
+
+    assert asyncio.run(asyncio.wait_for(run(), 20)) == ["online"] + ["offline"] * 10
+    assert len(computer.checks) == 2
 
 
 def test_a_connection_that_breaks_during_an_answer(computer):
