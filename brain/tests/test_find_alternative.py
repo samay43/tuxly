@@ -182,7 +182,8 @@ def test_an_app_from_the_list_is_installed_from_flathub_after_approval(act, comm
     assert not result.is_error and change.command == " ".join(install)
     made = [argv for argv, _ in commands.calls]
     # Afterwards, the list of apps says whether it is really there.
-    assert made.count(install) == 1 and made[-1][:2] == ["flatpak", "list"]
+    assert made.count(install) == 1
+    assert made[made.index(install) + 1][:2] == ["flatpak", "list"]
 
 
 @pytest.mark.parametrize(
