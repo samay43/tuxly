@@ -68,7 +68,10 @@ jobs:
       fail-fast: false
       matrix:
         container: ["fedora:45", "ubuntu:26.04"]
-    container: ${{ matrix.container }}
+    container:
+      image: ${{ matrix.container }}
+      # Otherwise nothing collects processes that have ended, and they look as if they still ran.
+      options: --init
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

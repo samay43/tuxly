@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs the packaged app on a clean Fedora or Ubuntu without Python, and uses its real window.
 #
-# Only for a container that is thrown away afterwards. CI runs it with the folder that has the
+# Only for a container that is thrown away afterwards, and that was started with --init. CI runs it with the folder that has the
 # packages, and with one for pictures of the windows.
 set -Eeuo pipefail
 
@@ -20,10 +20,8 @@ install_app() {
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
       "$packages"/*.deb xvfb xdotool imagemagick procps pkexec > /dev/null
   fi
-  if command -v python3; then
-    echo "This is no test without Python: it came with a package."
-    exit 1
-  fi
+  # On Fedora, WebKit brings one along through GStreamer. Tuxly must not need it.
+  rm --force /usr/bin/python3*
 }
 
 fail() {
