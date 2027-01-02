@@ -288,7 +288,7 @@ The brain saves each question with a `chat`, and then every message about it as 
 
 ### Settings
 
-`GET /settings` returns `{"mode": "beginner", "connection": "automatic", "problem": null}`. `PATCH` takes one or more of them, such as `{"connection": "offline_only"}`, and answers with all of them. If it can't be saved, the status is 503 and `error` has a text for the user. It is 409 if `offline_only` is chosen while the online model is still answering. The cause itself is only in the log.
+`GET /settings` returns `{"mode": "beginner", "connection": "automatic", "problem": null}`. `PATCH` takes one or more of them, such as `{"connection": "offline_only"}`, and answers with all of them. If it can't be saved, the status is 503 and `error` has a text for the user. It is 409 if `offline_only` is chosen while the online model is still answering. This only covers answers of the same brain. One that already runs in another window or a terminal goes on with the online model, and only the next question there stays offline. The cause itself is only in the log.
 
 - `mode` is `beginner` or `expert`.
 - `connection` is [`automatic` or `offline_only`](#online-or-offline). The model can't change it, and `tuxly memory clear` keeps `offline_only`.

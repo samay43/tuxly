@@ -30,7 +30,7 @@ Without a choice, the online model answers, and the offline one [takes over whil
 | `TUXLY_OFFLINE_MODEL=<name>` | Another model from Ollama that supports tools |
 | `OLLAMA_HOST=127.0.0.1:<port>` | Another port, if you changed it for Ollama too |
 
-Then nothing goes to an online model, not even a test whether it can be reached. If the offline model isn't installed, you get a message and nothing is sent anywhere else. There is also a saved choice for this, which the window and the terminal share. The window has no switch for it yet.
+Then nothing goes to an online model, not even a test whether it can be reached. If the offline model isn't installed, you get a message and nothing is sent anywhere else. There is also a saved choice for this, which the window and the terminal share. The window has no switch for it yet. It counts from the next question on: an online answer that is already being written in another window or a terminal is finished online.
 
 ### Without a connection
 
@@ -42,7 +42,7 @@ If Tuxly may go online, it looks for each question whether the online model can 
 
 Tuxly never downloads Ollama or the model by itself, so set them up [before you need them](#set-it-up-while-you-have-internet).
 
-What was said in a chat while Tuxly had to stay offline is left out when the same chat goes online later, and a line says so. The same goes for notes that Tuxly saved in such an answer. Chats from before this was added don't have that mark: if you continue one, all of it is sent.
+What was said in a chat while Tuxly had to stay offline is left out when the same chat goes online later, and a line says so. The same goes for notes that Tuxly saved in such an answer. Chats and notes from before this was added don't have that mark, so they can still be sent: a chat if you continue it, and a note when the online model looks at Tuxly's notes.
 
 ## What your computer needs
 
