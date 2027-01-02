@@ -1,0 +1,87 @@
+name: Packaged app
+
+# Builds the app with its own Python and brain, and uses it where neither is installed.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - app/**
+      - brain/**
+      # The window has the guide built in.
+      - docs/guide/**
+      - scripts/build-brain.sh
+      - scripts/app-test.sh
+      - scripts/app_test_model.py
+      - .github/workflows/packaged-app.yml
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packaged-app-${{ github.ref }}
+  cancel-in-progress: true
+
+# Actions are pinned to a commit, as in security.yml.
+jobs:
+  build:
+    name: Build the app
+    # Not the latest: the app only runs where the C library is at least as new as here.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install what Tauri needs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev librsvg2-dev
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - name: Build the brain
+        run: scripts/build-brain.sh
+      - name: Build the window and the packages
+        working-directory: app
+        run: |
+          npm ci
+          npx tauri build --config src-tauri/tauri.package.conf.json --bundles deb,rpm -- --locked
+          mkdir packages
+          mv src-tauri/target/release/bundle/{deb/*.deb,rpm/*.rpm} packages/
+          ls -l packages
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: app/packages
+          retention-days: 7
+
+  use:
+    name: Use the app (${{ matrix.container }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        container: ["fedora:45", "ubuntu:26.04"]
+    container: ${{ matrix.container }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: packages
+      - name: Install and use it
+        run: scripts/app-test.sh "$PWD/packages" "$PWD/pictures"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures-${{ strategy.job-index }}
+          path: pictures
+          retention-days: 7
