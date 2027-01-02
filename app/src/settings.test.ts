@@ -47,7 +47,7 @@ test("a choice shows at once, and the last one is saved last", async () => {
   void settings.choose("beginner");
   await settings.choose("expert");
   expect(brain.saved).toEqual(["expert", "beginner", "expert"]);
-  expect(now()).toEqual({ mode: "expert", connection: "automatic", problem: null });
+  expect(now()).toEqual({ mode: "expert", connection: null, problem: null });
 });
 
 test("an older answer doesn't undo a choice", async () => {
@@ -73,7 +73,7 @@ test("a choice that couldn't be saved holds, and the user is told", async () => 
   expect(now().problem).toContain("couldn’t be saved. The disk is full.");
   brain.broken = false;
   await settings.choose("expert");
-  expect(now()).toEqual({ mode: "expert", connection: "automatic", problem: null });
+  expect(now()).toEqual({ mode: "expert", connection: null, problem: null });
   brain.mode = "beginner";
   await settings.refresh();
   expect(now().mode).toBe("beginner");
