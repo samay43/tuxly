@@ -1750,6 +1750,15 @@ pre,
     gap: 6px;
   }
 
+  .status {
+    padding: 0;
+    border: 0;
+  }
+
+  .page-button {
+    padding: 0 8px;
+  }
+
   .toggle button {
     padding: 0 6px;
   }
