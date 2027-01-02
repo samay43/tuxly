@@ -1,4 +1,4 @@
-import type { Filesystem } from "./brain";
+import type { Filesystem, NetworkConnection } from "./brain";
 
 const UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
 const NBSP = "\u00a0";
@@ -17,6 +17,24 @@ export function formatUsage(used: number, total: number): string {
   const scale = 1024 ** index;
   const format = total / scale >= 20 ? wholeNumber : number;
   return `${format.format(used / scale)} of ${format.format(total / scale)}${NBSP}${UNITS[index]}`;
+}
+
+const NETWORK_TYPES: Record<string, string> = {
+  wifi: "Wi-Fi",
+  ethernet: "Ethernet",
+  wireguard: "VPN",
+  tun: "VPN",
+};
+
+/** "Wi-Fi (Home), Ethernet" */
+export function formatNetwork(network: NetworkConnection[]): string {
+  if (network.length === 0) return "Not connected";
+  return network
+    .map(({ type, state, name }) => {
+      const label = NETWORK_TYPES[type] ?? type;
+      return `${label}${name ? ` (${name})` : ""}${state === "connecting" ? " connecting…" : ""}`;
+    })
+    .join(", ");
 }
 
 export function formatDuration(ms: number): string {
