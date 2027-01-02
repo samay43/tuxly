@@ -15,6 +15,7 @@ import { messageOf } from "./settings";
 import { useBrain } from "./useBrain";
 import { useChat } from "./useChat";
 import { useHistory } from "./useHistory";
+import { useModel } from "./useModel";
 import { useNotice } from "./useNotice";
 import { useSettings } from "./useSettings";
 
@@ -22,7 +23,8 @@ export function App() {
   const [launched, setLaunched] = useState(false);
   const { state, connection, restart } = useBrain();
   const settings = useSettings(connection);
-  const chat = useChat(connection, settings.mode);
+  const { model, setModel } = useModel(connection, settings.connection);
+  const chat = useChat(connection, settings.mode, setModel);
   const last = chat.turns.at(-1);
   const history = useHistory(connection, `${last?.id} ${last?.saved} ${last?.status}`);
   // The model can save the mode too, when the user asks for it in a question.
@@ -107,7 +109,7 @@ export function App() {
 
   return (
     <div className="app">
-      <Header status={state.status}>
+      <Header status={state.status} model={model}>
         {pageButton("guide", "Guide")}
         {pageButton("settings", "Settings")}
         <ModeToggle mode={settings.mode} onChoose={settings.chooseMode} />

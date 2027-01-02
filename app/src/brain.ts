@@ -35,6 +35,9 @@ export type Mode = "beginner" | "expert";
 /** `automatic`: the online model, and the offline one while there is no connection. */
 export type ModelChoice = "automatic" | "offline_only";
 
+/** Which model answers: `offline` is for now, because the online one can't be reached. */
+export type Model = "online" | "offline" | "offline_only";
+
 export interface SavedSettings {
   mode: Mode;
   connection: ModelChoice;
@@ -155,6 +158,8 @@ export type BrainEvent =
   | { type: "saved" }
   /** Something of this answer couldn't be saved. The answer itself goes on. */
   | { type: "not_saved"; message: string }
+  /** Which model gives this answer. It comes first. */
+  | { type: "model"; model: Model; text: string }
   | { type: "text"; text: string }
   | { type: "tool_start"; id: string; name: string; label: string; makes_changes: boolean }
   | {
@@ -254,6 +259,11 @@ export async function confirmNotice(connection: Connection, id: string): Promise
 
 export function fetchSystem(connection: Connection): Promise<SystemInfo> {
   return request(connection, "/system", 20_000);
+}
+
+/** Which model would answer now. */
+export async function fetchModel(connection: Connection): Promise<Model> {
+  return (await request<{ model: Model }>(connection, "/model", 10_000)).model;
 }
 
 export function fetchSettings(connection: Connection): Promise<SavedSettings> {

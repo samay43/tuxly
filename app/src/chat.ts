@@ -253,6 +253,9 @@ function applyEvent(turn: Turn, event: BrainEvent): Turn {
       return { ...turn, saved: true };
     case "not_saved":
       return { ...turn, notSaved: event.message };
+    case "model":
+      // The header shows it.
+      return turn;
     case "text":
       return { ...turn, text: turn.text + event.text };
     case "tool_start": {

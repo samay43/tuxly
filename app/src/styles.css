@@ -395,11 +395,14 @@ pre,
   background: var(--idle);
 }
 
-.status-connected {
+.status-connected,
+.status-online,
+.status-offline_only {
   background: var(--ok);
 }
 
-.status-starting {
+.status-starting,
+.status-offline {
   background: var(--full);
 }
 
@@ -1747,18 +1750,13 @@ pre,
     gap: 6px;
   }
 
-  .status:has(.status-text-wide) {
-    padding: 0 9px;
-  }
-
   .toggle button {
     padding: 0 6px;
   }
 
   /* The name is also the title of the window. */
-  .brand-name,
-  .wide-only,
-  .status-text-wide {
+  .brand,
+  .wide-only {
     position: absolute;
     width: 1px;
     height: 1px;
