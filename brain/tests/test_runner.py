@@ -53,6 +53,14 @@ def test_no_command_gets_the_keys_of_the_online_model(secrets, user_path):
     assert MADE_UP not in result.stdout
 
 
+def test_the_user_s_settings_start_no_pager_and_download_nothing(commands, monkeypatch):
+    for name, value in {"PAGER": "less", "RUSTUP_AUTO_INSTALL": "1", "GOTOOLCHAIN": "auto"}.items():
+        monkeypatch.setenv(name, value)
+    run_command(["nmcli", "radio"])
+    env = commands.calls[0][1]["env"]
+    assert (env["PAGER"], env["RUSTUP_AUTO_INSTALL"], env["GOTOOLCHAIN"]) == ("", "0", "local")
+
+
 def test_the_root_helper_does_not_get_them_either(secrets, monkeypatch, tmp_path):
     program = tmp_path / "pkexec"
     program.write_text(f"#!/bin/sh\ncat > /dev/null\nenv > {tmp_path}/seen\nexit 126\n")

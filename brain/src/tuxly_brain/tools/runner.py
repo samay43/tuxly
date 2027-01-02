@@ -22,6 +22,17 @@ OWN_SETTINGS = ("ANTHROPIC_", "CLAUDE_")
 # Debian leaves the sbin folders, where rfkill lives, out of a normal user's PATH.
 SEARCH_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
+# Stronger than what the user has set.
+FIXED_SETTINGS = {
+    # Keeps the output in English, whatever the desktop language is.
+    "LC_ALL": "C.UTF-8",
+    # nmcli runs PAGER as a shell command, even without a terminal if CLICOLOR_FORCE is set.
+    "PAGER": "",
+    # Otherwise even `rustc --version` and `go version` can download a whole compiler.
+    "RUSTUP_AUTO_INSTALL": "0",
+    "GOTOOLCHAIN": "local",
+}
+
 
 @dataclass(frozen=True)
 class CommandResult:
@@ -72,11 +83,10 @@ def run_command(
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
-            # A fixed locale keeps the output in English, whatever the desktop language is.
             env={
                 **environment(),
+                **FIXED_SETTINGS,
                 "PATH": _search_path(user_path),
-                "LC_ALL": "C.UTF-8",
                 **(env or {}),
             },
             # Some tools read settings from the folder they start in.
