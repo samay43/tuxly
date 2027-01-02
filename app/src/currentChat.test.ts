@@ -90,3 +90,14 @@ test("whatever the user does is newer than the wish to open a chat", async () =>
     expect(chat.id).toBe(id);
   }
 });
+
+test("after all chats were deleted, the one that was opened meanwhile is gone too", async () => {
+  const chat = new CurrentChat();
+  await chat.open("a", async () => []);
+  const { work, finish } = slow(["turn"]);
+  const opening = chat.open("b", work);
+  expect(chat.forget(["a", "b"])).toBe(true);
+  finish();
+  expect(await opening).toBeNull();
+  expect(chat.forget(["c"])).toBe(false);
+});

@@ -45,13 +45,13 @@ export function useHistory(connection: Connection | null, version: string) {
     [connection],
   );
 
-  /** The same for all of them. */
-  const clear = useCallback(async (): Promise<string | null> => {
+  /** The same for all of them. Also returns the IDs of the deleted chats. */
+  const clear = useCallback(async () => {
     if (!connection) throw new Error("Tuxly isn’t running.");
-    const problem = await deleteAllChats(connection);
+    const result = await deleteAllChats(connection);
     setChats([]);
     setRemovals((count) => count + 1);
-    return problem;
+    return result;
   }, [connection]);
 
   return { chats, problem, remove, clear };

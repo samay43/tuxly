@@ -307,10 +307,11 @@ export async function deleteChat(connection: Connection, id: string): Promise<st
   return (await request<{ problem: string | null }>(connection, path, 20_000, "DELETE")).problem;
 }
 
-/** Returns the same as `deleteChat`. */
-export async function deleteAllChats(connection: Connection): Promise<string | null> {
-  return (await request<{ problem: string | null }>(connection, "/chats", 20_000, "DELETE"))
-    .problem;
+/** Returns the IDs of the deleted chats, and the same `problem` as `deleteChat`. */
+export function deleteAllChats(
+  connection: Connection,
+): Promise<{ deleted: string[]; problem: string | null }> {
+  return request(connection, "/chats", 20_000, "DELETE");
 }
 
 /** The last changes, newest first. Rejects with a text for the user. */

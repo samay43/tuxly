@@ -68,12 +68,18 @@ test("a choice that couldn't be saved holds, and the user is told", async () => 
   const { brain, settings, now } = start();
   brain.broken = true;
   await settings.choose("expert");
+  // Another window can still change the connection, and that has to show.
+  brain.connection = "offline_only";
   await settings.refresh();
   expect(now().mode).toBe("expert");
+  expect(now().connection).toBe("offline_only");
   expect(now().problem).toContain("couldn’t be saved. The disk is full.");
   brain.broken = false;
+  await settings.chooseConnection("automatic");
+  expect(now().connection).toBe("automatic");
+  expect(now().problem).toContain("couldn’t be saved. The disk is full.");
   await settings.choose("expert");
-  expect(now()).toEqual({ mode: "expert", connection: null, problem: null });
+  expect(now()).toEqual({ mode: "expert", connection: "automatic", problem: null });
   brain.mode = "beginner";
   await settings.refresh();
   expect(now().mode).toBe("beginner");

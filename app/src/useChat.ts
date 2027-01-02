@@ -36,16 +36,6 @@ export function useChat(
     dispatch({ type: "clear" });
   }
 
-  /**
-   * Deletes a saved chat with `work`, and clears the screen if that chat is on it by then.
-   * Returns what `work` does, and whether the screen was cleared.
-   */
-  async function remove<T>(saved: string | null, work: () => Promise<T>) {
-    const { result, wasOpen } = await current.remove(saved, work);
-    if (wasOpen) clear();
-    return { result, cleared: wasOpen };
-  }
-
   return {
     id,
     turns,
@@ -81,10 +71,20 @@ export function useChat(
       dispatch({ type: "load", turns });
       return true;
     },
-    remove,
-    /** The same for all saved chats. One that isn't saved stays on the screen. */
-    removeAll<T>(work: () => Promise<T>) {
-      return remove(current.saved ? current.id : null, work);
+    /**
+     * Deletes a saved chat with `work`, and clears the screen if that chat is on it by then.
+     * Returns what `work` does, and whether the screen was cleared.
+     */
+    async remove<T>(saved: string, work: () => Promise<T>) {
+      const { result, wasOpen } = await current.remove(saved, work);
+      if (wasOpen) clear();
+      return { result, cleared: wasOpen };
+    },
+    /** These chats were deleted. Returns whether the screen was cleared, because of one of them. */
+    forget(ids: string[]): boolean {
+      const wasOpen = current.forget(ids);
+      if (wasOpen) clear();
+      return wasOpen;
     },
     clear,
   };

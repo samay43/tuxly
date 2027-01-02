@@ -662,7 +662,7 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
             conversations.forget(chat_id)
         if problem is not None:
             logger.warning("%s", problem)
-        return {"problem": None if problem is None else CHATS_LEFT}
+        return {"deleted": deleted, "problem": None if problem is None else CHATS_LEFT}
 
     return app
 

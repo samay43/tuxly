@@ -29,16 +29,17 @@ const CONNECTIONS: Option<ModelChoice>[] = [
     value: "automatic",
     label: "Automatic",
     text:
-      "Your questions, the earlier messages of the chat and what the checks find are sent to " +
-      "Claude, an online model from Anthropic. Without internet, the offline model answers, if " +
-      "it is set up on this computer.",
+      "Your questions, the earlier messages of the chat, and what the checks and Tuxly’s notes " +
+      "say are sent to Claude, an online model from Anthropic. Without internet, the offline " +
+      "model answers, if it is set up on this computer.",
   },
   {
     value: "offline_only",
     label: "Offline Only",
     text:
-      "The model on this computer always answers, with or without internet, and nothing is sent " +
-      "to an online model. Looking up and installing software still uses the internet.",
+      "A model on this computer always answers, with or without internet, and nothing is sent to " +
+      "an online model. It has to be set up first: see “Offline use” in Tuxly’s documentation. " +
+      "Looking up and installing software still uses the internet.",
   },
 ];
 
@@ -112,12 +113,15 @@ interface ClearHistoryProps {
 
 function ClearHistory({ count, connected, answering, onClear }: ClearHistoryProps) {
   const [asking, setAsking] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const state = useRef<HTMLParagraphElement>(null);
 
   async function clear() {
     setAsking(false);
+    setClearing(true);
     await onClear();
-    // The button can't be used any more, so the focus needs somewhere to go.
+    setClearing(false);
+    // The button was disabled meanwhile, so the focus needs somewhere to go.
     state.current?.focus();
   }
 
@@ -130,14 +134,15 @@ function ClearHistory({ count, connected, answering, onClear }: ClearHistoryProp
         {!!count && answering && " You can clear the history when Tuxly has finished its answer."}
       </p>
       <p className="setting-text">
-        Two things stay: Tuxly’s notes about earlier problems, which you can delete with{" "}
-        <code>tuxly memory clear</code>, and the log of its changes. To delete that, close Tuxly and
-        remove the file <code>~/.local/share/tuxly/activity.db</code>.
+        Tuxly’s notes about earlier problems stay. You can delete them with{" "}
+        <code>tuxly memory clear</code>. The log of its changes and the backups of files that it
+        edited stay too. To delete those, close Tuxly and remove <code>activity.db</code> and{" "}
+        <code>backups</code> in <code>~/.local/share/tuxly</code>.
       </p>
       <button
         type="button"
         className="button-plain"
-        disabled={!connected || answering || !count}
+        disabled={!connected || answering || clearing || !count}
         onClick={() => setAsking(true)}
       >
         Clear History…
