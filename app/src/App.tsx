@@ -109,7 +109,12 @@ export function App() {
         <aside className="side side-right" aria-label="System and activity">
           <SystemPanel connection={connection} />
           <ActivityPanel turns={chat.turns} />
-          <ChangesPanel connection={connection} revision={revisionOf(chat.turns)} answering={chat.answering} onUndo={undo} />
+          <ChangesPanel
+            connection={connection}
+            revision={revisionOf(chat.turns)}
+            answering={chat.answering}
+            onUndo={undo}
+          />
         </aside>
       </div>
     </div>
