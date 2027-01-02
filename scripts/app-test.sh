@@ -45,7 +45,7 @@ wait_until() {
 open_window() {
   env "$@" tuxly 2>> "$HOME/window.log" &
   app=$!
-  window=$(timeout 30 xdotool search --sync --onlyvisible --pid "$app" --name Tuxly | tail -n 1)
+  window=$(timeout 30 xdotool search --sync --all --onlyvisible --pid "$app" --name Tuxly | tail -n 1)
   # Long enough that the thread that asked for the brain has ended. The brain has to outlive it.
   sleep 15
 }
@@ -113,7 +113,7 @@ print(run_command(["pkexec", "--version"]).stdout)' | grep "pkexec version"
   echo "== Closing one leaves the other"
   xdotool windowquit "$first"
   wait_until brains 1
-  wait "$first_app"
+  wait "$first_app" || fail "the window that was closed ended with $?"
   ask "$window" "still here"
   wait_until saved "Scripted answer to still here"
   xdotool windowquit "$window"
@@ -124,6 +124,7 @@ print(run_command(["pkexec", "--version"]).stdout)' | grep "pkexec version"
     open_window TUXLY_OFFLINE=1
     ask "$window" wait
     sleep 2
+    picture "during-$signal"
     kill -s "$signal" "$app"
     wait_until nothing_left
   done

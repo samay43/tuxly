@@ -15,15 +15,17 @@ class Handler(BaseHTTPRequestHandler):
             self.answer({"capabilities": ["tools"], "model_info": {}})
             return
         last = body["messages"][-1]
+        # From the second question on, the earlier ones are above it in the same message.
+        question = last["content"].splitlines()[-1]
         if last["role"] == "tool":
             self.say({"content": "Scripted answer after a check"})
-        elif last["content"] == "wait":
+        elif question == "wait":
             threading.Event().wait()
-        elif last["content"] == "check":
+        elif question == "check":
             call = {"function": {"name": "system_overview", "arguments": {}}}
             self.say({"content": "", "tool_calls": [call]})
         else:
-            self.say({"content": f"Scripted answer to {last['content']}"})
+            self.say({"content": f"Scripted answer to {question}"})
 
     def say(self, message):
         message = {"role": "assistant", **message}
