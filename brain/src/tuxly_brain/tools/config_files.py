@@ -391,8 +391,8 @@ def undo_edit(saved: SavedFile, when: str) -> Change:
     if _sha256(current) != saved.new_sha256:
         risk = "high"
         explanation = (
-            f"Careful: {shown} was changed again or removed after that, and this undoes that too. "
-            f"The lines below show everything that would be lost. {explanation}"
+            f"Careful: {shown} was changed again or removed since that edit, and this undoes that "
+            f"too. The lines below show everything that would be lost. {explanation}"
         )
     if current is not None:
         explanation += " What is there now is saved as a backup first."
