@@ -49,6 +49,7 @@ from tuxly_brain.tools import (
     vendor_repositories,
     web,
 )
+from tuxly_brain.tools.base import SavedFile
 from tuxly_brain.tools.root_helper import Reply
 
 DF = """\
@@ -612,10 +613,10 @@ def made_up_computer(replies: dict[str, str]) -> Iterator[None]:
             return real_read(file)
         return FILES[str(file)].encode() if str(file) in FILES else None
 
-    def back_up(file: Path, current: bytes) -> str:
+    def back_up(shown: str, file: Path, current: bytes, needs_root: bool) -> SavedFile:
         if file.is_relative_to(os.environ["HOME"]):
-            return real_back_up(file, current)
-        return f"~/backups/{file.name}"
+            return real_back_up(shown, file, current, needs_root)
+        return SavedFile(shown, None, copy=f"~/backups/{file.name}")
 
     computer = Computer(replies)
     helper = mock.Mock(side_effect=computer.helper)

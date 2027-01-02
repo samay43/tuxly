@@ -4,7 +4,6 @@ import asyncio
 import hashlib
 import io
 import os
-import re
 import threading
 from email.message import Message
 
@@ -19,6 +18,7 @@ from tuxly_brain.tools import (
     use_tool,
     web,
 )
+from tuxly_brain.tools.base import SavedFile
 
 TUXLY = "https://github.com/samay43/tuxly"
 
@@ -348,6 +348,7 @@ def test_creating_and_adding_to_a_file(act, home):
 def test_root_files_go_through_the_helper(act, helper_requests, monkeypatch, memory_folder):
     old = b"GRUB_TIMEOUT=5\n"
     monkeypatch.setattr(config_files, "_read", lambda file: old)
+    monkeypatch.setattr(config_files, "_back_up", lambda shown, *_: SavedFile(shown, None))
     result, [change] = act(
         "edit_config_file",
         path="/etc/default/grub",
@@ -367,9 +368,7 @@ def test_root_files_go_through_the_helper(act, helper_requests, monkeypatch, mem
     ]
     [note] = memory_store.load_notes()
     assert note.backup == "/var/backups/tuxly/x/file"
-    # The file alone changes nothing, so the menu has to be rebuilt again too.
-    undo = f"sudo cp {note.backup} /etc/default/grub && sudo (update-grub|grub2-mkconfig -o )"
-    assert re.search(undo, result.text)
+    assert note.backup in result.text and "`tuxly activity undo`" in result.text
 
 
 def test_a_file_that_changed_while_asking_is_left_alone(home):

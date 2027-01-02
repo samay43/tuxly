@@ -333,7 +333,8 @@ def test_apt_says_where_it_comes_from_and_how_big_it_is(act, commands, manager, 
     commands.reply("apt-get", stdout=APT_INSTALL)
     commands.reply("apt-cache", "show", stdout=APT_RECORDS)
     _, [change] = act("system_packages", False, operation="install", packages=["vlc", "code"])
-    assert commands.calls[-1][0] == [
+    # The last one is how to undo it.
+    assert commands.calls[-2][0] == [
         "apt-cache", "show", "libvlc5=3.0.21-2", "vlc=3.0.21-2", "code=1.107.0-1"
     ]  # fmt: skip
     assert "  vlc 3.0.21-2 from Ubuntu:26.04/resolute\n" in change.details
@@ -528,7 +529,7 @@ def test_flatpak_installs_for_the_user(act, commands, flathub_replies):
     assert not result.is_error
     add = ["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", flathub.REMOTE_FILE]
     install = ["flatpak", "install", "--user", "--noninteractive", "flathub", DISCORD]
-    assert [argv for argv, _ in commands.calls[-3:-1]] == [add, install]
+    assert [argv for argv, _ in commands.calls[-4:-2]] == [add, install]
     assert f"Checked: {DISCORD} is installed." in result.text
     assert change.command == f"{' '.join(add)} && {' '.join(install)}"
     assert "Verified on Flathub as discord.com" in change.explanation
