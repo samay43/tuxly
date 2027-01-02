@@ -24,7 +24,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from . import __version__, activity
 from .backends import Backend, Done, Event, Failed, event_to_dict
-from .backends.base import NOTICE_OPEN
+from .backends.base import NOTICE_OPEN, TextChunk
 from .chat_history import ChatHistory, ChatState, Recording
 from .chat_store import ChatDeletedError, HistoryError
 from .prompts import MODES, Mode
@@ -32,6 +32,7 @@ from .settings import current_mode, save_mode
 from .system_info import system_info
 from .tools import Change, ChangeEnded, Plan, PlannedStep, PlanStep, ToolFailed, ToolResult
 from .tools.redact import redact
+from .tools.undo import undo
 
 HOST = "127.0.0.1"
 # The origins a Tauri window has on Linux: in a build, and in development, where the page comes
@@ -47,6 +48,10 @@ MAX_RESULT_CHARS = 2000
 CHAT_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 INTERNAL_ERROR = (
     "Something went wrong inside Tuxly. Try again, or restart Tuxly if it keeps failing."
+)
+UNDO_LATER = (
+    "Nothing was undone, because Tuxly is still working on an answer. Wait until it is finished or "
+    "stop it, and then choose Undo again."
 )
 # Never the error's own text, which has paths and other details. They go to the log.
 SETTINGS_PROBLEM = "Tuxly's memory can't be used. Try again, or run `tuxly memory show` to see why."
@@ -106,6 +111,8 @@ class Conversations:
     def __init__(self) -> None:
         self.chats: OrderedDict[str, ChatState] = OrderedDict()
         self.deleted: set[str] = set()
+        # Every answer that is being written, in whatever chat.
+        self.answers: set[asyncio.Task[None]] = set()
 
     def get(self, chat_id: str) -> ChatState:
         """Raises ChatDeletedError if the chat was deleted since Tuxly started."""
@@ -130,6 +137,9 @@ class Ask:
     saved: bool
     # None means the one in the settings.
     mode: Mode | None
+    # The entry of the activity log to undo. Then no model is asked, and the question is only what
+    # the chat shows.
+    undo: str | None = None
 
 
 @dataclass(frozen=True)
@@ -171,7 +181,10 @@ def _parse(text: str | None) -> Ask | Stop | Decision:
             mode = message.get("mode")
             if mode is not None and mode not in MODES:
                 raise ValueError(f"The mode must be one of: {', '.join(MODES)}.")
-            return Ask(question.strip(), chat_id, saved, mode)
+            undo_id = message.get("undo")
+            if undo_id is not None and not isinstance(undo_id, str):
+                raise ValueError("undo must be the ID of a change in the activity log.")
+            return Ask(question.strip(), chat_id, saved, mode, undo_id)
     raise ValueError("The message must be a question, a decision or a stop message.")
 
 
@@ -196,6 +209,7 @@ def _describe_change(change: Change, plan_id: str | None) -> dict[str, Any]:
         "needs_root": change.needs_root,
         "reason": change.reason,
         "details": change.details,
+        "undo": redact(change.undo),
         "only_reads": change.only_reads,
     }
     if change.part_of is not None:
@@ -447,7 +461,10 @@ class Chat:
                     await self._reject("This request is no longer open, so nothing was approved.")
             case Ask() if self.current is not None:
                 await self._reject("Tuxly is still answering. Wait, or send a stop message first.")
-            case Ask() if self.backend.notice is not None:
+            case Ask() if message.undo is not None and self.conversations.answers:
+                # Its change could be about the same file.
+                await self._reject(UNDO_LATER)
+            case Ask() if message.undo is None and self.backend.notice is not None:
                 # The backend refuses it too, but by then the question would be saved.
                 await self._reject(NOTICE_OPEN)
             case Ask():
@@ -473,8 +490,9 @@ class Chat:
         self.recording = recording
         answer = self._answer(message, chat, self.approvals, recording)
         self.current = asyncio.create_task(answer)
-        self.tasks.add(self.current)
-        self.current.add_done_callback(self.tasks.discard)
+        for tasks in (self.tasks, self.conversations.answers):
+            tasks.add(self.current)
+            self.current.add_done_callback(tasks.discard)
 
     async def _reject(self, message: str) -> None:
         await self.websocket.send_json({"type": "rejected", "message": message})
@@ -523,6 +541,13 @@ class Chat:
                 await self.websocket.send_json(
                     {"type": "saved"} if problem is None else _not_saved(problem)
                 )
+            if message.undo is not None:
+                turn, _ = chat.conversation.start_turn(message.question)
+                result = await undo(message.undo, approvals.approve, approvals.report)
+                turn.answer = result.text
+                await self._send(TextChunk(result.text))
+                await self._send(Done(result.text))
+                return
             answer = self.backend.ask(
                 message.question, approvals.approve, chat.conversation, approvals.report, mode
             )

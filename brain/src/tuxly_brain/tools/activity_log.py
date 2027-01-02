@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import astuple, dataclass, field, fields, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar, Literal
 
@@ -28,6 +28,8 @@ MAX_ACTIONS = 2000
 # Enough for every package of an update of the whole system, which can be more than a thousand.
 MAX_DETAILS = 200_000
 MAX_RESULT = 4000
+# How long undoing the change of a file is offered. The copies of old versions are kept for longer.
+OFFER_UNDO = timedelta(days=90)
 # How long to wait for another Tuxly that is writing.
 BUSY_TIMEOUT_S = 2
 # Each entry brings the file from the version with its index to the next one. Never change an entry
@@ -65,6 +67,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         )""",
         "CREATE INDEX steps_of_plan ON entries (plan)",
     ),
+    ("ALTER TABLE entries ADD COLUMN saved_file TEXT NOT NULL DEFAULT ''",),
 )
 
 Status = Literal[
@@ -131,8 +134,8 @@ class Entry:
     `nothing_done` means that a failed change certainly changed nothing, and `stopped` that the
     answer was stopped while the change was being made. `confirmed` is what a check afterwards
     came to, if there was one, and `found` says what it found. `old_version` is a file that can be
-    put back. `undo` says how to undo it if it was made. Whether it was is only in the status, so
-    use `Action.undo` instead.
+    put back, and `saved_file` a SavedFile as JSON. `undo` says how to undo it if it was made.
+    Whether it was is only in the status, so use `Action.undo` instead.
     """
 
     tool: str
@@ -160,14 +163,22 @@ class Entry:
     found: str = ""
     undo: str = ""
     old_version: str = ""
+    saved_file: str = ""
     asked_at: str | None = None
     decided_at: str | None = None
     ended_at: str | None = None
 
+    @property
+    def can_undo(self) -> bool:
+        """Can Tuxly undo it itself? Only the change of a file, and only for a while."""
+        if not self.saved_file or self.ended_at is None:
+            return False
+        return datetime.now(UTC) - datetime.fromisoformat(self.ended_at) < OFFER_UNDO
+
 
 COLUMNS = tuple(column.name for column in fields(Entry))
 # Written by Tuxly itself and never by a model or a command, so nothing in them has to be hidden.
-_PLAIN = {"id", "plan", "status", "process", "asked_at", "decided_at", "ended_at"}
+_PLAIN = {"id", "plan", "status", "process", "saved_file", "asked_at", "decided_at", "ended_at"}
 _SAVE = (
     f"INSERT INTO entries ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))}) "
     f"ON CONFLICT (id) DO UPDATE SET {', '.join(f'{name} = excluded.{name}' for name in COLUMNS)}"
@@ -335,6 +346,17 @@ def load(limit: int = -1) -> list[Action]:
         ]
 
 
+def find(entry_id: str) -> Entry | None:
+    """One change, also a step of a plan."""
+    if not log_path().exists():
+        return None
+    with _open() as database:
+        row = database.execute(
+            f"SELECT {', '.join(COLUMNS)} FROM entries WHERE id = ?", (entry_id,)
+        ).fetchone()
+    return None if row is None else _entry(row)
+
+
 def _entry(row: tuple[object, ...]) -> Entry:
     values = dict(zip(COLUMNS, row, strict=True))
     for name in ("needs_root", "only_reads", "nothing_done", "stopped", "confirmed"):
@@ -413,7 +435,7 @@ class Recorded:
             entry = replace(self.entry, **values)  # type: ignore[arg-type]
             if entry.only_reads or entry.nothing_done or entry.status in NOTHING_CHANGED:
                 # Whoever sets it, and in whatever order: what is there now is the user's own.
-                entry = replace(entry, undo="", old_version="")
+                entry = replace(entry, undo="", old_version="", saved_file="")
             self.recording.entries[self.index] = entry
 
     def ask(self, change: Change) -> None:

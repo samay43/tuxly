@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import replace
 from typing import Any
 
 from . import (
@@ -159,6 +160,17 @@ def run_tool(name: str, arguments: dict[str, Any]) -> ToolResult:
     return result if isinstance(result, ToolResult) else ToolResult(result)
 
 
+def _with_undo(tool: ChangeTool, change: Change, arguments: dict[str, Any]) -> Change:
+    """The same change, which also says how to undo it, as far as the tool knows that."""
+    if tool.effect is None:
+        return change
+    values = {name: value for name, value in arguments.items() if name != "reason"}
+    effect = call(tool.effect, **values)
+    if isinstance(effect, ToolResult):
+        return change
+    return replace(change, undo=effect.undo, undo_now=effect.undo_now)
+
+
 async def use_tool(
     name: str,
     arguments: dict[str, Any],
@@ -184,6 +196,7 @@ async def use_tool(
         return ToolResult(NO_ONE_TO_ASK, is_error=True)
     if isinstance(change, Plan):
         return await plans.run(change, STEP_TOOLS, approve, report)
+    change = await asyncio.to_thread(_with_undo, tool, change, arguments)
     result = await make_if_approved(change, record_change(name), approve, report)
     if result is None:
         return ToolResult(SAID_NO_TO_READING if change.only_reads else SAID_NO, is_error=True)

@@ -77,8 +77,9 @@ def _is_event(event: Any) -> bool:
     shape = EVENTS.get(event["type"])
     if shape is None or not _fits(event, shape):
         return False
-    # Only there if the activity log doesn't have something, in a question or a result.
-    if not isinstance(event.get("not_logged", ""), str):
+    # Only there if the activity log doesn't have something, in a question or a result. Chats that
+    # were saved before a change had `undo` don't have that either.
+    if not all(isinstance(event.get(name, ""), str) for name in ("not_logged", "undo")):
         return False
     if event["type"] == "done":
         return isinstance(event.get("own_words", ""), str)

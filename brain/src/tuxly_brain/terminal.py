@@ -43,6 +43,8 @@ def describe(change: Change) -> str:
     if change.reason:
         lines += _model_says("Why", change.reason, 2)
     lines.append(f"  Risk:         {change.risk}")
+    if change.undo:
+        lines.append(f"  To undo:      {change.undo}")
     if change.needs_root:
         lines.append(f"  Password:     {ASKED_BY_SYSTEM}")
     return "\n".join(lines)

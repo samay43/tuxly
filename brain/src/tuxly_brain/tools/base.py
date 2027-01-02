@@ -67,6 +67,24 @@ class Tool:
 
 
 @dataclass(frozen=True)
+class SavedFile:
+    """What is needed to put a file back as it was before a change. Never what is in it.
+
+    The hashes are those of the content before and after the change, and None stands for no file.
+    `copy` is Tuxly's own copy of the old version, and `mode` has the permissions of the file. A
+    file of the system is restored by the root helper from a backup of its own, which it finds by
+    `root_undo`. Then `copy` is only for showing what would change.
+    """
+
+    path: str
+    old_sha256: str | None
+    new_sha256: str | None = None
+    copy: str = ""
+    mode: int = 0
+    root_undo: str = ""
+
+
+@dataclass(frozen=True)
 class Change:
     """One change to the system, ready to be shown to the user and then made.
 
@@ -77,7 +95,11 @@ class Change:
     `needs_backup` marks a change that could keep the computer from starting, or take away
     something that the system depends on. `backup` saves what is about to be replaced, before
     `make`. A plan refuses the first without the second. After `make`, `old_version` returns where
-    the file is that can be put back, if there is one.
+    the file is that can be put back, if there is one, and `saved_file` what undoing it needs.
+
+    `undo` says how to undo this, or that it isn't possible, so that the user knows before they
+    decide. It is empty if Tuxly doesn't know, and for a step, because the plan has said it. After
+    `make`, `undo_now` is the same as in an Effect.
 
     `only_reads` marks something that changes nothing, but needs a yes first, because the system
     then asks for the password. Only the tools in `calling.READING_TOOLS` may set it.
@@ -99,8 +121,11 @@ class Change:
     details: str = ""
     cancel: Callable[[], None] = lambda: None
     needs_backup: bool = False
-    backup: Callable[[], str] | None = None
+    backup: Callable[[], object] | None = None
     old_version: Callable[[], str | None] = lambda: None
+    saved_file: Callable[[], SavedFile | None] = lambda: None
+    undo: str = ""
+    undo_now: Callable[[str | None], str] | None = None
     part_of: "PlanPart | None" = None
     difference: str = ""
     log_details: bool = False
