@@ -127,7 +127,7 @@ function ClearHistory({ count, connected, answering, onClear }: ClearHistoryProp
       <p ref={state} tabIndex={-1} role="status">
         {count === 0 && "There are no saved chats."}
         {!!count && `${chats(count)} on this computer.`}
-        {!!count && answering && " You can clear them when Tuxly has finished its answer."}
+        {!!count && answering && " You can clear the history when Tuxly has finished its answer."}
       </p>
       <p className="setting-text">
         Two things stay: Tuxly’s notes about earlier problems, which you can delete with{" "}
