@@ -69,6 +69,7 @@ def commands(monkeypatch):
     fake.reply("rpm", "-qf", stdout="kernel-core 0:7.3.8-300.fc45.x86_64\n")
     fake.reply("dpkg-query", "--search", stdout="linux-image-7.0.0-14-generic: /boot/vmlinuz\n")
     monkeypatch.setattr("tuxly_brain.tools.runner.subprocess.run", fake)
+    monkeypatch.setattr("tuxly_brain.tools.runner.os.geteuid", lambda: 1000)
     return fake
 
 

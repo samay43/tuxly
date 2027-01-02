@@ -105,7 +105,7 @@ def test_tuxly_and_the_helper_read_a_plan_alike(helper, commands, manager, outpu
     """Otherwise every update would be refused, or a difference would not be noticed."""
     commands.reply(manager, stdout=output, code=int(manager == "dnf"))
     commands.reply("apt-cache", code=100)
-    _, removed, incoming = system_packages.preview(manager, "install", ["x"])[:3]
+    _, removed, incoming = system_packages.preview(manager, "remove", ["x"])[:3]
     ours = [f"+ {package.name} {package.version}" for package in incoming]
     ours += [f"- {package.name} {package.version}" for package in removed]
     theirs = helper.parse_changes(manager, output)
@@ -135,7 +135,7 @@ Upgrading:
 Transaction Summary:
 """
     commands.reply("dnf", stdout=output, code=1)
-    ours = system_packages.as_changes(system_packages.preview("dnf", "upgrade"))
+    ours = system_packages.as_changes(system_packages.preview("dnf", "remove", ["x"]))
     removed = [f"- kernel-core 0:{F45}"]
     for changes in (ours, helper.parse_changes("dnf", output)):
         assert [change for change in changes if change.startswith("- ")] == removed

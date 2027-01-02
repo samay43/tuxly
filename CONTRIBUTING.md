@@ -56,7 +56,7 @@ docs: explain backend interface
 The ordinary tests use sample output, so they can't show that a command works the same everywhere. On every pull request, the `distro-tests` jobs therefore start a Fedora and an Ubuntu container and run four things in each:
 
 1. All the ordinary tests, with the distribution's own Python.
-2. The checks in `brain/distro_tests/`, which run Tuxly's real read-only commands: every form in `allowlist.yaml`, every read-only tool, and the previews of `dnf` and `apt-get`. They fail if a program or an option is missing. Commands that would change something don't run: their options are looked up in the command's help. At the end, the list of packages and the files in `/boot`, `/etc`, `/opt`, `/usr` and the package managers' folders in `/var/lib` must be the same as before. Services, `/home` and the rest of `/var` are not compared.
+2. The checks in `brain/distro_tests/`, which run Tuxly's real read-only commands: every form under `commands` in `allowlist.yaml`, every read-only tool, and the previews of `dnf` and `apt-get`. They fail if a program or an option is missing. Commands that would change something don't run: their options are looked up in the command's help. At the end, the list of packages and the files in `/boot`, `/etc`, `/opt`, `/usr` and the package managers' folders in `/var/lib` must be the same as before. Services, `/home` and the rest of `/var` are not compared.
 3. The commands in [`docs/guide/`](docs/guide/README.md), with `scripts/guide_commands.py`. They really install and remove small packages.
 4. Updates and cleanup, which come last, because they really change the container. `brain/distro_tests/real_changes.py` lets the root helper update it, install made-up kernels and remove an old one of them, and shrink real logs. `brain/distro_tests/real_flatpaks.py` updates and removes Flatpaks from a tiny repository that it makes itself.
 
@@ -81,8 +81,8 @@ Never run the script in a Toolbx or Distrobox container. Those are kept, and sha
 
 When you add something to Tuxly:
 
-- **A new command:** add its package for both distributions to `scripts/distro-tests.sh`.
-- **A new read-only tool:** add what to ask it to `CASES` in `test_commands.py`. New entries in `allowlist.yaml` are covered by themselves.
+- **A new command:** add it to `allowlist.yaml`, and its package for both distributions to `scripts/distro-tests.sh`.
+- **A new read-only tool:** add what to ask it to `CASES` in `test_commands.py`. New entries under `commands` in `allowlist.yaml` are covered by themselves.
 - **A new tool that changes something:** add an example to `CHANGE_TOOLS` in `test_changes.py`, together with the test that runs what it looks up before asking. If it uses a new command, add how to get that command's help to `CHANGE_HELP` in `expectations.py`. If it can be a step of a plan, also add it to `PLANNED` in `test_effects.py`, which runs what `effect`, `check` and `undo_now` look up.
 - **A new fix for hardware:** add an example to `FIXES` in `tests/fake_hardware.py`. `test_hardware_fixes.py` looks up its words. It also makes the fixes for sound and displays for real, with a sound server and a GNOME desktop without a screen that are started only for the test.
 - **A command that can't work in a container**, for example because it needs systemd or hardware: add exactly how it fails, and why, to `EXPECTED` in `expectations.py`. It still runs, and any other error fails the job. Nothing is skipped.

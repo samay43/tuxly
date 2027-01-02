@@ -46,11 +46,23 @@ def secrets(monkeypatch):
 
 
 @pytest.mark.parametrize("user_path", [False, True])
-def test_no_command_gets_the_keys_of_the_online_model(secrets, user_path):
+def test_no_command_gets_the_keys_of_the_online_model(secrets, user_path, monkeypatch, tmp_path):
     # A real program, because what it gets is what counts.
-    result = run_command(["env"], user_path=user_path)
+    (tmp_path / "uptime").write_text("#!/bin/sh\n/usr/bin/env\n")
+    (tmp_path / "uptime").chmod(0o700)
+    monkeypatch.setattr("tuxly_brain.tools.runner.SEARCH_PATH", str(tmp_path))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    result = run_command(["uptime"], user_path=user_path)
     assert "LANGUAGE=de" in result.stdout
     assert MADE_UP not in result.stdout
+
+
+def test_the_user_s_settings_start_no_pager_and_download_nothing(commands, monkeypatch):
+    for name, value in {"PAGER": "less", "RUSTUP_AUTO_INSTALL": "1", "GOTOOLCHAIN": "auto"}.items():
+        monkeypatch.setenv(name, value)
+    run_command(["nmcli", "radio"])
+    env = commands.calls[0][1]["env"]
+    assert (env["PAGER"], env["RUSTUP_AUTO_INSTALL"], env["GOTOOLCHAIN"]) == ("", "0", "local")
 
 
 def test_the_root_helper_does_not_get_them_either(secrets, monkeypatch, tmp_path):
@@ -67,32 +79,34 @@ def test_the_root_helper_does_not_get_them_either(secrets, monkeypatch, tmp_path
 
 
 def test_command_missing(commands):
-    result = run_command(["nmcli"])
+    result = run_command(["nmcli", "radio"])
     assert result.stdout == ""
     assert "`nmcli` is not installed" in result.note
 
 
 def test_timeout(commands):
-    commands.reply("df", error=subprocess.TimeoutExpired("df", 10))
-    assert "no answer within" in run_command(["df"]).note
+    commands.reply("uptime", error=subprocess.TimeoutExpired("uptime", 10))
+    assert "no answer within" in run_command(["uptime"]).note
 
 
 def test_timeout_keeps_what_was_printed(commands):
-    commands.reply("du", error=subprocess.TimeoutExpired("du", 60, output=b"4\t/var\xff"))
-    result = run_command(["du"], timeout=60)
+    commands.reply("lspci", error=subprocess.TimeoutExpired("lspci", 60, output=b"4\t/var\xff"))
+    result = run_command(["lspci"], timeout=60)
     assert result.stdout == "4\t/var\ufffd"
     assert "stopped after 60 seconds, so this is incomplete" in result.note
     assert commands.calls[0][1]["timeout"] == 60
 
 
 def test_not_permitted(commands):
-    commands.reply("df", error=PermissionError())
-    assert "Not permitted" in run_command(["df"]).note
+    commands.reply("uptime", error=PermissionError())
+    assert "Not permitted" in run_command(["uptime"]).note
 
 
 def test_failure_keeps_partial_output(commands):
-    commands.reply("df", stdout="/dev/sda1 50%\n", stderr="df: /mnt: Permission denied\n", code=1)
-    result = run_command(["df"])
+    commands.reply(
+        "uptime", stdout="/dev/sda1 50%\n", stderr="df: /mnt: Permission denied\n", code=1
+    )
+    result = run_command(["uptime"])
     assert result.stdout == "/dev/sda1 50%"
     assert "exited with code 1" in result.note
     assert "/mnt: Permission denied" in result.note

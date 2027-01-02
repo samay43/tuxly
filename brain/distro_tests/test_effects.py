@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import pytest
 from expectations import NO_SUCH_PACKAGE
 from test_commands import _breakable, _unnoticed
+from unlisted import run_command
 
 from tuxly_brain.tools import (
     STEP_TOOLS,
@@ -20,7 +21,6 @@ from tuxly_brain.tools import (
     system_packages,
 )
 from tuxly_brain.tools.base import Effect
-from tuxly_brain.tools.runner import run_command
 
 APP = "org.example.App"
 REPOSITORY = "https://github.com/samay43/tuxly"
@@ -153,7 +153,7 @@ def test_installed_packages_are_recognized(ran, distribution):
     assert all(re.search(r"\d\.\d", version) for version in installed["bash"])
     if distribution == "fedora":
         # What a package provides, and not its name.
-        assert system_packages._names_of("config(bash)") == {"bash"}
+        assert system_packages._names_of("dnf") == {"dnf5"}
     else:
         assert system_packages._names_of("awk") & {"mawk", "gawk", "original-awk"}
         assert system_packages._names_of(NO_SUCH_PACKAGE) == set()

@@ -1,15 +1,18 @@
-"""Runs the fixed, read-only commands that tools are built from.
+"""Runs the commands that tools are built from.
 
-Callers pass a complete argument list. Nothing goes through a shell, and every failure comes
-back as text so that a missing command never crashes a tool.
+Callers pass a complete argument list, and it only runs if it is in allowlist.yaml. Nothing goes
+through a shell, and every failure comes back as text so that a missing command never crashes a
+tool.
 """
 
 import os
+import shlex
 import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from .allowlist import is_listed
 from .redact import redact
 
 TIMEOUT_SECONDS = 10
@@ -21,6 +24,17 @@ OWN_SETTINGS = ("ANTHROPIC_", "CLAUDE_")
 
 # Debian leaves the sbin folders, where rfkill lives, out of a normal user's PATH.
 SEARCH_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+# Stronger than what the user has set.
+FIXED_SETTINGS = {
+    # Keeps the output in English, whatever the desktop language is.
+    "LC_ALL": "C.UTF-8",
+    # nmcli runs PAGER as a shell command, even without a terminal if CLICOLOR_FORCE is set.
+    "PAGER": "",
+    # Otherwise even `rustc --version` and `go version` can download a whole compiler.
+    "RUSTUP_AUTO_INSTALL": "0",
+    "GOTOOLCHAIN": "local",
+}
 
 
 @dataclass(frozen=True)
@@ -64,6 +78,12 @@ def run_command(
     env: Mapping[str, str] | None = None,
 ) -> CommandResult:
     name = argv[0]
+    if not is_listed(argv):
+        return CommandResult(
+            note=f"`{shlex.join(argv):.200}` is not on Tuxly's list of commands, so it was not run."
+        )
+    if os.geteuid() == 0:
+        return CommandResult(note=f"Tuxly is running as root, so `{name}` was not run.")
     try:
         done = subprocess.run(
             list(argv),
@@ -72,11 +92,10 @@ def run_command(
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
-            # A fixed locale keeps the output in English, whatever the desktop language is.
             env={
                 **environment(),
+                **FIXED_SETTINGS,
                 "PATH": _search_path(user_path),
-                "LC_ALL": "C.UTF-8",
                 **(env or {}),
             },
             # Some tools read settings from the folder they start in.

@@ -6,15 +6,9 @@ import yaml
 
 from tuxly_brain.backends import tool_label
 from tuxly_brain.tools import TOOLS, run_tool
-from tuxly_brain.tools import run_readonly as module
 from tuxly_brain.tools.allowlist import ALLOWLIST, parse_allowlist
 from tuxly_brain.tools.redact import HIDDEN
 from tuxly_brain.tools.runner import MAX_OUTPUT_CHARS, SEARCH_PATH
-
-
-@pytest.fixture(autouse=True)
-def not_root(monkeypatch):
-    monkeypatch.setattr(module.os, "geteuid", lambda: 1000)
 
 
 def run(line):
@@ -234,14 +228,6 @@ def test_refusals_say_what_is_allowed(commands):
     assert "`systemctl restart bluetooth` is not on Tuxly's list" in text
     assert "systemctl status <unit>" in text
     assert "without a shell" in run("uptime | sh").text
-
-
-def test_never_runs_as_root(commands, monkeypatch):
-    monkeypatch.setattr(module.os, "geteuid", lambda: 0)
-    result = run("uptime")
-    assert result.is_error
-    assert "as root" in result.text
-    assert commands.calls == []
 
 
 def test_output_is_capped_at_the_right_end(commands):

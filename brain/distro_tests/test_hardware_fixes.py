@@ -15,9 +15,9 @@ from pathlib import Path
 
 import pytest
 from test_changes import _unknown_words
+from unlisted import run_command
 
 from tuxly_brain.tools import TOOLS, ToolFailed, displays, drivers, fix_hardware, sound
-from tuxly_brain.tools.runner import run_command
 
 # The ordinary tests check that Tuxly makes exactly these commands.
 sys.path.append(str(Path(__file__).parent.parent / "tests"))

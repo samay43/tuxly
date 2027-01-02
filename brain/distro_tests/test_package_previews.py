@@ -5,9 +5,9 @@ import re
 
 import pytest
 from expectations import NO_SUCH_PACKAGE
+from unlisted import run_command
 
 from tuxly_brain.tools import ToolFailed, developer_packages, flathub, system_packages, use_tool
-from tuxly_brain.tools.runner import run_command
 from tuxly_brain.tools.system_packages import package_manager, preview
 
 MANAGERS = {"fedora": "dnf", "ubuntu": "apt-get"}
@@ -40,13 +40,19 @@ def manager(distribution):
     return package_manager()
 
 
+def preview_install(manager: str, package: str) -> system_packages.Preview:
+    """With the options that Tuxly uses."""
+    options = ["--refresh"] if manager == "dnf" else []
+    return preview(manager, "install", [package], options, system_packages.LISTS_TIMEOUT)
+
+
 def _installed(name: str) -> bool:
     query = ["rpm", "-q", "--", name] if package_manager() == "dnf" else ["dpkg-query", "-W", name]
     return run_command(query).returncode == 0
 
 
 def test_what_an_install_would_do(ran, manager):
-    plan, removed, _ = preview(manager, "install", [NEW])[:3]
+    plan, removed, _ = preview_install(manager, NEW)[:3]
     assert removed == []
     assert not NOISE.search(plan), plan
     # The package itself, and at least one that it needs.
@@ -62,7 +68,7 @@ def test_the_source_and_size_are_shown(ran, manager, distribution):
         "ubuntu": "All of its sources are labelled as Ubuntu's own.",
     }
     assert own[distribution] in change.explanation
-    _, _, incoming = preview(manager, "install", [NEW])[:3]
+    _, _, incoming = preview_install(manager, NEW)[:3]
     assert all(package.name in change.details for package in incoming)
     # One line for each package, so none was read wrongly.
     counts = re.findall(
@@ -93,11 +99,11 @@ def test_what_a_removal_would_do(ran, manager, distribution):
 def test_every_package_is_in_the_plan(ran, distribution):
     """fakeroot has a word in it that apt also uses in its remarks."""
     if distribution == "fedora":
-        plan, _, _ = preview("dnf", "install", ["fakeroot"])[:3]
+        plan, _, _ = preview_install("dnf", "fakeroot")[:3]
         assert re.search(r"^ fakeroot +", plan, re.M)
         return
     for package in ("fakeroot", NEW):
-        plan, _, _ = preview("apt-get", "install", [package])[:3]
+        plan, _, _ = preview_install("apt-get", package)[:3]
         [simulated] = [command for command in ran if command.argv[-1] == package]
         names = re.findall(r"^Inst (\S+) ", simulated.output, re.M)
         assert package in names
@@ -134,9 +140,9 @@ def test_removing_the_shell_is_refused_or_a_high_risk(ran, distribution):
 
 def test_nothing_to_do(ran, manager):
     with pytest.raises(ToolFailed, match="(?s)Nothing was changed.*(?:already|Nothing to do)"):
-        preview(manager, "install", ["bash"])
+        preview_install(manager, "bash")
     with pytest.raises(ToolFailed, match=f"(?s)Nothing was changed.*{NO_SUCH_PACKAGE}"):
-        preview(manager, "install", [NO_SUCH_PACKAGE])
+        preview_install(manager, NO_SUCH_PACKAGE)
 
 
 def test_what_the_root_helper_looks_up(ran, distribution, helper):
@@ -163,10 +169,9 @@ def test_what_other_installers_look_up(ran, distribution):
 @pytest.mark.parametrize("operation", ["install", "remove"])
 def test_a_missing_option_is_noticed(operation, manager, monkeypatch):
     """`preview` reads the output even after an error, so it must not mistake one for a plan."""
-    real = system_packages.run_command
 
     def broken(argv, *args):
-        return real([argv[0], "--tuxly-gone", *argv[2:]], *args)
+        return run_command([argv[0], "--tuxly-gone", *argv[2:]], *args)
 
     monkeypatch.setattr(system_packages, "run_command", broken)
     with pytest.raises(ToolFailed, match="tuxly-gone"):

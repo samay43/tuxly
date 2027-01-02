@@ -42,7 +42,7 @@ flowchart TD
 
 **Brain (`brain/`).** Runs the agent. It receives messages from the window, asks a model what to do, runs tools and streams the answer back. The connection stays on `localhost` and also carries approval requests and answers.
 
-**Tools.** Functions that inspect the system, and some that change it after approval. Most do one job. `run_readonly` runs any command from `allowlist.yaml`, a reviewed list that says exactly which arguments each command may have.
+**Tools.** Functions that inspect the system, and some that change it after approval. Most do one job. Every command that Tuxly runs as the user has to be in `allowlist.yaml`, a reviewed list that says exactly which arguments each command may have. This is checked right before it runs, so nothing else runs even if the user approves it. `run_readonly` lets the model choose from the read-only part. As root, Tuxly runs only the fixed actions of its helper, and a Tuxly that was itself started as root runs no commands.
 
 **App alternatives.** `alternatives.yaml` is a reviewed list of common Windows apps and what to use instead on Linux, with the exact IDs on Flathub, in Fedora and in Ubuntu. The rules for an entry are at its top. A list, because a model can remember a name that is wrong or belongs to other software. The `find_alternative` tool only reads it, and says so when an app is not listed. It installs nothing: the model uses `system_packages` or `flatpak_app` with the ID from the list, and those ask first.
 

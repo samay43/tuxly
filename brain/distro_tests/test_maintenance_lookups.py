@@ -5,11 +5,11 @@ from pathlib import Path
 import pytest
 from test_changes import _unknown_words
 from test_commands import _breakable, _unnoticed
-from test_package_previews import MANAGERS, NEW
+from test_package_previews import MANAGERS, NEW, preview_install
+from unlisted import run_command
 
 from tuxly_brain.tools import ToolFailed, cleanup, kernels, system_packages, updates
-from tuxly_brain.tools.runner import run_command
-from tuxly_brain.tools.system_packages import NothingToDo, as_changes, installed_packages, preview
+from tuxly_brain.tools.system_packages import NothingToDo, as_changes, installed_packages
 
 APP = "org.example.App/x86_64/stable"
 
@@ -34,7 +34,7 @@ def test_a_restart_is_asked_for(ran, distribution):
 def test_tuxly_and_the_helper_work_out_the_same(distribution, helper):
     """If they read a plan in two ways, every update would be refused."""
     manager = MANAGERS[distribution]
-    ours = as_changes(preview(manager, "install", [NEW]))
+    ours = as_changes(preview_install(manager, NEW))
     assert len(ours) > 1
     assert sorted(ours) == helper.preview(manager, ["install", NEW])
     helper.check_changes(ours)

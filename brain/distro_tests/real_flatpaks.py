@@ -95,6 +95,8 @@ def main() -> None:
         sys.exit(
             "Only for the container of scripts/distro-tests.sh, because it changes the system."
         )
+    # Tuxly itself runs nothing as root. Here there is no service that would ask for a password.
+    os.geteuid = lambda: 1000
     with tempfile.TemporaryDirectory() as folder:
         # Flatpak runs these after a change, in a sandbox that a container doesn't allow.
         (Path(folder) / "triggers").mkdir()
