@@ -14,11 +14,11 @@ install_app() {
   # setpriv belongs to the app's own needs, so it isn't installed here.
   if command -v dnf > /dev/null; then
     dnf --assumeyes --quiet --setopt=install_weak_deps=False install "$packages"/*.rpm \
-      /usr/bin/Xvfb xdotool ImageMagick procps-ng polkit
+      /usr/bin/Xvfb openbox xdotool ImageMagick procps-ng polkit
   else
     apt-get update -qq
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-      "$packages"/*.deb xvfb xdotool imagemagick procps pkexec > /dev/null
+      "$packages"/*.deb xvfb openbox xdotool imagemagick procps pkexec > /dev/null
   fi
   # On Fedora, WebKit brings one along through GStreamer. Tuxly must not need it.
   rm --force /usr/bin/python3*
@@ -51,7 +51,7 @@ open_window() {
 }
 
 ask() {
-  xdotool windowfocus --sync "$1" type --delay 40 "$2"
+  xdotool windowactivate --sync "$1" type --delay 40 "$2"
   xdotool key Return
 }
 
@@ -66,6 +66,9 @@ use_app() {
   display=$!
   export DISPLAY=:7
   mkdir -p "$HOME/.local/bin"
+  sleep 2
+  # Decides which window gets the keyboard, as on every desktop.
+  openbox 2> "$HOME/windows.log" &
   sleep 2
 
   echo "== The offline model is not running, and its program is only in /usr/local/bin"
