@@ -25,6 +25,7 @@ from starlette.websockets import WebSocketDisconnect
 from . import __version__, activity
 from .backends import Backend, Done, Event, Failed, event_to_dict
 from .backends.base import NOTICE_OPEN
+from .backends.conversation import ModelUsed
 from .chat_history import ChatHistory, ChatState, Recording
 from .chat_store import ChatDeletedError, HistoryError
 from .prompts import DEFAULT_MODE, MODES, Mode
@@ -602,6 +603,24 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     @app.get("/system")
     def system() -> dict[str, Any]:
         return system_info()
+
+    checking = asyncio.Lock()
+    next_check: asyncio.Task[ModelUsed] | None = None
+
+    async def check_model() -> ModelUsed:
+        nonlocal next_check
+        async with checking:
+            # Who asks from here on gets a newer check, because something can have changed.
+            next_check = None
+            return await backend.model_in_use()
+
+    @app.get("/model")
+    async def model() -> dict[str, Any]:
+        """One check runs and at most one more waits, no matter how many ask."""
+        nonlocal next_check
+        if next_check is None:
+            next_check = asyncio.create_task(check_model())
+        return {"model": await asyncio.shield(next_check)}
 
     # Not async for the same reason: it reads a file.
     @app.get("/settings")

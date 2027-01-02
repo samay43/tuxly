@@ -6,6 +6,7 @@ Notable changes to this project are recorded here. The format is based on [Keep 
 
 ### Added
 
+- The top of the window says which model answers: "Online", "Offline" while there is no connection, or "Offline Only" if you chose that. It changes within a few seconds when the connection is lost or comes back.
 - Settings page, behind **Settings** at the top of the window: how answers are written, whether the online model may be used or only the one on your computer, and a button that deletes all saved chats after asking. Tuxly still asks before every change; other permission levels are shown as not available yet.
 - Tuxly changes to the offline model by itself when there is no connection, and back to the online one when there is, and says so in the chat. What was said with `--offline` is not sent to the online model later, and neither are the notes that Tuxly saved then.
 - Updates and cleanup, each time after approval. Tuxly lists updates of dnf, apt and Flatpak and installs exactly those that it showed. It can free space by emptying the package cache or the trash, and by removing old kernels, old system logs and unused Flatpak runtimes. It never removes the running kernel and always keeps one more, and an update removes no kernel at all. If `/boot` has no room for a new one, the other updates still work. Tuxly also says which updates wait, and why. It measures how much space was freed and says when a restart is needed, but never restarts. The helper has to be installed again (version 4).

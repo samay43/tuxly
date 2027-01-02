@@ -264,9 +264,9 @@ export function fetchSystem(connection: Connection): Promise<SystemInfo> {
   return request(connection, "/system", 20_000);
 }
 
-/** Which model would answer now. */
+/** Which model would answer now. Takes a while if there is no connection. */
 export async function fetchModel(connection: Connection): Promise<Model> {
-  return (await request<{ model: Model }>(connection, "/model", 10_000)).model;
+  return (await request<{ model: Model }>(connection, "/model", 15_000)).model;
 }
 
 export function fetchSettings(connection: Connection): Promise<SavedSettings> {
