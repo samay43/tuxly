@@ -58,6 +58,8 @@ def no_real_key(tmp_path, monkeypatch):
     monkeypatch.setattr("tuxly_brain.backends.claude_key.ENV_FILE", tmp_path / ".env")
     # Nothing listens on this port.
     monkeypatch.setattr("tuxly_brain.backends.claude_api.ADDRESS", "http://127.0.0.1:1")
+    monkeypatch.setattr("tuxly_brain.backends.agent_sdk.ADDRESS", "http://127.0.0.1:1")
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
     return tmp_path / ".env"
 
 

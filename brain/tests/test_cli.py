@@ -85,9 +85,13 @@ def test_the_terminal_uses_the_saved_mode(monkeypatch, capsys, memory_folder):
     assert "may be new to Linux" in prompts[0] and "knows Linux well" in prompts[1]
     capsys.readouterr()
     (memory_folder / "memory.db").write_text("not a database " * 100)
+    offline = type("Offline", (Listening,), {"model": "small"})
+    monkeypatch.setattr(ollama, "OllamaBackend", offline)
     assert cli.main(["ask", "c"]) == 0
     assert "may be new to Linux" in prompts[2]
-    assert "warning: using the beginner mode." in capsys.readouterr().err
+    errors = capsys.readouterr().err
+    assert "warning: using the beginner mode." in errors
+    assert "can't read whether it may go online, so it stays offline" in errors
 
 
 def test_backend_error_sets_the_exit_code(capsys):
@@ -143,9 +147,10 @@ def test_no_command_gets_a_key_whatever_model_answers(monkeypatch, commands, mod
         model = "small"
 
         def __init__(self, key=""):
-            used.append(type(self).__name__)
+            pass
 
         async def _events(self, request):
+            used.append(type(self).__name__)
             await request.run_tool("services", {})
             yield Done("ok")
 
@@ -203,16 +208,20 @@ class OfflineBackend(FakeBackend):
 
 @pytest.fixture
 def chosen(monkeypatch):
-    """Which backend each command starts with. No command gets any further than that."""
+    """The model that each command would use. No command gets any further than that."""
     seen = []
+
+    def used(backend):
+        seen.append("offline" if backend._stays_offline() else type(backend.online))
+
     monkeypatch.setattr(ollama, "OllamaBackend", OfflineBackend)
 
     async def ask(backend, question, conversation=None):
-        seen.append(type(backend))
+        used(backend)
         return 0
 
     def start(backend, *_):
-        seen.append(type(backend))
+        used(backend)
         return 0
 
     monkeypatch.setattr(cli, "ask", ask)
@@ -245,7 +254,10 @@ def test_offline_is_chosen_the_same_way_everywhere(chosen, argv, monkeypatch, ca
     for value in ("1", "true", " YES "):
         monkeypatch.setenv("TUXLY_OFFLINE", value)
         assert cli.main(argv) == 0
-    assert chosen == [OfflineBackend] * 4
+    monkeypatch.delenv("TUXLY_OFFLINE")
+    save_setting("connection", "offline_only")
+    assert cli.main(argv) == 0
+    assert chosen == ["offline"] * 5
     output = capsys.readouterr()
     # The window reads the first line of stdout, so the note can't go there.
     assert output.out == ""

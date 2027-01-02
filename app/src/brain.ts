@@ -145,6 +145,11 @@ export type BrainEvent =
   | { type: "saved" }
   /** Something of this answer couldn't be saved. The answer itself goes on. */
   | { type: "not_saved"; message: string }
+  /**
+   * Which model answers from here on. What came before in this answer doesn't count any more.
+   * `text` is empty if there is nothing to tell the user.
+   */
+  | { type: "model"; model: "online" | "offline" | "offline_only"; text: string }
   | { type: "text"; text: string }
   | { type: "tool_start"; id: string; name: string; label: string; makes_changes: boolean }
   | {

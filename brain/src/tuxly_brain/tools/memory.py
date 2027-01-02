@@ -17,6 +17,10 @@ MAX_NOTES = 20
 MAX_TASK = 150
 MAX_RESULT = 500
 MAX_SEARCH = 50
+NOT_FOR_THIS_MODEL = (
+    "Some notes are left out: Tuxly had to stay offline when it made them, so it only reads them "
+    "while it stays offline. `tuxly memory show` shows them."
+)
 BACKUP_PATTERN = r"/[^\x00-\x1f\x7f]{1,300}"
 
 PREFERENCES = {
@@ -50,14 +54,19 @@ def format_preferences(preferences: dict[str, str]) -> str:
 def recall_memory(search: str = "") -> str:
     if search != "":
         search = _line("search", search, MAX_SEARCH)
-    notes = memory_store.load_notes(search, MAX_NOTES)
+    notes = memory_store.load_notes(search)
+    lines = [format_note(note) for note in notes if memory_store.can_read(note)]
+    left_out = len(lines) < len(notes)
+    lines = lines[:MAX_NOTES] or ["None yet."]
+    if left_out:
+        lines.append(NOT_FOR_THIS_MODEL)
     title = f"Notes that contain {search!r}" if search else "Notes"
     return "\n\n".join(
         [
             section(
                 "Preferences", format_preferences(memory_store.load_preferences()) or "None yet."
             ),
-            section(f"{title}, newest first", "\n".join(map(format_note, notes)) or "None yet."),
+            section(f"{title}, newest first", "\n".join(lines)),
         ]
     )
 

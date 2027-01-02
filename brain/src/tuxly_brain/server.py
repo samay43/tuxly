@@ -50,6 +50,10 @@ INTERNAL_ERROR = (
 )
 # Never the error's own text, which has paths and other details. They go to the log.
 SETTINGS_PROBLEM = "Tuxly's memory can't be used. Try again, or run `tuxly memory show` to see why."
+STILL_ONLINE = (
+    "The online model is still answering, so this can't be changed now. Stop the answer or wait "
+    "until it is finished, then try again."
+)
 
 logger = logging.getLogger(__name__)
 
@@ -595,7 +599,7 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     def system() -> dict[str, Any]:
         return system_info()
 
-    # Not async for the same reason: these read and write a file.
+    # Not async for the same reason: it reads a file.
     @app.get("/settings")
     def settings() -> dict[str, Any]:
         saved = asdict(load_settings())
@@ -605,7 +609,10 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
         return saved
 
     @app.patch("/settings")
-    def change_settings(change: SettingsChange) -> JSONResponse:
+    async def change_settings(change: SettingsChange) -> JSONResponse:
+        # Without waiting in between, so that no question can go online after this.
+        if change.connection == "offline_only" and backend.answering_online:
+            return JSONResponse({"error": STILL_ONLINE}, status_code=409)
         try:
             for name, value in change.model_dump(exclude_unset=True).items():
                 save_setting(name, value)

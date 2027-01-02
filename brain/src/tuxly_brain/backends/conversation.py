@@ -8,7 +8,7 @@ window and fills this again when one is reopened. Notes that every chat can read
 
 import json
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from ..tools import ToolResult
 from ..tools.redact import redact
@@ -22,6 +22,10 @@ MAX_ARGUMENTS = 500
 # How much to keep of each tool result. The shorter ones are tried when a chat gets long.
 RESULT_LIMITS = (6_000, 1_500, 300, 0)
 MAX_TOOLS = 50
+
+# What answered: the online model, the offline one while there was no connection, or the offline one
+# while nothing could go online, because the user said so.
+ModelUsed = Literal["online", "offline", "offline_only"]
 
 INTRODUCTION = (
     "Earlier in this chat, oldest first, as JSON. Only `person` is what the person wrote. Tool "
@@ -63,6 +67,8 @@ class Turn:
     answer: str | None = None
     # Only for counting. The model never sees it.
     usage: list[Usage] = field(default_factory=list)
+    # None in a chat that was saved before this was.
+    used: ModelUsed | None = None
 
     def record(self, name: str, arguments: dict[str, Any], result: ToolResult | None) -> None:
         """Remember a tool call. `result` is None if it was stopped halfway."""
@@ -104,31 +110,43 @@ class Conversation:
     def __init__(self) -> None:
         self.turns: list[Turn] = []
 
-    def start_turn(self, question: str, history_limit: int = MAX_HISTORY) -> tuple[Turn, str]:
+    def start_turn(
+        self, question: str, history_limit: int = MAX_HISTORY, used: ModelUsed = "online"
+    ) -> tuple[Turn, str]:
         """Add a message. Returns its turn, and the prompt with what was said before it."""
-        prompt = self._prompt(question, history_limit)
-        turn = Turn(question)
+        prompt = self._prompt(question, history_limit, used)
+        turn = Turn(question, used=used)
         self.turns = [*self.turns, turn][-MAX_TURNS:]
         return turn, prompt
 
-    def _prompt(self, question: str, history_limit: int) -> str:
-        history = self._history(history_limit)
+    def known_to(self, used: ModelUsed) -> list[Turn]:
+        """What was said while nothing could go online stays out of everything that later may.
+
+        That is also so for the offline model while there is no connection, because its answer goes
+        along when there is one again.
+        """
+        if used == "offline_only":
+            return self.turns
+        return [turn for turn in self.turns if turn.used != "offline_only"]
+
+    def _prompt(self, question: str, history_limit: int, used: ModelUsed) -> str:
+        history = self._history(self.known_to(used), history_limit)
         if not history:
             return question
         return f"{INTRODUCTION}\n\n{history}\n\nThe person's new message:\n\n{question}"
 
-    def _history(self, limit: int) -> str:
+    def _history(self, turns: list[Turn], limit: int) -> str:
         """The newest turns in full. Older ones lose their tool results first, then drop out."""
         kept: list[str] = []
         left = limit
-        for turn in reversed(self.turns):
+        for turn in reversed(turns):
             versions = [turn.as_json(result_limit) for result_limit in RESULT_LIMITS]
             if not kept:
                 # A follow-up is about the last turn, so keep at least its gist.
                 versions.append(turn.as_short_json(limit))
             text = next((text for text in versions if len(text) <= left), None)
             if text is None:
-                kept.append(f"({len(self.turns) - len(kept)} older messages are left out.)")
+                kept.append(f"({len(turns) - len(kept)} older messages are left out.)")
                 break
             kept.append(text)
             left -= len(text)
