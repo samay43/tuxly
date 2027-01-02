@@ -15,7 +15,7 @@ from tuxly_brain.backends import (
     claude_api,
     ollama,
 )
-from tuxly_brain.settings import save_mode
+from tuxly_brain.settings import save_setting
 
 
 class FakeBackend(Backend):
@@ -80,7 +80,7 @@ def test_the_terminal_uses_the_saved_mode(monkeypatch, capsys, memory_folder):
 
     monkeypatch.setattr(agent_sdk, "AgentSdkBackend", Listening)
     cli.main(["ask", "a"])
-    save_mode("expert")
+    save_setting("mode", "expert")
     cli.main(["ask", "b"])
     assert "may be new to Linux" in prompts[0] and "knows Linux well" in prompts[1]
     capsys.readouterr()

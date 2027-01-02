@@ -287,7 +287,11 @@ The brain saves each question with a `chat`, and then every message about it as 
 
 ### Settings
 
-`GET /settings` returns `{"mode": "beginner", "problem": null}`. `mode` is `beginner` or `expert`, and `problem` has a text for the user if the saved one can't be read, and this is only the default. `PATCH` takes `{"mode": "expert"}`. If it can't be saved, the status is 503 and `error` has such a text. The cause itself is only in the log.
+`GET /settings` returns `{"mode": "beginner", "connection": "automatic", "problem": null}`. `PATCH` takes one or more of them, such as `{"connection": "offline_only"}`, and answers with all of them. If it can't be saved, the status is 503 and `error` has a text for the user. The cause itself is only in the log.
+
+- `mode` is `beginner` or `expert`.
+- `connection` is `automatic` or `offline_only`. The model can't change it, and `tuxly memory clear` keeps `offline_only`.
+- `problem` has a text for the user if the saved settings can't be read. Then `mode` is the default and `connection` is `offline_only`, because nobody knows whether something may go online.
 
 The window sends the `mode` it shows with each question, so that a choice counts at once, even if it couldn't be saved. Without a `mode` in the question, the brain uses the saved one, as `tuxly ask` and `tuxly chat` do.
 

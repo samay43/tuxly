@@ -4,22 +4,40 @@ The brain keeps this, not the window, so that the window and the terminal agree 
 restart.
 """
 
+from dataclasses import dataclass
+from typing import Literal
+
 from .prompts import DEFAULT_MODE, MODES, Mode
 from .tools import ToolFailed, memory_store
 
+# `automatic`: the online model, and the offline one while there is no connection.
+Connection = Literal["automatic", "offline_only"]
 
-def current_mode() -> tuple[Mode, str | None]:
-    """The mode, and why it is only the default if the choice can't be read.
 
-    It is the same preference that the model saves when someone tells it what they prefer.
+@dataclass(frozen=True)
+class Settings:
+    """`problem` says why these aren't what the user chose, if that can't be read."""
+
+    mode: Mode = DEFAULT_MODE
+    connection: Connection = "automatic"
+    problem: str | None = None
+
+
+def load_settings() -> Settings:
+    """`mode` is the same preference that the model saves when someone tells it what they prefer.
+
+    `connection` can't be changed by the model. If it isn't clear what the user chose, nothing may
+    go online.
     """
     try:
-        saved = memory_store.load_preferences().get("mode")
+        saved = memory_store.load_preferences()
     except ToolFailed as error:
-        return DEFAULT_MODE, str(error)
-    return next((mode for mode in MODES if mode == saved), DEFAULT_MODE), None
+        return Settings(connection="offline_only", problem=str(error))
+    mode = next((mode for mode in MODES if mode == saved.get("mode")), DEFAULT_MODE)
+    online = saved.get("connection", "automatic") == "automatic"
+    return Settings(mode, "automatic" if online else "offline_only")
 
 
-def save_mode(mode: Mode) -> None:
+def save_setting(name: Literal["mode", "connection"], value: Mode | Connection) -> None:
     """Raises ToolFailed if it can't be saved."""
-    memory_store.save_preference("mode", mode)
+    memory_store.save_preference(name, value)

@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 import uvicorn
 from fastapi import FastAPI, WebSocket
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 from starlette.datastructures import Headers, QueryParams
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
@@ -27,8 +27,8 @@ from .backends import Backend, Done, Event, Failed, event_to_dict
 from .backends.base import NOTICE_OPEN
 from .chat_history import ChatHistory, ChatState, Recording
 from .chat_store import ChatDeletedError, HistoryError
-from .prompts import MODES, Mode
-from .settings import current_mode, save_mode
+from .prompts import DEFAULT_MODE, MODES, Mode
+from .settings import Connection, load_settings, save_setting
 from .system_info import system_info
 from .tools import Change, ChangeEnded, Plan, PlannedStep, PlanStep, ToolFailed, ToolResult
 from .tools.redact import redact
@@ -176,11 +176,21 @@ def _parse(text: str | None) -> Ask | Stop | Decision:
 
 
 class SettingsChange(BaseModel):
-    """What the window can change. The types are checked, and anything else is refused."""
+    """What the window can change. The types are checked, and anything else is refused.
+
+    Only what was sent is changed. The defaults are never used.
+    """
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    mode: Mode
+    mode: Mode = DEFAULT_MODE
+    connection: Connection = "automatic"
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> "SettingsChange":
+        if not self.model_fields_set:
+            raise ValueError("there is nothing to change")
+        return self
 
 
 Outcome = Literal["approved", "denied", "expired", "stopped"]
@@ -517,7 +527,7 @@ class Chat:
             if recording is not None:
                 await recording.start()
             # The window sends the mode it shows. Other programs don't have to.
-            mode = message.mode or (await asyncio.to_thread(current_mode))[0]
+            mode = message.mode or (await asyncio.to_thread(load_settings)).mode
             if recording is not None:
                 problem = await recording.new_problem()
                 await self.websocket.send_json(
@@ -588,19 +598,21 @@ def create_app(backend: Backend, token: str, approval_timeout: float = APPROVAL_
     # Not async for the same reason: these read and write a file.
     @app.get("/settings")
     def settings() -> dict[str, Any]:
-        mode, problem = current_mode()
-        if problem is not None:
-            logger.warning("The settings can't be read: %s", problem)
-        return {"mode": mode, "problem": None if problem is None else SETTINGS_PROBLEM}
+        saved = asdict(load_settings())
+        if saved["problem"] is not None:
+            logger.warning("The settings can't be read: %s", saved["problem"])
+            saved["problem"] = SETTINGS_PROBLEM
+        return saved
 
     @app.patch("/settings")
     def change_settings(change: SettingsChange) -> JSONResponse:
         try:
-            save_mode(change.mode)
+            for name, value in change.model_dump(exclude_unset=True).items():
+                save_setting(name, value)
         except ToolFailed as error:
             logger.warning("The settings can't be saved: %s", error)
             return JSONResponse({"error": SETTINGS_PROBLEM}, status_code=503)
-        return JSONResponse({"mode": change.mode, "problem": None})
+        return JSONResponse(settings())
 
     activity.add_routes(app)
 
