@@ -33,10 +33,12 @@ class FakeSocket {
 beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
 afterEach(() => vi.unstubAllGlobals());
 
-function start() {
+function start(undo?: string) {
   const events: BrainEvent[] = [];
   const connection = { host: "127.0.0.1", port: 1, token: "t" };
-  const answer = ask(connection, "chat", true, "question", "expert", (event) => events.push(event));
+  const answer = ask(connection, "chat", true, "question", "expert", undo, (event) =>
+    events.push(event),
+  );
   const socket = FakeSocket.last;
   socket.onopen?.();
   return { answer, socket, events, types: () => events.map(({ type }) => type) };
@@ -46,6 +48,10 @@ test("a question says which chat it belongs to, that this one is saved, and who 
   expect(start().socket.sent).toEqual([
     { type: "ask", question: "question", chat: "chat", saved: true, mode: "expert" },
   ]);
+});
+
+test("an undo says which change it is about", () => {
+  expect(start("c1").socket.sent).toMatchObject([{ type: "ask", undo: "c1" }]);
 });
 
 test("a decision is sent with the ID of its request", () => {

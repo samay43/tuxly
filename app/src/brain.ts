@@ -45,6 +45,8 @@ export interface ChangeRequest {
   reason: string;
   /** What exactly changes, such as the lines of a file. Can be empty. */
   details: string;
+  /** How to undo it, or that it isn't possible. Empty if Tuxly doesn't know. Missing in old chats. */
+  undo?: string;
   /** Why the activity log can't note this. Missing if it can. */
   not_logged?: string;
   /** Changes nothing. It is only asked because the system then wants the password. */
@@ -133,6 +135,8 @@ export interface LoggedAction {
   confirmed: boolean | null;
   found: string;
   undo: string;
+  /** Can Tuxly undo it by itself? Only changes of config files, and only for a while. */
+  can_undo: boolean;
   old_version: string;
   asked_at: string | null;
   decided_at: string | null;
@@ -345,6 +349,8 @@ export function ask(
   saved: boolean,
   question: string,
   mode: Mode | null,
+  /** The change in the activity log to undo. Then no model is asked. */
+  undo: string | undefined,
   onEvent: (event: BrainEvent) => void,
 ): Answer {
   const { host, port, token } = connection;
@@ -360,7 +366,7 @@ export function ask(
   }
 
   socket.onopen = () =>
-    socket.send(JSON.stringify({ type: "ask", question, chat, saved, mode }));
+    socket.send(JSON.stringify({ type: "ask", question, chat, saved, mode, undo }));
   socket.onmessage = (message: MessageEvent<string>) => {
     if (over) return;
     const event = JSON.parse(message.data) as BrainEvent;

@@ -72,6 +72,12 @@ test("trying again replaces the failed turn, and a new chat clears everything", 
   expect(chatReducer(retried, { type: "clear" })).toEqual([]);
 });
 
+test("trying an undo again is still an undo, and no question to the model", () => {
+  const asked = chatReducer([], { type: "ask", question: "Undo this change: write a", undo: "c1" });
+  const failed = chatReducer(asked, { type: "event", event: OFFLINE });
+  expect(chatReducer(failed, { type: "retry" })).toMatchObject([{ undo: "c1" }]);
+});
+
 test("only the label of a command that runs contains a command", () => {
   const run = (name: string, label: string): ToolRun => ({ id: "1", name, label, status: "done" });
   expect(commandOf(run("run_readonly", "running lspci -nnk"))).toBe("lspci -nnk");

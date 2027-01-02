@@ -529,7 +529,8 @@ def test_flatpak_installs_for_the_user(act, commands, flathub_replies):
     assert not result.is_error
     add = ["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", flathub.REMOTE_FILE]
     install = ["flatpak", "install", "--user", "--noninteractive", "flathub", DISCORD]
-    assert [argv for argv, _ in commands.calls[-4:-2]] == [add, install]
+    calls = [argv for argv, _ in commands.calls]
+    assert calls[calls.index(add) + 1] == install
     assert f"Checked: {DISCORD} is installed." in result.text
     assert change.command == f"{' '.join(add)} && {' '.join(install)}"
     assert "Verified on Flathub as discord.com" in change.explanation

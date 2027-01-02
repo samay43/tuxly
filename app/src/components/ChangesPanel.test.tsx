@@ -22,6 +22,7 @@ const CHANGE: LoggedAction = {
   confirmed: null,
   found: "",
   undo: "",
+  can_undo: false,
   old_version: "",
   asked_at: "2026-12-29T10:00:00+00:00",
   decided_at: "2026-12-29T10:01:00+00:00",
@@ -32,7 +33,7 @@ const CONNECTION = { host: "127.0.0.1", port: 1, token: "t" };
 
 const change = (fields: Partial<LoggedAction>): LoggedAction => ({ ...CHANGE, ...fields });
 const render = (...actions: LoggedAction[]) =>
-  renderToStaticMarkup(<ChangeList actions={actions} />);
+  renderToStaticMarkup(<ChangeList actions={actions} answering={false} onUndo={() => {}} />);
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -166,4 +167,23 @@ test("the reason why an export failed reaches the user", async () => {
   await expect(exportLog(CONNECTION, "documents")).rejects.toThrow("The folder doesn’t exist.");
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("refused")));
   await expect(exportLog(CONNECTION, "home")).rejects.toThrow("look whether the file is there");
+});
+
+test("only what Tuxly can undo itself has a button, also in a plan", () => {
+  const file = change({ command: "write ~/.bashrc", undo: "use Undo", can_undo: true });
+  const html = render(file);
+  expect(html).toContain("Undo…</button>");
+  expect(html).not.toContain("disabled");
+  // The button says it already.
+  expect(html).not.toContain("use Undo");
+  expect(render(change({ kind: "plan", steps: [file] }))).toContain("Undo…</button>");
+  expect(render(change({ undo: "Remove vlc." }))).not.toContain("Undo…");
+});
+
+test("nothing can be undone during an answer, and it says why", () => {
+  const html = renderToStaticMarkup(
+    <ChangeList actions={[change({ can_undo: true })]} answering onUndo={() => {}} />,
+  );
+  expect(html).toContain("disabled");
+  expect(html).toContain("once Tuxly has finished its answer");
 });

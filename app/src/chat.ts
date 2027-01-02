@@ -77,6 +77,8 @@ export function commandOf(tool: ToolRun): string | null {
 export interface Turn {
   id: number;
   question: string;
+  /** The change in the activity log that this undoes, in place of a question to the model. */
+  undo?: string;
   /** What was said before the first request, which is shown above its card. */
   before: string;
   text: string;
@@ -92,7 +94,7 @@ export interface Turn {
 }
 
 export type ChatAction =
-  | { type: "ask"; question: string }
+  | { type: "ask"; question: string; undo?: string }
   | { type: "retry" }
   | { type: "decide"; id: string; approved: boolean }
   | { type: "event"; event: BrainEvent }
@@ -102,10 +104,11 @@ export type ChatAction =
 const CUT_OFF =
   "The rest of this answer wasn’t saved. Tuxly was closed too early, couldn’t save it, or is still answering in another window.";
 
-function newTurn(id: number, question: string): Turn {
+function newTurn(id: number, question: string, undo?: string): Turn {
   return {
     id,
     question,
+    undo,
     before: "",
     text: "",
     tools: [],
@@ -336,13 +339,13 @@ export function chatReducer(turns: Turn[], action: ChatAction): Turn[] {
   const last = turns.at(-1);
   switch (action.type) {
     case "ask":
-      return [...turns, newTurn((last?.id ?? 0) + 1, action.question)];
+      return [...turns, newTurn((last?.id ?? 0) + 1, action.question, action.undo)];
     case "retry":
       if (!last) return turns;
       // What was approved or refused stays on record.
       return [
         ...(last.approvals.length > 0 ? turns : turns.slice(0, -1)),
-        newTurn(last.id + 1, last.question),
+        newTurn(last.id + 1, last.question, last.undo),
       ];
     case "decide": {
       const open = openApproval(last);

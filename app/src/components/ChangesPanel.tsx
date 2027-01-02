@@ -18,7 +18,13 @@ const SHOWN_AT_FIRST = 5;
 const SETTLE_MS = 400;
 const CHECK_AGAIN_MS = 5000;
 
-function Entry({ action }: { action: LoggedAction }) {
+interface UndoProps {
+  /** Tuxly does one thing at a time, so nothing can be undone during an answer. */
+  answering: boolean;
+  onUndo: (action: LoggedAction) => void;
+}
+
+function Entry({ action, answering, onUndo }: { action: LoggedAction } & UndoProps) {
   const { icon, text, tone } = markOf(action);
   const time = action.asked_at && formatTime(action.asked_at);
   return (
@@ -55,7 +61,7 @@ function Entry({ action }: { action: LoggedAction }) {
             {action.decided_at && <Fact label="Decided" text={formatTime(action.decided_at)} />}
             {action.ended_at && <Fact label="Ended" text={formatTime(action.ended_at)} />}
             {action.found && <Fact label="What the check found" text={action.found} />}
-            {action.undo && <Fact label="Undo" text={action.undo} />}
+            {action.undo && !action.can_undo && <Fact label="Undo" text={action.undo} />}
             {action.old_version && <Fact label="Old version" text={action.old_version} />}
           </dl>
           {action.result && (
@@ -64,18 +70,33 @@ function Entry({ action }: { action: LoggedAction }) {
               <Output label="What the tool reported" text={action.result} />
             </details>
           )}
-          {action.steps.length > 0 && <ChangeList actions={action.steps} />}
+          {action.can_undo && (
+            <button
+              type="button"
+              className="change-button"
+              disabled={answering}
+              onClick={() => onUndo(action)}
+            >
+              Undo…
+            </button>
+          )}
+          {action.can_undo && answering && (
+            <p className="card-note">You can undo this once Tuxly has finished its answer.</p>
+          )}
+          {action.steps.length > 0 && (
+            <ChangeList actions={action.steps} answering={answering} onUndo={onUndo} />
+          )}
         </div>
       </details>
     </li>
   );
 }
 
-export function ChangeList({ actions }: { actions: LoggedAction[] }) {
+export function ChangeList({ actions, ...undo }: { actions: LoggedAction[] } & UndoProps) {
   return (
     <ol className="changes">
       {actions.map((action) => (
-        <Entry key={action.id} action={action} />
+        <Entry key={action.id} action={action} {...undo} />
       ))}
     </ol>
   );
@@ -146,14 +167,14 @@ function ExportForm({ connection }: { connection: Connection }) {
   );
 }
 
-interface ChangesPanelProps {
+interface ChangesPanelProps extends UndoProps {
   connection: Connection | null;
   /** Another value means that there may be something new. */
   revision: string;
 }
 
 /** The activity log: what Tuxly asked the user to approve, also in earlier chats. */
-export function ChangesPanel({ connection, revision }: ChangesPanelProps) {
+export function ChangesPanel({ connection, revision, ...undo }: ChangesPanelProps) {
   const [actions, setActions] = useState<LoggedAction[] | null>(null);
   const [problem, setProblem] = useState("");
   const [refreshes, setRefreshes] = useState(0);
@@ -205,7 +226,7 @@ export function ChangesPanel({ connection, revision }: ChangesPanelProps) {
           {actions && " What you see here may be out of date."}
         </p>
       )}
-      {shown && shown.length > 0 && <ChangeList actions={shown} />}
+      {shown && shown.length > 0 && <ChangeList actions={shown} {...undo} />}
       {actions && actions.length > SHOWN_AT_FIRST && (
         <button
           type="button"
