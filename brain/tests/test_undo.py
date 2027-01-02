@@ -169,6 +169,17 @@ def test_a_change_while_asking_is_never_overwritten(file):
     assert newest().entry.nothing_done and not newest().entry.can_undo
 
 
+def test_a_file_that_appears_while_asking_is_never_overwritten(home):
+    edit("", "alias ll='ls -l'", "~/.bashrc")
+    (home / ".bashrc").unlink()
+    result, user = undo_newest()
+    assert result.is_error and "already as it was" in result.text and user.shown == []
+    user = after_yes(lambda: (home / ".bashrc").write_text("mine\n"))
+    arguments = {"path": "~/.bashrc", "new_text": "x", "reason": "x"}
+    result = asyncio.run(use_tool("edit_config_file", arguments, user.approve))
+    assert result.is_error and (home / ".bashrc").read_text() == "mine\n"
+
+
 def test_too_many_later_changes_are_not_hidden(file):
     edit()
     file.write_text("line\n" * 500)
