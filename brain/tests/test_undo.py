@@ -33,7 +33,7 @@ from tuxly_brain.tools.activity_log import load, log_path
 from tuxly_brain.tools.undo import undo
 
 OLD, NEW = "size=1\ncolor=red\n", "size=1\ncolor=blue\n"
-SECRET = "the-old-secret-line"
+PRIVATE_LINE = "the-old-private-line"
 
 
 @pytest.fixture
@@ -292,9 +292,9 @@ def test_an_edit_can_be_undone_when_only_the_boot_menu_failed(grub, system):  # 
 
 
 def test_the_copies_are_private_and_their_content_is_nowhere_else(file, tmp_path):
-    file.write_text(f"{OLD}{SECRET}\n")
+    file.write_text(f"{OLD}{PRIVATE_LINE}\n")
     file.chmod(0o644)
-    edit(SECRET, "other")
+    edit(PRIVATE_LINE, "other")
     undo_newest()
     folders = list(config_files.backups_folder().iterdir())
     assert len(folders) == 2
@@ -303,9 +303,9 @@ def test_the_copies_are_private_and_their_content_is_nowhere_else(file, tmp_path
     for folder in folders:
         assert (folder / "settings.conf").stat().st_mode & 0o777 == 0o600
     for log in log_path().parent.glob("activity.db*"):
-        assert SECRET.encode() not in log.read_bytes()
-    assert SECRET not in activity.export_text(load())
-    assert all(SECRET not in note.result for note in memory_store.load_notes())
+        assert PRIVATE_LINE.encode() not in log.read_bytes()
+    assert PRIVATE_LINE not in activity.export_text(load())
+    assert all(PRIVATE_LINE not in note.result for note in memory_store.load_notes())
     # Neither are the hashes, which could confirm a guess.
     sent = json.dumps(activity._as_json(newest()))
     assert "sha256" not in sent and '"can_undo": true' in sent
