@@ -116,6 +116,7 @@ OTHER = {"fedora": ("apt-get", "update-grub"), "ubuntu": ("dnf", "grub2-mkconfig
 REALLY_RUN = "real_changes.py really makes it, as root, once everything else is done"
 NO_HELPER_COMMANDS = {
     "write_file": "only uses Python",
+    "restore_file": "only uses Python",
     "refresh_packages": REALLY_RUN,
     "upgrade_packages": REALLY_RUN,
     "remove_kernels": REALLY_RUN,
@@ -219,7 +220,7 @@ def _helper_commands(helper, monkeypatch, action: str, request: dict) -> list[li
     # What add_repository does without a command. test_the_signing_key_is_checked has the rest.
     monkeypatch.setattr(helper, "checked_key", lambda *args: b"")
     monkeypatch.setattr(helper, "read_current", lambda path: None)
-    monkeypatch.setattr(helper, "put_file", lambda *args: None)
+    monkeypatch.setattr(helper, "put_file", lambda *args: (None, None))
     if action in ("install_packages", "remove_packages"):
         # It only does what the user has seen, so this asks the package manager like Tuxly does.
         operation = action.partition("_")[0]

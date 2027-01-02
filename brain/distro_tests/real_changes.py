@@ -219,6 +219,35 @@ def refresh_without_internet(helper, ask) -> None:
         settings.unlink()
 
 
+def restore_a_file(helper) -> None:
+    """Here as root, so with an owner that only root can give back."""
+    file = Path("/etc/systemd/logind.conf.d/tuxly.conf")
+    file.parent.mkdir(exist_ok=True)
+    old, new = "[Login]\nHandleLidSwitch=lock\n", "[Login]\nHandleLidSwitch=ignore\n"
+    file.write_text(old)
+    os.chown(file, 12, 34)
+    file.chmod(0o604)
+
+    def do(action: str, **fields) -> dict:
+        return helper.handle(json.dumps({"version": helper.VERSION, "action": action, **fields}))
+
+    sha = [helper.digest(text.encode()) for text in (old, new)]
+    done = do("write_file", path=str(file), content=new, expected_sha256=sha[0])
+    assert file.read_text() == new
+    # Another program, such as an installer, writes the same file as its own.
+    os.chown(file, 0, 0)
+    file.chmod(0o600)
+    do("restore_file", undo=done["undo"], current_sha256=sha[1], old_sha256=sha[0])
+    now = file.stat()
+    assert file.read_text() == old
+    assert (now.st_uid, now.st_gid, now.st_mode & 0o7777) == (12, 34, 0o604), now
+    file.unlink()
+    done = do("write_file", path=str(file), content=new, expected_sha256=None)
+    do("restore_file", undo=done["undo"], current_sha256=sha[1], old_sha256=None)
+    assert not file.exists()
+    print("Config files: one was restored with its owner, and a new one was removed.")
+
+
 def load_helper():
     spec = importlib.util.spec_from_file_location("tuxly_helper", HELPER)
     module = importlib.util.module_from_spec(spec)
@@ -313,6 +342,7 @@ def main() -> None:
     print(f"Package cache: {len(before)} files were removed.")
 
     shrink_logs(helper, ask)
+    restore_a_file(helper)
 
 
 if __name__ == "__main__":

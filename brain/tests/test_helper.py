@@ -4,10 +4,13 @@ import ast
 import hashlib
 import importlib.util
 import json
+import os
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -350,6 +353,130 @@ def test_a_new_file_has_no_backup(helper, files):
     )
     assert reply["backup"] is None
     assert files.stat().st_mode & 0o777 == 0o644
+
+
+def write(helper, files, old, new):
+    """Change the file like Tuxly does. Returns the name of the backup."""
+    expected = None if old is None else sha(old)
+    reply = ask(helper, "write_file", path=str(files), content=new, expected_sha256=expected)
+    return reply["undo"]
+
+
+def restore(helper, undo, now, old):
+    hashes = [None if text is None else sha(text) for text in (now, old)]
+    return ask(helper, "restore_file", undo=undo, current_sha256=hashes[0], old_sha256=hashes[1])
+
+
+NEW = GRUB.replace("TIMEOUT=5", "TIMEOUT=10")
+
+
+def test_a_file_is_restored_exactly_as_it_was(helper, files):
+    # The SELinux label is such an attribute too, but only root can set that.
+    os.setxattr(files, "user.label", b"old")
+    undo = write(helper, files, GRUB, NEW)
+    # What something else changes about the file in the meantime is undone too.
+    files.chmod(0o777)
+    os.setxattr(files, "user.label", b"new")
+    reply = restore(helper, undo, NEW, GRUB)
+    assert files.read_text() == GRUB
+    assert files.stat().st_mode & 0o7777 == 0o640
+    assert os.getxattr(files, "user.label") == b"old"
+    # This is a change too, so it can be undone as well.
+    assert Path(reply["backup"]).read_text() == NEW
+    restore(helper, reply["undo"], GRUB, NEW)
+    assert files.read_text() == NEW
+
+
+def test_the_owner_comes_from_the_old_version(helper, files, monkeypatch):
+    undo = write(helper, files, GRUB, NEW)
+    real, owners = os.lstat, []
+
+    def lstat(path, **options):
+        """Only root can give a file to someone else, so the old version just looks like it."""
+        if undo in str(path):
+            return SimpleNamespace(st_uid=12, st_gid=34)
+        return real(path, **options)
+
+    monkeypatch.setattr(helper.os, "lstat", lstat)
+    monkeypatch.setattr(helper.os, "chown", lambda path, *owner: owners.append(owner))
+    restore(helper, undo, NEW, GRUB)
+    # The first is the backup of what is there now.
+    assert owners == [(os.getuid(), os.getgid()), (12, 34)]
+
+
+def test_a_new_file_is_removed_again(helper, files):
+    files.unlink()
+    new = "GRUB_TIMEOUT=10\n"
+    undo = write(helper, files, None, new)
+    reply = restore(helper, undo, new, None)
+    assert reply["message"].startswith("Removed") and not files.exists()
+    with pytest.raises(helper.Refused, match="gone already"):
+        restore(helper, undo, None, None)
+    restore(helper, reply["undo"], None, new)
+    assert files.read_text() == new
+
+
+def test_only_what_the_user_saw_is_restored(helper, files):
+    undo = write(helper, files, GRUB, NEW)
+    with pytest.raises(helper.Refused, match="not the one that was shown"):
+        restore(helper, undo, NEW, "another old version")
+    with pytest.raises(helper.Refused, match="not the one that was shown"):
+        restore(helper, undo, NEW, None)
+    files.write_text("edited since")
+    with pytest.raises(helper.Failed, match="has changed since"):
+        restore(helper, undo, NEW, GRUB)
+    assert files.read_text() == "edited since"
+
+
+def test_a_restore_that_fails_changes_nothing(helper, files, monkeypatch):
+    undo = write(helper, files, GRUB, NEW)
+
+    def full_disk(source, target):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(helper.os, "replace", full_disk)
+    with pytest.raises(OSError, match="No space"):
+        restore(helper, undo, NEW, GRUB)
+    assert files.read_text() == NEW
+    assert sorted(path.name for path in files.parent.iterdir()) == ["backups", "grub"]
+
+
+def test_the_backup_decides_which_file_is_restored(helper, files, monkeypatch):
+    undo = write(helper, files, GRUB, NEW)
+    for name in ("", ".", "..", f"../backups/{undo}", f"{undo}/", f"{undo}\n", None, [undo]):
+        with pytest.raises(helper.Refused, match="name of the backup"):
+            restore(helper, name, NEW, GRUB)
+    with pytest.raises(helper.Refused, match="doesn't exist any more"):
+        restore(helper, "20270101-000000-abcdefgh", NEW, GRUB)
+    # Such as one that add_repository made.
+    monkeypatch.setattr(helper, "FILES", [])
+    with pytest.raises(helper.Refused, match="not a file that Tuxly can write"):
+        restore(helper, undo, NEW, GRUB)
+    assert files.read_text() == NEW
+
+
+def test_a_backup_that_is_not_complete_is_not_used(helper, files):
+    undo = write(helper, files, GRUB, NEW)
+    folder = helper.BACKUPS / undo
+    (folder / str(files).lstrip("/")).unlink()
+    with pytest.raises(helper.Refused, match="old version is missing"):
+        restore(helper, undo, NEW, None)
+    (folder / "record.json").write_text("")
+    with pytest.raises(helper.Refused, match="not complete"):
+        restore(helper, undo, NEW, GRUB)
+    assert files.read_text() == NEW
+
+
+def test_old_backups_are_deleted_after_a_while(helper, files):
+    day = 24 * 60 * 60
+    offered, old = (write(helper, files, *texts) for texts in ((GRUB, NEW), (NEW, GRUB)))
+    for name, days in ((offered, 91), (old, 101)):
+        os.utime(helper.BACKUPS / name, times=(time.time() - days * day,) * 2)
+    # Nothing that Tuxly didn't make.
+    (helper.BACKUPS / "mine").mkdir()
+    os.utime(helper.BACKUPS / "mine", times=(0, 0))
+    newest = write(helper, files, GRUB, NEW)
+    assert {path.name for path in helper.BACKUPS.iterdir()} == {offered, newest, "mine"}
 
 
 def test_a_file_that_changed_since_approval_is_left_alone(helper, files):
