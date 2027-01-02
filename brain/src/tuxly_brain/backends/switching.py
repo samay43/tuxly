@@ -8,7 +8,7 @@ from functools import cached_property
 
 from ..prompts import DEFAULT_MODE, Mode
 from ..settings import load_settings
-from ..tools import TOOLS, Approve, Change, ChangeTool, Plan, Report
+from ..tools import Approve, Change, Plan, Report
 from .base import (
     NOTICE_OPEN,
     Backend,
@@ -17,7 +17,6 @@ from .base import (
     ModelChosen,
     Notice,
     Request,
-    ToolStarted,
 )
 from .connection import why_unreachable
 from .conversation import Conversation, ModelUsed
@@ -135,9 +134,6 @@ class SwitchingBackend(Backend):
                             if isinstance(event, Failed):
                                 failed = event
                                 break
-                            if isinstance(event, ToolStarted):
-                                tool = TOOLS.get(event.name)
-                                asked_about_change |= isinstance(tool, ChangeTool)
                             yield event
                     if failed is None:
                         self._check_after = time.monotonic() + STILL_CONNECTED
@@ -161,9 +157,17 @@ class SwitchingBackend(Backend):
             async for event in events:
                 yield event
 
+    async def model_in_use(self) -> ModelUsed:
+        if self._stays_offline():
+            return "offline_only"
+        return "offline" if await self._why_unreachable() else "online"
+
     async def _why_unreachable(self) -> str | None:
         address = self.online.address
-        return None if address is None else await why_unreachable(address)
+        problem = None if address is None else await why_unreachable(address)
+        if problem:
+            self._check_after = 0.0
+        return problem
 
 
 def _with_choice(failed: Failed) -> Failed:

@@ -124,6 +124,24 @@ def test_the_connection_is_not_checked_again_right_after_an_answer(computer):
     assert len(computer.checks) == 3
 
 
+def test_the_model_in_use(computer):
+    def in_use():
+        return asyncio.run(computer.backend.model_in_use())
+
+    computer.ask("hi")
+    assert in_use() == "online"
+    computer.connected = False
+    assert in_use() == "offline"
+    # Already known, so the next question doesn't try the online model first.
+    assert models(computer.ask("hi"))[0][0] == "offline"
+    checks = len(computer.checks)
+    save_setting("connection", "offline_only")
+    assert in_use() == "offline_only"
+    save_setting("connection", "automatic")
+    assert asyncio.run(SwitchingBackend(computer.offline).model_in_use()) == "offline_only"
+    assert len(computer.checks) == checks
+
+
 def test_a_connection_that_breaks_during_an_answer(computer):
     computer.ask("before")
     computer.online.failure = LOST

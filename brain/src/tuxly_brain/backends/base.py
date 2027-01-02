@@ -221,6 +221,10 @@ class Backend(ABC):
         if self.notice is not None and self.notice.id == notice_id:
             self.notice = None
 
+    async def model_in_use(self) -> ModelUsed:
+        """What would answer a question now. Can take some seconds to find out."""
+        return "online"
+
     def history_limit(self, question: str) -> int:
         """How many characters of the earlier conversation fit in front of this question."""
         return MAX_HISTORY
