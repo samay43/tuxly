@@ -58,7 +58,7 @@ ask() {
 close_window() { xdotool windowactivate --sync "$1" key alt+F4; }
 saved() { grep --quiet --text --fixed-strings -- "$1" "$HOME/.local/share/tuxly/chats.db"; }
 brains() { [[ $(pgrep --count --full 'tuxly_brain serve') == "$1" ]]; }
-nothing_left() { ! pgrep --full 'tuxly_brain|bin/claude|^tuxly|WebKit'; }
+nothing_left() { ! pgrep --full 'tuxly_brain|bin/claude|^tuxly|WebKit' > /dev/null; }
 picture() { import -window root "$pictures/$1.png"; }
 
 use_app() {
