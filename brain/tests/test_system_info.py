@@ -106,6 +106,10 @@ def connection(kind, state="connected", name=None):
             [connection("wifi", "connecting", "Home")],
         ),
         ("wifi:connected:a\x1b[31m\u202eb\n", [connection("wifi", name="a\ufffd[31m\ufffdb")]),
+        (
+            "wifi:connected:a\u2028ethernet:connected:b\x85c\n",
+            [connection("wifi", name="a\ufffdethernet:connected:b\ufffdc")],
+        ),
         # Another program looks after the network, so NetworkManager doesn't know.
         ("ethernet:unmanaged:\nloopback:unmanaged:\n", None),
     ],

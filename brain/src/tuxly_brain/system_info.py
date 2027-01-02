@@ -66,16 +66,17 @@ def _network() -> list[dict[str, str | None]] | None:
         return None
     connections: list[dict[str, str | None]] = []
     unmanaged = False
-    for line in result.stdout.splitlines():
+    # Anyone can name a Wi-Fi network, and splitlines() would also split inside of a name.
+    for line in result.stdout.split("\n"):
+        line = "".join(char if char.isprintable() else "\ufffd" for char in line)
         kind, state, name = (*line.split(":", 2), "", "")[:3]
         if kind in ("wifi", "ethernet") and state == "unmanaged":
             unmanaged = True
         # "connected (externally)" is the computer itself, or a network for containers.
         if state != "connected" and not state.startswith("connecting"):
             continue
-        # nmcli puts a backslash before some characters. Anyone can name a Wi-Fi network.
+        # nmcli puts a backslash before some characters.
         name = re.sub(r"\\(.)", r"\1", name)
-        name = "".join(char if char.isprintable() else "\ufffd" for char in name)
         connections.append(
             {
                 "type": kind,

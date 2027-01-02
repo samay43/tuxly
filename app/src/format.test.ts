@@ -112,5 +112,6 @@ test("the network says whether the computer is connected, and how", () => {
   expect(formatNetwork([cable, { ...wifi, state: "connecting" }])).toBe(
     "Ethernet, Wi-Fi (Home) connecting…",
   );
-  expect(formatNetwork([{ ...cable, type: "wireguard" }])).toBe("wireguard");
+  expect(formatNetwork([{ ...cable, type: "wireguard" }])).toBe("VPN");
+  expect(formatNetwork([{ ...cable, type: "gsm" }])).toBe("gsm");
 });

@@ -19,7 +19,12 @@ export function formatUsage(used: number, total: number): string {
   return `${format.format(used / scale)} of ${format.format(total / scale)}${NBSP}${UNITS[index]}`;
 }
 
-const NETWORK_TYPES: Record<string, string> = { wifi: "Wi-Fi", ethernet: "Ethernet" };
+const NETWORK_TYPES: Record<string, string> = {
+  wifi: "Wi-Fi",
+  ethernet: "Ethernet",
+  wireguard: "VPN",
+  tun: "VPN",
+};
 
 /** "Wi-Fi (Home), Ethernet" */
 export function formatNetwork(network: NetworkConnection[]): string {
