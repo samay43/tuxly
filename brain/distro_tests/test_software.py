@@ -7,9 +7,9 @@ import time
 import urllib.request
 
 import pytest
+from unlisted import run_command
 
 from tuxly_brain.tools import ToolFailed, flathub, run_tool, software, system_packages
-from tuxly_brain.tools.runner import run_command
 from tuxly_brain.tools.vendor_repositories import REPOSITORIES
 
 TRIES = 4

@@ -1,7 +1,6 @@
 """Runs one command from the allowlist."""
 
 import json
-import os
 import re
 from collections.abc import Sequence
 from contextlib import suppress
@@ -63,8 +62,6 @@ def _check(command: str, arguments: Sequence[str]) -> None:
 def run_readonly(command: str, arguments: Sequence[str] = ()) -> str:
     command, arguments = _split(command, arguments)
     _check(command, arguments)
-    if os.geteuid() == 0:
-        raise ToolRefused("Tuxly is running as root, and never runs these commands as root.")
     allowed = ALLOWLIST[command]
     result = run_command(
         [command, *allowed.before, *arguments],

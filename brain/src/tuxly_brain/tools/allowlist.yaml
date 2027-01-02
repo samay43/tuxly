@@ -1,6 +1,11 @@
-# The only commands that the run_readonly tool can run. Anything not listed here is refused.
+# The only commands that Tuxly can run as the user. Anything not listed here is refused, right before
+# it would run, also after a yes. Commands that run as root are not here: those are fixed in the root
+# helper, brain/helper/tuxly_helper.py.
 #
-# Before adding something, check that it can't change the system in any of the forms listed, and
+# `commands` is what the run_readonly tool may run, with arguments that the model chooses. `tools`, at
+# the end, is what the other tools run, which can also change something after a yes.
+#
+# Before adding something to `commands`, check that it can't change the system in any of the forms listed, and
 # that it works on both Fedora and Ubuntu/Debian or fails with a clear message.
 #
 # Each command has:
@@ -198,3 +203,186 @@ commands:
     description: Version only.
     forms: ["version"]
     user_path: true
+
+# Whole commands, one per line, with quotes as in a shell. <name> stands for a value from here or from
+# the top, and <name>... for one or more of them. The tools can also run everything in `commands`.
+tools:
+  values:
+    number: '[0-9]{1,15}'
+    uuid: '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+    # Only for commands that read sizes, or ask whose a file is.
+    path: '/.*'
+    # <home> is the home folder. ".." can't lead out of it.
+    scan_folder: '<home>|/var|/var/log|/var/cache|/tmp|/opt|/usr'
+    new_folder: '<home>(/(?!\.)[^/]+)+'
+    # Its own folder is often called .venv.
+    environment: '<home>(/(?!\.)[^/]+)*/(?!\.\.?$)[^/]+'
+    user_prefix: '<home>/\.local'
+    clone_address: 'https://[a-z0-9.-]+(/[A-Za-z0-9_][A-Za-z0-9_.-]*){2,8}\.git'
+    display_setting: >-
+      --(logical-monitor|primary|monitor|mode|color-mode|rgb-range|scale|transform|x|y|right-of)|[A-Za-z][A-Za-z0-9-]{0,31}|[0-9]{3,5}x[0-9]{3,5}@[0-9.]{1,8}(\+vrr)?|-?[0-9]{1,6}(\.[0-9]{1,20})?
+    sound_service: '(wireplumber|pipewire|pipewire-pulse|pulseaudio)\.service'
+    search_word: '\w([\w+.-]|'')*'
+    search_pattern: '\w(\w|''|\\[+.-])*'
+    # As the package managers write them, with a version such as 7.4.0~rc1-1.fc45.
+    installed_package: '[A-Za-z0-9][A-Za-z0-9+._:~^-]{0,255}'
+    package_version: '[a-z0-9][A-Za-z0-9+._:-]{0,127}=[A-Za-z0-9][A-Za-z0-9+.:~-]{0,127}'
+    pip_package: '[A-Za-z0-9][A-Za-z0-9._-]{0,99}(\[[A-Za-z0-9,._-]{1,100}\])?(==[0-9A-Za-z.+_-]{1,51})?'
+    npm_package: '(@[a-z0-9][a-z0-9._-]{0,98}/)?[A-Za-z0-9][A-Za-z0-9._-]{0,99}(@[0-9A-Za-z.+_-]{1,51})?'
+    cargo_package: '[A-Za-z0-9][A-Za-z0-9._-]{0,99}(@[0-9A-Za-z.+_-]{1,51})?'
+    remote: '[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}'
+    flatpak_ref: '[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,6}/[A-Za-z0-9_]+/[A-Za-z0-9._+-]+'
+    flatpak_scope: '--system|--user'
+
+  commands:
+    # Hardware
+    - lsblk -e 7 -o NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT,MODEL
+    - lsblk -e 7 -o NAME,TYPE,SIZE,FSTYPE,LABEL,FSUSE%,MOUNTPOINT,MODEL
+    - lsblk --json --nodeps -o NAME,TYPE,SIZE,MODEL
+    - free -h
+    - free -b
+    - ubuntu-drivers devices
+    - gdctl show --verbose
+    - gdctl set --verify <display_setting>...
+    - gdctl set --persistent <display_setting>...
+
+    # Space
+    - df -hlT -x tmpfs -x devtmpfs -x efivarfs -x squashfs
+    - df -ilT -x tmpfs -x devtmpfs -x efivarfs -x squashfs
+    - >-
+      df -l -B1 --output=source,fstype,size,used,avail,pcent,target
+      -x tmpfs -x devtmpfs -x efivarfs -x squashfs
+    - findmnt --real -t nosquashfs -o TARGET,SOURCE,FSTYPE,VFS-OPTIONS
+    - findmnt --json --list --nofsroot -t btrfs -o SOURCE,TARGET
+    - btrfs filesystem usage <path>
+    - du -x -D -k -0 --max-depth=<number> <scan_folder>
+    - du -x -D -s -k -0 <path>...
+    - du -x -s -k -c -0 <path>...
+    - find -H <scan_folder> -xdev -type f -size +<number>c -printf '%b\t%D:%i\t%p\0'
+
+    # Sound and Bluetooth
+    - pw-dump
+    - wpctl set-default <number>
+    - wpctl set-mute <number> 0
+    - wpctl set-volume <number> 30%
+    - bluetoothctl --timeout 10 power on
+    - bluetoothctl --timeout 30 connect <bluetooth_address>
+
+    # Network
+    - ip -brief address
+    - rfkill list
+    - rfkill unblock wlan
+    - rfkill unblock bluetooth
+    - nmcli -f DEVICE,TYPE,STATE device status
+    - nmcli -f WIFI-HW,WIFI,STATE,CONNECTIVITY general status
+    - nmcli -t -f DEVICE,TYPE,STATE,CON-UUID device status
+    - nmcli -t -f WIFI-HW,WIFI general
+    - nmcli -t -f STATE general
+    - nmcli -g GENERAL.CON-PATH device show <interface>
+    - nmcli -g CONNECTIONS.AVAILABLE-CONNECTIONS device show <interface>
+    - nmcli radio wifi on
+    - nmcli --wait 45 device connect <interface>
+    - nmcli --wait 45 connection up uuid <uuid> ifname <interface>
+
+    # Services and logs
+    - systemctl list-units --type=service --state=<unit_state> --no-pager --plain --no-legend
+    - systemctl --no-pager show --property=LoadState,ActiveState,UnitFileState <unit>
+    - >-
+      systemctl --no-pager show
+      --property=LoadState,ActiveState,UnitFileState,Type,Result,InvocationID <unit>
+    - >-
+      systemctl --user --no-pager show
+      --property=Id,LoadState,ActiveState,InvocationID <sound_service>...
+    - systemctl --user restart <sound_service>...
+    - journalctl --no-pager -k -b 0 -o cat
+    - journalctl -b -p warning --no-pager -o short-iso -n <lines>
+    - journalctl -b -p warning --no-pager -o short-iso -n <lines> --unit=<unit>
+
+    # Packages. These only say what would happen: the root helper makes the changes.
+    - dnf --assumeno install --refresh <package>...
+    - dnf --assumeno remove <package>...
+    - dnf --assumeno remove --no-autoremove <installed_package>...
+    - dnf --assumeno upgrade --setopt=installonly_limit=0
+    - dnf --assumeno upgrade --setopt=installonly_limit=0 --refresh
+    - dnf --assumeno upgrade --setopt=installonly_limit=0 --exclude=kernel*
+    - dnf --assumeno upgrade --setopt=installonly_limit=0 --exclude=kernel* --refresh
+    - apt-get --simulate install <package>...
+    - apt-get --simulate remove <package>...
+    - apt-get --simulate remove --no-auto-remove <installed_package>...
+    - apt-get --simulate upgrade
+    - apt-get --simulate upgrade --with-new-pkgs
+    - dnf needs-restarting --json
+    - dnf search <search_word>...
+    - dnf -C search <search_word>...
+    - "dnf repoquery --available --latest-limit=1 '--queryformat=%{name}\t%{arch}\t%{evr}\t%{repoid}\t%{downloadsize}\t%{installsize}\t%{summary}\\n' <package>..."
+    - "dnf -C repoquery --available --latest-limit=1 '--queryformat=%{name}\t%{arch}\t%{evr}\t%{repoid}\t%{downloadsize}\t%{installsize}\t%{summary}\\n' <package>..."
+    - apt-cache madison <package>...
+    - apt-cache search <search_pattern>...
+    - apt-cache show <package_version>...
+    - apt-cache --no-all-versions show <package>...
+    - rpm -q --queryformat '%{NAME}\n' -- <package>
+    - rpm -q --whatprovides --queryformat '%{NAME}\n' -- <package>
+    - rpm -qa --queryformat '%{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n'
+    - rpm -qa --queryformat '%{NAME}\t%{VERSION}-%{RELEASE}.%{ARCH}\t%{VENDOR}\n' 'kernel*'
+    - rpm -qf --queryformat '%{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' <path>...
+    - dpkg-query --show '--showformat=${db:Status-Abbrev}\t${Package}\t${Provides}\n'
+    - dpkg-query --show '--showformat=${db:Status-Abbrev}\t${Package}\t${Version}\t${Architecture}\n'
+    - dpkg-query --show '--showformat=${Package}\t${db:Status-Status}\t${Maintainer}\n' 'linux-*'
+    - dpkg-query --search <path>...
+
+    # Flatpak
+    - flatpak list <flatpak_scope> --columns=ref,active
+    - flatpak list <flatpak_scope> --columns=ref,runtime,size
+    - flatpak list <flatpak_scope> --app --columns=ref
+    - flatpak list --user --app --columns=application
+    - flatpak info --user <app_id>
+    - flatpak info <flatpak_scope> --show-metadata <flatpak_ref>
+    - flatpak pin <flatpak_scope>
+    - flatpak remotes --user --columns=name
+    - flatpak remotes --user --columns=name,url
+    - flatpak remote-info <flatpak_scope> --show-metadata <remote> <flatpak_ref>
+    - >-
+      flatpak remote-ls <flatpak_scope> --updates --all
+      --columns=ref,origin,commit,download-size,options
+    - >-
+      flatpak remote-add --user --if-not-exists flathub
+      https://dl.flathub.org/repo/flathub.flatpakrepo
+    - flatpak install --user --noninteractive flathub <app_id>
+    - flatpak uninstall --user --noninteractive <app_id>
+    - flatpak uninstall <flatpak_scope> --noninteractive --runtime <flatpak_ref>...
+    - flatpak update <flatpak_scope> --noninteractive <flatpak_ref>...
+
+    # Code, and packages for developers
+    - git clone -- <clone_address> <new_folder>
+    - git --git-dir <new_folder>/.git config --get remote.origin.url
+    - git --git-dir <new_folder>/.git rev-parse --verify HEAD
+    - /usr/bin/python3 -m pip install --user <pip_package>...
+    - /usr/bin/python3 -m venv <environment>
+    - <environment>/bin/python -m pip install <pip_package>...
+    - /usr/bin/python3 -c 'import ensurepip, venv'
+    - >-
+      /usr/bin/python3 -c "import os, sysconfig;
+      print(os.path.exists(os.path.join(sysconfig.get_path('stdlib'), 'EXTERNALLY-MANAGED')))"
+    - |-
+      /usr/bin/python3 -B -c '
+      import json, re, sys
+      from importlib import metadata
+      versions = {}
+      for package in metadata.distributions():
+          if name := package.metadata["Name"]:
+              versions.setdefault(re.sub("[-_.]+", "-", name).lower(), package.version)
+      print(json.dumps([sys.prefix, versions]))
+      '
+    - |-
+      <environment>/bin/python -B -c '
+      import json, re, sys
+      from importlib import metadata
+      versions = {}
+      for package in metadata.distributions():
+          if name := package.metadata["Name"]:
+              versions.setdefault(re.sub("[-_.]+", "-", name).lower(), package.version)
+      print(json.dumps([sys.prefix, versions]))
+      '
+    - npm install --global --prefix <user_prefix> -- <npm_package>...
+    - cargo install --locked -- <cargo_package>...
+    - cargo install --list

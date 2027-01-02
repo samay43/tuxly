@@ -4,11 +4,11 @@ import re
 
 import pytest
 from expectations import HELP, NOT_INSTALLED, OTHER_FAMILY, UNCHECKED, Ran, problem
+from unlisted import run_command
 
 from tuxly_brain.system_info import system_info
 from tuxly_brain.tools import disk_usage, hardware_status, maintenance, run_tool
 from tuxly_brain.tools.allowlist import ALLOWLIST, PLACEHOLDER, AllowedCommand
-from tuxly_brain.tools.runner import run_command
 
 # One value for each <name> in allowlist.yaml.
 EXAMPLES = {

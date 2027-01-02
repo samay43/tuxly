@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import pytest
 from expectations import NO_SUCH_PACKAGE
 from test_commands import _breakable, _unnoticed
+from unlisted import run_command
 
 from tuxly_brain.tools import (
     STEP_TOOLS,
@@ -20,7 +21,6 @@ from tuxly_brain.tools import (
     system_packages,
 )
 from tuxly_brain.tools.base import Effect
-from tuxly_brain.tools.runner import run_command
 
 APP = "org.example.App"
 REPOSITORY = "https://github.com/samay43/tuxly"

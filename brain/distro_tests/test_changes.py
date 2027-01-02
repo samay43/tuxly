@@ -13,6 +13,7 @@ import pytest
 import test_commands
 import test_package_previews as previews
 from expectations import CHANGE_HELP, NOT_IN_HELP, problem
+from unlisted import run_command
 
 from tuxly_brain.tools import (
     STEP_TOOLS,
@@ -23,7 +24,7 @@ from tuxly_brain.tools import (
     flathub,
     web,
 )
-from tuxly_brain.tools.runner import CommandResult, run_command
+from tuxly_brain.tools.runner import CommandResult
 
 APP = "org.example.App"
 # What the commands below are given, apart from addresses and paths. All other words are checked.

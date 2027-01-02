@@ -5,9 +5,9 @@ import re
 
 import pytest
 from expectations import NO_SUCH_PACKAGE
+from unlisted import run_command
 
 from tuxly_brain.tools import ToolFailed, developer_packages, flathub, system_packages, use_tool
-from tuxly_brain.tools.runner import run_command
 from tuxly_brain.tools.system_packages import package_manager, preview
 
 MANAGERS = {"fedora": "dnf", "ubuntu": "apt-get"}
@@ -163,10 +163,9 @@ def test_what_other_installers_look_up(ran, distribution):
 @pytest.mark.parametrize("operation", ["install", "remove"])
 def test_a_missing_option_is_noticed(operation, manager, monkeypatch):
     """`preview` reads the output even after an error, so it must not mistake one for a plan."""
-    real = system_packages.run_command
 
     def broken(argv, *args):
-        return real([argv[0], "--tuxly-gone", *argv[2:]], *args)
+        return run_command([argv[0], "--tuxly-gone", *argv[2:]], *args)
 
     monkeypatch.setattr(system_packages, "run_command", broken)
     with pytest.raises(ToolFailed, match="tuxly-gone"):

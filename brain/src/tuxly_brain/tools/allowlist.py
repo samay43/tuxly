@@ -1,14 +1,16 @@
-"""Loads allowlist.yaml and decides whether a command is on it.
+"""Loads allowlist.yaml and decides whether a command is on it. `run_command` asks before each one.
 
 Nothing is looked for or filtered out: a command runs only if every one of its arguments is
 accounted for by the list.
 """
 
 import re
+import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, lru_cache
 from importlib.resources import files
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -33,16 +35,7 @@ class AllowedCommand:
 
     def _compile(self, usage: str) -> Words:
         """Turn "-u <unit>" into one pattern for each argument."""
-        return tuple(
-            re.compile(
-                "".join(
-                    # Every second part is the name of a placeholder.
-                    f"(?:{self.values[part]})" if index % 2 else re.escape(part)
-                    for index, part in enumerate(PLACEHOLDER.split(word))
-                )
-            )
-            for word in usage.split()
-        )
+        return tuple(_pattern(word, self.values) for word in usage.split())
 
     @cached_property
     def _forms(self) -> list[Words]:
@@ -79,6 +72,18 @@ class AllowedCommand:
         if self.options:
             text += f" (optional: {', '.join(self.options)})"
         return text
+
+
+def _pattern(word: str, values: dict[str, str]) -> re.Pattern[str]:
+    return re.compile(
+        "".join(
+            # Every second part is the name of a placeholder.
+            f"(?:{values[part]})" if index % 2 else re.escape(part)
+            for index, part in enumerate(PLACEHOLDER.split(word))
+        ),
+        # A file name can have a line break in it.
+        re.DOTALL,
+    )
 
 
 def _starts_with(arguments: Sequence[str], words: Words) -> bool:
@@ -122,6 +127,39 @@ def _command(name: str, entry: dict[str, Any], values: dict[str, str]) -> Allowe
     return command
 
 
-ALLOWLIST = parse_allowlist(
-    files(__package__).joinpath("allowlist.yaml").read_text(encoding="utf-8")
-)
+_TEXT = files(__package__).joinpath("allowlist.yaml").read_text(encoding="utf-8")
+ALLOWLIST = parse_allowlist(_TEXT)
+
+
+@lru_cache(maxsize=1)
+def _tool_commands(home: Path) -> list[tuple[Words, bool]]:
+    """The commands of the other tools, and whether the last word can be there more than once."""
+    data = yaml.safe_load(_TEXT)
+    # Some tools use the real folder, if the home folder is a link.
+    folder = "|".join(re.escape(str(path)) for path in (home, home.resolve()))
+    values = {
+        name: pattern.replace("<home>", f"(?:{folder})")
+        for name, pattern in {**data["values"], **data["tools"]["values"]}.items()
+    }
+    return [
+        (
+            tuple(_pattern(word, values) for word in shlex.split(line.removesuffix("..."))),
+            line.endswith("..."),
+        )
+        for line in data["tools"]["commands"]
+    ]
+
+
+def is_listed(argv: Sequence[str]) -> bool:
+    """Is this whole command on the list, either for run_readonly or for another tool?"""
+    command = ALLOWLIST.get(argv[0])
+    if command is not None:
+        before = len(command.before)
+        if tuple(argv[1 : before + 1]) == command.before and command.allows(argv[before + 1 :]):
+            return True
+    for words, repeats in _tool_commands(Path.home()):
+        if repeats:
+            words += words[-1:] * (len(argv) - len(words))
+        if len(words) == len(argv) and _starts_with(argv, words):
+            return True
+    return False

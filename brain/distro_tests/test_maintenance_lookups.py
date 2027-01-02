@@ -6,9 +6,9 @@ import pytest
 from test_changes import _unknown_words
 from test_commands import _breakable, _unnoticed
 from test_package_previews import MANAGERS, NEW
+from unlisted import run_command
 
 from tuxly_brain.tools import ToolFailed, cleanup, kernels, system_packages, updates
-from tuxly_brain.tools.runner import run_command
 from tuxly_brain.tools.system_packages import NothingToDo, as_changes, installed_packages, preview
 
 APP = "org.example.App/x86_64/stable"
