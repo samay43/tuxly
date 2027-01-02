@@ -101,28 +101,22 @@ class SwitchingBackend(Backend):
             asked_about_change = True
             return await approve(change)
 
+        left_out = [LEFT_OUT] if before == "offline_only" else []
+        problem = lost = None
         # Nothing waits between this and counting the answer. So a choice to stay offline is seen
         # here, or the server sees `answering_online` and refuses it.
-        if self._stays_offline():
-            used: ModelUsed = "offline_only"
-            lines = []
-            if self._make_online is not None and load_settings().problem:
-                lines = [UNKNOWN_CHOICE, OFFLINE_ANSWERS]
-            elif before == "online":
-                lines = [ONLY_OFFLINE, OFFLINE_ANSWERS]
-        elif self.online.notice is not None:
-            yield Failed(NOTICE_OPEN)
-            return
-        else:
-            used = "offline"
-            left_out = [LEFT_OUT] if before == "offline_only" else []
+        stays_offline = self._stays_offline()
+        if not stays_offline:
+            if self.online.notice is not None:
+                yield Failed(NOTICE_OPEN)
+                return
             self._online_answers += 1
             try:
-                problem = None
                 if time.monotonic() >= self._check_after:
                     problem = await self._why_unreachable()
-                lines = [problem, OFFLINE_ANSWERS, *left_out] if before != "offline" else []
-                if problem is None:
+                    # Another window or a terminal can have changed it during the check.
+                    stays_offline = self._stays_offline()
+                if problem is None and not stays_offline:
                     back = [ONLINE_AGAIN] if before in ("offline", "offline_only") else []
                     yield ModelChosen("online", " ".join(back + left_out))
                     failed = None
@@ -142,15 +136,24 @@ class SwitchingBackend(Backend):
                     if failed.kind == "offline" and asked_about_change:
                         yield Failed(NOT_REPEATED, "offline")
                         return
-                    if failed.kind == "offline":
-                        problem = await self._why_unreachable()
-                    if problem is None:
+                    if failed.kind == "offline" and not self._stays_offline():
+                        lost = await self._why_unreachable()
+                        stays_offline = self._stays_offline()
+                    if lost is None:
                         yield _with_choice(failed)
                         return
-                    lines = [problem, OFFLINE_ANSWERS_AGAIN]
             finally:
                 self._online_answers -= 1
 
+        used: ModelUsed = "offline_only" if stays_offline else "offline"
+        if lost:
+            lines = [lost, OFFLINE_ANSWERS_AGAIN]
+        elif used == "offline":
+            lines = [problem, OFFLINE_ANSWERS, *left_out] if before != "offline" else []
+        elif self._make_online is not None and load_settings().problem:
+            lines = [UNKNOWN_CHOICE, OFFLINE_ANSWERS]
+        else:
+            lines = [ONLY_OFFLINE, OFFLINE_ANSWERS] if before == "online" else []
         yield ModelChosen(used, " ".join(lines))
         answer = self._offline.ask(question, approve, conversation, report, mode, used)
         async with aclosing(answer) as events:

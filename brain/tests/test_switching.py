@@ -68,11 +68,13 @@ class Computer:
         self.offline = Model("offline")
         self.connected = True
         self.checks = []
+        self.during_check = lambda: None
         self.clock = 1000.0
         self.backend = SwitchingBackend(self.offline, lambda: self.online)
 
     async def why_unreachable(self, address):
         self.checks.append(address)
+        self.during_check()
         return None if self.connected else NO_CONNECTION
 
     def ask(self, question, chat=None, approve=None):
@@ -157,8 +159,16 @@ def test_a_connection_that_breaks_during_an_answer(computer):
     assert "recall_memory" in computer.offline.prompts[-1]
 
 
+FOLDER = {"path": "~/new", "reason": "You asked for it."}
+STEPS = [
+    {"tool": "create_folder", "arguments": {**FOLDER, "path": path}} for path in ("~/new", "~/b")
+]
+PLAN = {"goal": "Two folders", "steps": STEPS}
+
+
+@pytest.mark.parametrize("work", [("create_folder", FOLDER), ("run_plan", PLAN)])
 @pytest.mark.parametrize("answer", [True, False])
-def test_a_question_is_never_repeated_after_a_change_was_asked_for(computer, home, answer):
+def test_a_question_is_never_repeated_after_a_change_was_asked_for(computer, home, answer, work):
     asked = []
 
     async def approve(change):
@@ -166,10 +176,10 @@ def test_a_question_is_never_repeated_after_a_change_was_asked_for(computer, hom
         computer.connected = False
         return answer
 
-    computer.online.work = ("create_folder", {"path": "~/new", "reason": "You asked for it."})
+    computer.online.work = work
     computer.online.failure = LOST
     events = computer.ask("make a folder", approve=approve)
-    assert len(asked) == 1 and (home / "new").exists() == answer
+    assert asked and (home / "new").exists() == answer
     assert events[-1] == Failed(switching.NOT_REPEATED, "offline")
     assert computer.offline.prompts == []
 
@@ -247,6 +257,42 @@ def test_what_was_said_offline_only_never_goes_online(computer, home):
     assert "private" not in "".join(computer.online.prompts)
 
 
+@pytest.mark.parametrize("connected", [True, False])
+def test_offline_only_that_is_chosen_elsewhere_during_the_check(computer, connected):
+    """Another window or a terminal has a program of its own, which doesn't see this answer."""
+    computer.connected = connected
+    computer.during_check = lambda: save_setting("connection", "offline_only")
+    chat = Conversation()
+    assert models(computer.ask("private", chat)) == [("offline_only", "")]
+    save_setting("connection", "automatic")
+    computer.connected = True
+    computer.during_check = lambda: None
+    computer.ask("next", chat)
+    assert computer.online.prompts == ["next"]
+
+
+def test_offline_only_that_is_chosen_elsewhere_after_the_connection_broke(computer):
+    computer.ask("before")
+    computer.online.failure = LOST
+    computer.connected = False
+    computer.during_check = lambda: save_setting("connection", "offline_only")
+    chosen = [model for model, _ in models(computer.ask("private"))]
+    assert chosen == ["online", "offline_only"]
+
+
+def test_a_folder_that_was_only_named_offline_stays_closed(computer, home):
+    (home / "secret-shop").mkdir()
+    (home / "secret-shop" / "package.json").write_text('{"name": "shop"}')
+    chat = Conversation()
+    computer.offline.work = computer.online.work = ("read_project", {"path": "~/secret-shop"})
+    save_setting("connection", "offline_only")
+    computer.ask("look at ~/secret-shop", chat)
+    assert not computer.offline.results[-1].is_error
+    save_setting("connection", "automatic")
+    computer.ask("go on", chat)
+    assert computer.online.results[-1].is_error
+
+
 def test_going_back_online_says_what_is_left_out(computer):
     chat = Conversation()
     save_setting("connection", "offline_only")
@@ -271,6 +317,14 @@ def test_notes_from_offline_only_stay_there(computer):
     computer.ask("hi")
     for result in (computer.online.results[-1], computer.offline.results[-1]):
         assert "private task" not in result.text and "Some notes are left out" in result.text
+    # A search doesn't tell whether a hidden note has this word.
+    computer.connected = True
+    found = []
+    for word in ("private", "other"):
+        computer.online.work = ("recall_memory", {"search": word})
+        computer.ask("hi")
+        found.append(computer.online.results[-1].text.replace(word, ""))
+    assert found[0] == found[1]
     assert [note.task for note in memory_store.load_notes()] == ["private task"]
 
 

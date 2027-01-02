@@ -56,9 +56,9 @@ def recall_memory(search: str = "") -> str:
         search = _line("search", search, MAX_SEARCH)
     notes = memory_store.load_notes(search)
     lines = [format_note(note) for note in notes if memory_store.can_read(note)]
-    left_out = len(lines) < len(notes)
     lines = lines[:MAX_NOTES] or ["None yet."]
-    if left_out:
+    # Whatever the search was, or this would tell whether a word is in one of them.
+    if not all(map(memory_store.can_read, memory_store.load_notes())):
         lines.append(NOT_FOR_THIS_MODEL)
     title = f"Notes that contain {search!r}" if search else "Notes"
     return "\n\n".join(
