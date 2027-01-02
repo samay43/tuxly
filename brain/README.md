@@ -28,7 +28,7 @@ pytest
 - `src/tuxly_brain/chat_events.py`: what a saved event must look like
 - `src/tuxly_brain/chat_history.py`: saves chats while they happen, and tells the model what was said in a reopened one
 - `src/tuxly_brain/tools/`: the tools, the registry that lists them, and Tuxly's memory
-- `src/tuxly_brain/backends/`: the backend interface, the conversation of a chat, and the backends: `agent_sdk.py` (online) and `ollama.py` (offline)
+- `src/tuxly_brain/backends/`: the backend interface, the conversation of a chat, and the backends: `agent_sdk.py` and `claude_api.py` (online), `ollama.py` (offline), and `switching.py`, which chooses between them
 - `src/tuxly_brain/tools/alternatives.yaml`: Linux alternatives to Windows apps, with the rules for adding one
 - `src/tuxly_brain/tools/plans.py`: carries out several changes as one plan
 - `src/tuxly_brain/tools/activity_log.py`: keeps what Tuxly asked to change, and what came of it

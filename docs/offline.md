@@ -21,7 +21,7 @@ If something is missing, Tuxly says what it is and which command helps.
 
 ## Choose the offline model
 
-The online model stays the default. These choose the offline one:
+Without a choice, the online model answers, and the offline one [takes over while there is no connection](#without-a-connection). These keep Tuxly offline:
 
 | | |
 | --- | --- |
@@ -30,7 +30,19 @@ The online model stays the default. These choose the offline one:
 | `TUXLY_OFFLINE_MODEL=<name>` | Another model from Ollama that supports tools |
 | `OLLAMA_HOST=127.0.0.1:<port>` | Another port, if you changed it for Ollama too |
 
-Tuxly never switches between the two by itself. If the online model can't be reached, or the offline one isn't installed, you get a message and nothing is sent anywhere else.
+Then nothing goes to an online model, not even a test whether it can be reached. If the offline model isn't installed, you get a message and nothing is sent anywhere else. There is also a saved choice for this, which the window and the terminal share. The window has no switch for it yet.
+
+### Without a connection
+
+If Tuxly may go online, it looks for each question whether the online model can be reached:
+
+- **No connection:** the offline model answers, and a line in the chat says so. The next question goes online again as soon as that works, also with a line. Tuxly notices a missing connection within about 6 seconds, also if only the Wi-Fi works, or if a hotel's sign-in page answers.
+- **The connection breaks during an answer:** the offline model starts again from your question. But if Tuxly already asked you about a change, it only tells you what happened, because the change could be made twice. Right after an online answer, Tuxly skips the test for a minute, and it can then take longer until it notices.
+- **Another problem,** such as a login that is missing or a limit that is reached: you see the message, and Tuxly doesn't switch.
+
+Tuxly never downloads Ollama or the model by itself, so set them up [before you need them](#set-it-up-while-you-have-internet).
+
+What was said in a chat while Tuxly had to stay offline is left out when the same chat goes online later, and a line says so. The same goes for notes that Tuxly saved in such an answer. Chats from before this was added don't have that mark: if you continue one, all of it is sent.
 
 ## What your computer needs
 
@@ -71,12 +83,12 @@ A file with control words of a model in it, such as `<|im_start|>`, can't be edi
 
 ## What stays on your computer
 
-With the offline model, your questions, the results of all checks, and the answers go only to Ollama on the same computer:
+While Tuxly has to stay offline, your questions, the results of all checks, and the answers go only to Ollama on the same computer:
 
 - Tuxly only connects to loopback addresses, which never leave the computer. It refuses any other address in `OLLAMA_HOST`, and ignores proxy settings.
 - Ollama also offers models that run on its own servers. Tuxly refuses those.
 
-Three things still use the internet if you have it, in both modes:
+Three things still use the internet if you have it, whichever model answers:
 
 - Looking for software sends the search words, or the ID of a well-known app, to Flathub. dnf also downloads package lists when those on your computer are not enough.
 - Looking for updates asks Flathub and any other source of your Flatpaks, and dnf's repositories, for their current lists. This needs no approval, because it only reads public lists. dnf also downloads them again to prepare the card of an update or an installation, before you approve it. For the card of a Flatpak update, Tuxly also asks what the new version of each app may do. The sources see your IP address, as with every update, and can see which apps are asked about, but not your questions. apt's lists are only downloaded after you approve it.
