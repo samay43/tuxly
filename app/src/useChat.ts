@@ -75,6 +75,12 @@ export function useChat(connection: Connection | null, mode: Mode | null) {
       if (wasOpen) clear();
       return { result, cleared: wasOpen };
     },
+    /** These chats were deleted. Returns whether the screen was cleared, because of one of them. */
+    forget(ids: string[]): boolean {
+      const wasOpen = current.forget(ids);
+      if (wasOpen) clear();
+      return wasOpen;
+    },
     clear,
   };
 }

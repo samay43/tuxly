@@ -78,6 +78,7 @@ flowchart TD
 | `GET /chats` | Lists the saved chats, the one with the newest question first |
 | `GET /chats/{id}` | Returns a saved chat |
 | `DELETE /chats/{id}` | Deletes a saved chat |
+| `DELETE /chats` | Deletes all saved chats |
 
 ### System details
 
@@ -268,7 +269,7 @@ A change that has started can't be undone halfway. After a `stop`, there is no `
 
 The brain saves each question with a `chat`, and then every message about it as it is sent to the window. So a reopened chat looks as it did, and the window needs no second way to show one. The file is `~/.local/share/tuxly/chats.db`, apart from the memory, and has the same protection: only the user can read it, and its folder.
 
-`GET /chats` returns `{"chats": [{"id": "...", "title": "...", "updated_at": "..."}]}`, and `GET /chats/{id}` returns the `id`, the `title` and the `turns`. A turn has an `id`, the `question` and the `events`, which are the messages above. If the file can't be used, the status is 503 and `error` says why, in words for the user. `DELETE` answers with a `problem`, which is `null` unless the chat is gone but parts of it can still be in the file.
+`GET /chats` returns `{"chats": [{"id": "...", "title": "...", "updated_at": "..."}]}`, and `GET /chats/{id}` returns the `id`, the `title` and the `turns`. A turn has an `id`, the `question` and the `events`, which are the messages above. If the file can't be used, the status is 503 and `error` says why, in words for the user. `DELETE` answers with a `problem`, which is `null` unless the chat is gone but parts of it can still be in the file. `DELETE /chats` does the same for all chats, and also returns the IDs of the `deleted` ones.
 
 | Saved | Not saved |
 |---|---|
@@ -287,7 +288,11 @@ The brain saves each question with a `chat`, and then every message about it as 
 
 ### Settings
 
-`GET /settings` returns `{"mode": "beginner", "problem": null}`. `mode` is `beginner` or `expert`, and `problem` has a text for the user if the saved one can't be read, and this is only the default. `PATCH` takes `{"mode": "expert"}`. If it can't be saved, the status is 503 and `error` has such a text. The cause itself is only in the log.
+`GET /settings` returns `{"mode": "beginner", "connection": "automatic", "problem": null}`. `PATCH` takes one or more of them, such as `{"connection": "offline_only"}`, and answers with all of them. If it can't be saved, the status is 503 and `error` has a text for the user. The cause itself is only in the log.
+
+- `mode` is `beginner` or `expert`.
+- `connection` is `automatic` or `offline_only`. The model can't change it, and `tuxly memory clear` keeps `offline_only`.
+- `problem` has a text for the user if the saved settings can't be read. Then `mode` is the default and `connection` is `offline_only`, because nobody knows whether something may go online.
 
 The window sends the `mode` it shows with each question, so that a choice counts at once, even if it couldn't be saved. Without a `mode` in the question, the brain uses the saved one, as `tuxly ask` and `tuxly chat` do.
 

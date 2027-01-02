@@ -49,7 +49,12 @@ export class CurrentChat {
   /** `wasOpen` says whether the deleted chat is on screen now. Then a new one is needed. */
   async remove<T>(id: string, work: () => Promise<T>): Promise<{ result: T; wasOpen: boolean }> {
     const result = await work();
-    if (this.wish?.id === id) this.wish = null;
-    return { result, wasOpen: this.id === id };
+    return { result, wasOpen: this.forget([id]) };
+  }
+
+  /** These chats were deleted. Returns whether one of them is on screen now. */
+  forget(ids: string[]): boolean {
+    if (this.wish && ids.includes(this.wish.id)) this.wish = null;
+    return ids.includes(this.id);
   }
 }

@@ -105,6 +105,19 @@ def test_a_deleted_chat_is_gone_from_the_file(store, memory_folder, seed):
     assert {chat["id"] for chat in store.list_chats()} == set(kept)
 
 
+def test_all_chats_can_be_deleted_at_once(store, memory_folder):
+    assert store.delete_all() == ([], None)
+    for number in range(30):
+        save(store, f"chat{number}", f"mark{number}x" * 90, text("marked" * 900))
+    deleted, problem = store.delete_all()
+    assert len(deleted) == 30 and problem is None
+    assert store.list_chats() == []
+    assert files(memory_folder) == ["chats.db"]
+    assert b"mark" not in store.path.read_bytes()
+    save(store, "new")
+    assert len(store.list_chats()) == 1
+
+
 def test_deleting_an_unknown_chat_is_no_error(store):
     save(store, "a")
     assert store.delete_chat("b") is None

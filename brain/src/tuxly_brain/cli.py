@@ -10,7 +10,7 @@ from contextlib import aclosing, suppress
 from . import __version__, activity
 from .backends import Backend, Done, Failed, ToolStarted
 from .backends.conversation import Conversation
-from .settings import current_mode
+from .settings import Settings, load_settings, save_setting
 from .terminal import show_progress, terminal_approval
 
 CHARGE_WARNING = (
@@ -156,7 +156,15 @@ def clear_memory(confirmed: bool) -> int:
         if reply.strip().lower() not in ("y", "yes"):
             print("Nothing was deleted.")
             return 1
+    # Reading them would create the file.
+    before = load_settings() if memory_store.memory_path().exists() else Settings()
     print("Tuxly's memory was deleted." if memory_store.clear() else "There was nothing to delete.")
+    if before.problem:
+        print("If you had chosen to stay offline, choose it again. Tuxly can go online now.")
+    elif before.connection == "offline_only":
+        # Deleting notes must not be what sends the next question to an online model.
+        save_setting("connection", "offline_only")
+        print("Your choice to stay offline was kept.")
     return 0
 
 
@@ -175,10 +183,10 @@ def run_memory(args: argparse.Namespace) -> int:
 
 async def ask(backend: Backend, question: str, conversation: Conversation | None = None) -> int:
     """Print the answer to stdout, and progress to stderr so that it can be piped away."""
-    mode, problem = current_mode()
-    if problem:
-        print(f"warning: using the {mode} mode. {problem}", file=sys.stderr)
-    answer = backend.ask(question, terminal_approval(), conversation, show_progress, mode)
+    settings = load_settings()
+    if settings.problem:
+        print(f"warning: using the {settings.mode} mode. {settings.problem}", file=sys.stderr)
+    answer = backend.ask(question, terminal_approval(), conversation, show_progress, settings.mode)
     async with aclosing(answer) as events:
         async for event in events:
             match event:
