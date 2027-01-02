@@ -1,8 +1,8 @@
 #!/bin/bash
 # Installs the packaged app on a clean Fedora or Ubuntu without Python, and uses its real window.
 #
-# Only for a container that is thrown away afterwards, and that was started with --init. CI runs it with the folder that has the
-# packages, and with one for pictures of the windows.
+# Only for a container that is thrown away afterwards, and that was started with --init. CI runs it
+# with the folder that has the packages, and with one for pictures of the windows.
 set -Eeuo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
