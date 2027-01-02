@@ -403,6 +403,48 @@ pre,
   background: var(--full);
 }
 
+/* The pages that can take the place of the chat */
+
+.page-button {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 13px;
+}
+
+.page-button:hover {
+  border-color: var(--border-strong);
+  background: var(--hover);
+}
+
+/* Empty most of the time, but always there: a live region only announces changes inside it. */
+.page-waiting:not(:empty),
+.page-problem:not(:empty) {
+  padding: 10px 32px;
+  background: var(--notice);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: var(--notice-text);
+}
+
+@media (max-width: 900px) {
+  /* The page scrolls as a whole there, so these stay in view. */
+  .page-waiting:not(:empty) {
+    position: sticky;
+    top: 0;
+    padding-inline: 16px;
+  }
+
+  .page-problem:not(:empty) {
+    position: sticky;
+    bottom: 0;
+    padding-inline: 16px;
+  }
+}
+
 /* Chat */
 
 .chat {
@@ -1713,6 +1755,9 @@ pre,
     padding: 0 6px;
   }
 
+  /* The name is also the title of the window. */
+  .brand-name,
+  .wide-only,
   .status-text-wide {
     position: absolute;
     width: 1px;

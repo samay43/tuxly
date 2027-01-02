@@ -269,7 +269,7 @@ A change that has started can't be undone halfway. After a `stop`, there is no `
 
 The brain saves each question with a `chat`, and then every message about it as it is sent to the window. So a reopened chat looks as it did, and the window needs no second way to show one. The file is `~/.local/share/tuxly/chats.db`, apart from the memory, and has the same protection: only the user can read it, and its folder.
 
-`GET /chats` returns `{"chats": [{"id": "...", "title": "...", "updated_at": "..."}]}`, and `GET /chats/{id}` returns the `id`, the `title` and the `turns`. A turn has an `id`, the `question` and the `events`, which are the messages above. If the file can't be used, the status is 503 and `error` says why, in words for the user. `DELETE` answers with a `problem`, which is `null` unless the chat is gone but parts of it can still be in the file.
+`GET /chats` returns `{"chats": [{"id": "...", "title": "...", "updated_at": "..."}]}`, and `GET /chats/{id}` returns the `id`, the `title` and the `turns`. A turn has an `id`, the `question` and the `events`, which are the messages above. If the file can't be used, the status is 503 and `error` says why, in words for the user. `DELETE` answers with a `problem`, which is `null` unless the chat is gone but parts of it can still be in the file. `DELETE /chats` does the same for all chats.
 
 | Saved | Not saved |
 |---|---|

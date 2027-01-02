@@ -32,6 +32,16 @@ export type ErrorKind = "offline" | "login" | "key" | "internal" | "other";
 /** Who the answers are written for. The tools and the safety rules are the same. */
 export type Mode = "beginner" | "expert";
 
+/** `automatic`: the online model, and the offline one while there is no connection. */
+export type ModelChoice = "automatic" | "offline_only";
+
+export interface SavedSettings {
+  mode: Mode;
+  connection: ModelChoice;
+  /** Set if the saved ones can't be read, so that these are only the defaults. */
+  problem: string | null;
+}
+
 export type Risk = "low" | "medium" | "high";
 
 /** What the user is asked to approve. Another kind gets its own fields here, and its own card. */
@@ -246,19 +256,16 @@ export function fetchSystem(connection: Connection): Promise<SystemInfo> {
   return request(connection, "/system", 20_000);
 }
 
-/** `problem` is set if the saved ones can't be read, so that these are only the defaults. */
-export function fetchSettings(
-  connection: Connection,
-): Promise<{ mode: Mode; problem: string | null }> {
+export function fetchSettings(connection: Connection): Promise<SavedSettings> {
   return request(connection, "/settings", 10_000);
 }
 
 /** Throws if the change couldn't be saved. */
-export async function changeSettings(
+export function changeSettings(
   connection: Connection,
-  change: { mode: Mode },
-): Promise<void> {
-  await request(connection, "/settings", 10_000, "PATCH", change);
+  change: { mode: Mode } | { connection: ModelChoice },
+): Promise<SavedSettings> {
+  return request(connection, "/settings", 10_000, "PATCH", change);
 }
 
 export interface ChatSummary {
@@ -288,6 +295,12 @@ export async function fetchChat(connection: Connection, id: string): Promise<Sav
 export async function deleteChat(connection: Connection, id: string): Promise<string | null> {
   const path = `/chats/${id}`;
   return (await request<{ problem: string | null }>(connection, path, 20_000, "DELETE")).problem;
+}
+
+/** Returns the same as `deleteChat`. */
+export async function deleteAllChats(connection: Connection): Promise<string | null> {
+  return (await request<{ problem: string | null }>(connection, "/chats", 20_000, "DELETE"))
+    .problem;
 }
 
 /** The last changes, newest first. Rejects with a text for the user. */

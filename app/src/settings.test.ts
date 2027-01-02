@@ -3,19 +3,26 @@ import { Settings, type SettingsState, UNKNOWN } from "./settings";
 
 afterEach(() => vi.unstubAllGlobals());
 
-/** A brain that keeps the mode. Its answers wait for `release` if `slow` is set. */
+/** A brain that keeps the settings. Its answers wait for `release` if `slow` is set. */
 function start() {
-  const brain = { mode: "beginner", broken: false, slow: false, saved: [] as string[] };
+  const brain = {
+    mode: "beginner",
+    connection: "automatic",
+    broken: false,
+    slow: false,
+    saved: [] as string[],
+  };
+  const all = () => ({ mode: brain.mode, connection: brain.connection, problem: null });
   let release = () => {};
   vi.stubGlobal("fetch", async (_url: string, { method, body }: RequestInit) => {
-    const answer =
-      method === "GET" ? { mode: brain.mode, problem: null } : { error: "The disk is full." };
+    const answer = method === "GET" ? all() : { error: "The disk is full." };
     if (brain.slow) await new Promise<void>((resolve) => (release = resolve));
     if (method === "GET") return Response.json(answer);
     if (brain.broken) return Response.json(answer, { status: 503 });
-    brain.mode = (JSON.parse(body as string) as { mode: string }).mode;
-    brain.saved.push(brain.mode);
-    return Response.json({ mode: brain.mode, problem: null });
+    const change = JSON.parse(body as string) as { mode?: string; connection?: string };
+    Object.assign(brain, change);
+    brain.saved.push(...Object.values(change));
+    return Response.json(all());
   });
   const shown: SettingsState[] = [UNKNOWN];
   const connection = { host: "127.0.0.1", port: 1, token: "t" };
@@ -27,7 +34,7 @@ test("the saved mode is shown, also when something else changed it", async () =>
   const { brain, settings, now } = start();
   expect(now().mode).toBeNull();
   await settings.refresh();
-  expect(now()).toEqual({ mode: "beginner", problem: null });
+  expect(now()).toEqual({ mode: "beginner", connection: "automatic", problem: null });
   brain.mode = "expert";
   await settings.refresh();
   expect(now().mode).toBe("expert");
@@ -40,7 +47,7 @@ test("a choice shows at once, and the last one is saved last", async () => {
   void settings.choose("beginner");
   await settings.choose("expert");
   expect(brain.saved).toEqual(["expert", "beginner", "expert"]);
-  expect(now()).toEqual({ mode: "expert", problem: null });
+  expect(now()).toEqual({ mode: "expert", connection: "automatic", problem: null });
 });
 
 test("an older answer doesn't undo a choice", async () => {
@@ -66,8 +73,26 @@ test("a choice that couldn't be saved holds, and the user is told", async () => 
   expect(now().problem).toContain("couldn’t be saved. The disk is full.");
   brain.broken = false;
   await settings.choose("expert");
-  expect(now()).toEqual({ mode: "expert", problem: null });
+  expect(now()).toEqual({ mode: "expert", connection: "automatic", problem: null });
   brain.mode = "beginner";
   await settings.refresh();
   expect(now().mode).toBe("beginner");
+});
+
+test("the connection is only shown as changed once it is saved", async () => {
+  const { brain, settings, now } = start();
+  await settings.refresh();
+  const choosing = settings.chooseConnection("offline_only");
+  expect(now().connection).toBe("automatic");
+  await choosing;
+  expect(now()).toEqual({ mode: "beginner", connection: "offline_only", problem: null });
+
+  brain.broken = true;
+  await settings.chooseConnection("automatic");
+  expect(now().connection).toBe("offline_only");
+  expect(now().problem).toBe("The connection couldn’t be changed. The disk is full.");
+  // It was saved, but the answer about it got lost.
+  brain.connection = "automatic";
+  await settings.chooseConnection("automatic");
+  expect(now().connection).toBe("automatic");
 });

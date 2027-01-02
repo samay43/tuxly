@@ -8,6 +8,7 @@ import { Guide } from "./components/Guide";
 import { Header } from "./components/Header";
 import { Launch } from "./components/Launch";
 import { ModeToggle } from "./components/ModeToggle";
+import { SettingsPage } from "./components/SettingsPage";
 import { Sidebar } from "./components/Sidebar";
 import { SystemPanel } from "./components/SystemPanel";
 import { messageOf } from "./settings";
@@ -31,7 +32,7 @@ export function App() {
   const [problem, setProblem] = useState<string | null>(null);
   // Changes with each other chat, which clears the draft and moves the focus to the question box.
   const [chatKey, setChatKey] = useState(0);
-  const [reading, setReading] = useState(false);
+  const [page, setPage] = useState<"chat" | "guide" | "settings">("chat");
   const finishLaunch = useCallback(() => setLaunched(true), []);
   const failed = chat.turns.findLast(({ status }) => status === "failed")?.id;
   const notice = useNotice(connection, failed);
@@ -39,22 +40,22 @@ export function App() {
   if (!launched) return <Launch brain={state} onRetry={restart} onDone={finishLaunch} />;
 
   function newChat() {
-    setReading(false);
+    setPage("chat");
     setProblem(null);
     chat.clear();
     setChatKey((key) => key + 1);
   }
 
   async function openChat(id: string) {
-    // It's there already, maybe behind the guide. Loading it would cut off a running answer.
+    // It's there already, maybe behind another page. Loading it would cut off a running answer.
     if (id === chat.id) {
-      setReading(false);
+      setPage("chat");
       return;
     }
     setProblem(null);
     try {
       if (!(await chat.open(id))) return;
-      setReading(false);
+      setPage("chat");
       setChatKey((key) => key + 1);
     } catch (error) {
       setProblem(`The chat couldn’t be opened. ${messageOf(error)}`);
@@ -73,18 +74,49 @@ export function App() {
     }
   }
 
+  async function clearHistory() {
+    setProblem(null);
+    try {
+      const { result, cleared } = await chat.removeAll(history.clear);
+      if (cleared) setChatKey((key) => key + 1);
+      if (result) setProblem(result);
+    } catch (error) {
+      setProblem(`The history couldn’t be cleared. ${messageOf(error)}`);
+    }
+  }
+
+  function pageButton(name: "guide" | "settings", label: string) {
+    return (
+      <button
+        type="button"
+        className="page-button"
+        onClick={() => setPage(page === name ? "chat" : name)}
+      >
+        {page === name ? (
+          <>
+            <span className="wide-only">Back to </span>Chat
+          </>
+        ) : (
+          label
+        )}
+      </button>
+    );
+  }
+
+  const waiting = openApproval(last) !== undefined;
+
   return (
     <div className="app">
       <Header status={state.status}>
-        <button type="button" className="guide-button" onClick={() => setReading(!reading)}>
-          {reading ? "Back to Chat" : "Guide"}
-        </button>
+        {pageButton("guide", "Guide")}
+        {pageButton("settings", "Settings")}
         <ModeToggle mode={settings.mode} onChoose={settings.chooseMode} />
       </Header>
       <div className="panels">
         <Sidebar
           chats={history.chats}
-          problem={problem ?? settings.problem ?? history.problem}
+          // The settings page shows it too, and in a small window this is far away from there.
+          problem={page === "settings" ? null : (problem ?? settings.problem ?? history.problem)}
           current={chat.id}
           answering={chat.answering}
           connected={connection !== null}
@@ -93,12 +125,26 @@ export function App() {
           onDelete={(id) => void deleteChat(id)}
         />
         {/* Hidden and not removed, so that a draft and the open page are still there later. */}
-        <Activity mode={reading ? "hidden" : "visible"}>
+        <Activity mode={page === "chat" ? "visible" : "hidden"}>
           <Chat key={chatKey} chat={chat} brain={state} notice={notice} onRestart={restart} />
         </Activity>
-        <Activity mode={reading ? "visible" : "hidden"}>
-          <Guide waiting={openApproval(chat.turns.at(-1)) !== undefined} />
+        <Activity mode={page === "guide" ? "visible" : "hidden"}>
+          <Guide waiting={waiting} />
         </Activity>
+        {page === "settings" && (
+          <SettingsPage
+            mode={settings.mode}
+            onChooseMode={settings.chooseMode}
+            connection={settings.connection}
+            onChooseConnection={settings.chooseConnection}
+            problem={[settings.problem, problem ?? history.problem].filter(Boolean).join(" ")}
+            waiting={waiting}
+            count={history.chats?.length ?? null}
+            connected={connection !== null}
+            answering={chat.answering}
+            onClear={clearHistory}
+          />
+        )}
         <aside className="side side-right" aria-label="System and activity">
           <SystemPanel connection={connection} />
           <ActivityPanel turns={chat.turns} />

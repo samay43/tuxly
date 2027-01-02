@@ -1,4 +1,10 @@
-import { changeSettings, type Connection, fetchSettings, type Mode } from "./brain";
+import {
+  changeSettings,
+  type Connection,
+  fetchSettings,
+  type Mode,
+  type ModelChoice,
+} from "./brain";
 
 export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -7,11 +13,12 @@ export function messageOf(error: unknown): string {
 export interface SettingsState {
   /** Null until it was read. The brain then uses the saved one. */
   mode: Mode | null;
+  connection: ModelChoice | null;
   /** What went wrong when the settings were read or saved. */
   problem: string | null;
 }
 
-export const UNKNOWN: SettingsState = { mode: null, problem: null };
+export const UNKNOWN: SettingsState = { mode: null, connection: null, problem: null };
 
 /**
  * Keeps what the window shows in step with what the brain has saved. What the user just chose is
@@ -55,6 +62,21 @@ export class Settings {
         this.unsaved = true;
         const problem = `Your choice counts for now, but couldn’t be saved. ${messageOf(error)}`;
         this.update({ ...this.state, problem });
+      }
+    });
+  }
+
+  /** Shows only what is saved, because the brain decides by that whether anything goes online. */
+  chooseConnection(connection: ModelChoice): Promise<void> {
+    return this.enqueue(async () => {
+      try {
+        const saved = await changeSettings(this.connection, { connection });
+        this.update({ ...this.state, connection: saved.connection, problem: null });
+      } catch (error) {
+        // Without an answer, nobody knows whether it was saved.
+        const saved = await fetchSettings(this.connection).catch(() => this.state);
+        const problem = `The connection couldn’t be changed. ${messageOf(error)}`;
+        this.update({ ...this.state, connection: saved.connection, problem });
       }
     });
   }

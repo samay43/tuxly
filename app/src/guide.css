@@ -1,15 +1,5 @@
 /* The guide. It uses the frame of the chat and the look of an answer. */
 
-.guide-button {
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--card);
-  font-size: 13px;
-}
-
-.guide-button:hover,
 .guide-pages button:hover {
   border-color: var(--border-strong);
   background: var(--hover);
@@ -84,30 +74,4 @@
   margin-bottom: 2px;
   font-size: 12px;
   color: var(--text-faint);
-}
-
-/* Empty most of the time, but always there: a live region only announces changes inside it. */
-.guide-waiting:not(:empty),
-.guide-problem:not(:empty) {
-  padding: 10px 32px;
-  background: var(--notice);
-  font-size: 14px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  color: var(--notice-text);
-}
-
-@media (max-width: 900px) {
-  /* The page scrolls as a whole there, so these stay in view. */
-  .guide-waiting:not(:empty) {
-    position: sticky;
-    top: 0;
-    padding-inline: 16px;
-  }
-
-  .guide-problem:not(:empty) {
-    position: sticky;
-    bottom: 0;
-    padding-inline: 16px;
-  }
 }
