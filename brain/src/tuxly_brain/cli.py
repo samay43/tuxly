@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from contextlib import aclosing, suppress
 
 from . import __version__, activity
-from .backends import Backend, Done, Failed, ToolStarted
+from .backends import Backend, Done, Failed, ModelChosen, ToolStarted
 from .backends.conversation import Conversation
 from .settings import Settings, load_settings, save_setting
 from .terminal import show_progress, terminal_approval
@@ -45,32 +45,42 @@ def _offline_by_default() -> bool:
     raise ValueError(f"{OFFLINE_VARIABLE} must be 1 or 0, not {value!r}")
 
 
-def create_backend(offline: bool) -> Backend:
-    """The one place that chooses the model. It never changes by itself while Tuxly runs."""
+def create_backend(offline: bool, window: bool) -> Backend:
+    """The one place that knows all models. Which one answers is decided for each question."""
     # Imported late so that --help and usage errors stay fast, and so that the code for the online
-    # model is not even loaded for the offline one.
+    # model is not even loaded while Tuxly stays offline.
     from .backends.claude_key import key_from_file, take_key
+    from .backends.ollama import OllamaBackend
+    from .backends.switching import SwitchingBackend
 
     # Also for the offline model, which has no use for it.
     key = take_key()
-    if offline:
-        from .backends.ollama import OllamaBackend
 
-        backend = OllamaBackend()
-        print(OFFLINE_NOTE.format(model=backend.model), file=sys.stderr)
-        return backend
-    if not key:
-        key, warning = key_from_file()
+    def online() -> Backend:
+        api_key, warning = (key, None) if key else key_from_file()
         if warning:
             print(f"Warning: {warning}", file=sys.stderr)
-    if key:
+        if not api_key:
+            from .backends.agent_sdk import AgentSdkBackend
+
+            return AgentSdkBackend()
         from .backends.claude_api import ClaudeApiBackend
 
         print(CHARGE_WARNING, file=sys.stderr)
-        return ClaudeApiBackend(key)
-    from .backends.agent_sdk import AgentSdkBackend
+        backend = ClaudeApiBackend(api_key)
+        if not window:
+            # It was just said in the terminal. The window has to show it, and ask.
+            backend.notice = None
+        return backend
 
-    return AgentSdkBackend()
+    local = OllamaBackend()
+    if offline or load_settings().connection == "offline_only":
+        print(OFFLINE_NOTE.format(model=local.model), file=sys.stderr)
+        return SwitchingBackend(local, None if offline else online)
+    backend = SwitchingBackend(local, online)
+    # Now, because the cost has to be said before the first question is typed.
+    _ = backend.online
+    return backend
 
 
 def _question(text: str) -> str:
@@ -190,6 +200,9 @@ async def ask(backend: Backend, question: str, conversation: Conversation | None
     async with aclosing(answer) as events:
         async for event in events:
             match event:
+                case ModelChosen(text=text):
+                    if text:
+                        print(text, file=sys.stderr, flush=True)
                 case ToolStarted(label=label):
                     print(f"→ {label}", file=sys.stderr, flush=True)
                 case Done(answer):
@@ -242,10 +255,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(str(error))
 
     try:
-        backend = create_backend(offline)
-        if args.command in ("ask", "chat"):
-            # It was just said in the terminal. The window has to show it, and ask.
-            backend.notice = None
+        backend = create_backend(offline, window=args.command == "serve")
         if args.command == "ask":
             return asyncio.run(ask(backend, args.question))
         if args.command == "chat":

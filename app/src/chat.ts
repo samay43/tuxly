@@ -77,6 +77,8 @@ export function commandOf(tool: ToolRun): string | null {
 export interface Turn {
   id: number;
   question: string;
+  /** Why another model answers than before, if that is so. */
+  modelNote?: string;
   /** What was said before the first request, which is shown above its card. */
   before: string;
   text: string;
@@ -211,10 +213,12 @@ function cutOffPlan(
 }
 
 /** Tools that never reported an end were cut off along with the answer. */
+function stopRunning(tools: ToolRun[]): ToolRun[] {
+  return tools.map((tool) => (tool.status === "running" ? { ...tool, status: "stopped" } : tool));
+}
+
 function end(turn: Turn, status: "done" | "failed" | "stopped", lost = false): Turn {
-  const tools = turn.tools.map((tool) =>
-    tool.status === "running" ? { ...tool, status: "stopped" as const } : tool,
-  );
+  const tools = stopRunning(turn.tools);
   const changes = turn.approvals.map((approval) =>
     approval.request.kind === "plan"
       ? approval
@@ -254,8 +258,8 @@ function applyEvent(turn: Turn, event: BrainEvent): Turn {
     case "not_saved":
       return { ...turn, notSaved: event.message };
     case "model":
-      // The header shows it.
-      return turn;
+      // If the connection was lost, the offline model starts from the beginning.
+      return { ...turn, modelNote: event.text, text: "", tools: stopRunning(turn.tools) };
     case "text":
       return { ...turn, text: turn.text + event.text };
     case "tool_start": {

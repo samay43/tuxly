@@ -10,8 +10,9 @@ from typing import Any, ClassVar, Literal
 
 from ..prompts import DEFAULT_MODE, Mode, load_system_prompt
 from ..tools import TOOLS, Approve, ChangeTool, Label, Report, ToolResult, use_tool
+from ..tools.memory_store import notes_stay_offline
 from ..tools.named_folders import messages_of_the_person
-from .conversation import MAX_HISTORY, Conversation, Turn, Usage
+from .conversation import MAX_HISTORY, Conversation, ModelUsed, Turn, Usage
 
 # Why there is no answer: the model can't be reached, the user has to log in, their API key doesn't
 # work, something is wrong inside Tuxly, or anything else.
@@ -35,6 +36,18 @@ class BackendError(Exception):
     def __init__(self, message: str, kind: ErrorKind = "other") -> None:
         super().__init__(message)
         self.kind: ErrorKind = kind
+
+
+@dataclass(frozen=True)
+class ModelChosen:
+    """Which model answers now. What came before it in this answer doesn't count any more.
+
+    `text` is for the user, and is empty if there is nothing to say about it.
+    """
+
+    type: ClassVar[str] = "model"
+    model: ModelUsed
+    text: str
 
 
 @dataclass(frozen=True)
@@ -105,7 +118,7 @@ class Notice:
     id: str = field(default_factory=lambda: secrets.token_urlsafe(16))
 
 
-Event = TextChunk | ToolStarted | ToolEnded | Done | Failed
+Event = ModelChosen | TextChunk | ToolStarted | ToolEnded | Done | Failed
 
 
 def event_to_dict(event: Event) -> dict[str, Any]:
@@ -173,7 +186,10 @@ def _remembering(
         try:
             async with alone:
                 started = True
-                with messages_of_the_person(messages):
+                with (
+                    messages_of_the_person(messages),
+                    notes_stay_offline(turn.used == "offline_only"),
+                ):
                     result = await use_tool(name, arguments, approve, report)
             files_read.extend(result.files_read)
             turn.record(name, arguments, result)
@@ -195,11 +211,19 @@ class Backend(ABC):
     # Until this is None, no question gets to the model. It is never stored, so the user is told
     # again after each start, and with that also whenever the key or the model is another one.
     notice: Notice | None = None
+    # Where an online model is, to find out whether it can be reached.
+    address: str | None = None
+    # While this is true, the user can't be promised that nothing goes online.
+    answering_online = False
 
     def confirm(self, notice_id: str) -> None:
         """The user has understood the notice with this ID."""
         if self.notice is not None and self.notice.id == notice_id:
             self.notice = None
+
+    async def model_in_use(self) -> ModelUsed:
+        """What would answer a question now. Can take some seconds to find out."""
+        return "online"
 
     def history_limit(self, question: str) -> int:
         """How many characters of the earlier conversation fit in front of this question."""
@@ -216,6 +240,7 @@ class Backend(ABC):
         conversation: Conversation | None = None,
         report: Report | None = None,
         mode: Mode = DEFAULT_MODE,
+        used: ModelUsed = "online",
     ) -> AsyncGenerator[Event, None]:
         """Yield events as they happen. The last one is always either Done or Failed.
 
@@ -223,16 +248,17 @@ class Backend(ABC):
         With `conversation`, the model sees what was said before, and this is added to it.
         `report` hears how each approved change ended, and about each step of a plan. These aren't
         events, because a step has to be shown before the question about it, and events can arrive
-        after that. `mode` only changes how the answer is written.
+        after that. `mode` only changes how the answer is written. `used` decides which earlier
+        messages and notes this model may see, and who may see this one later.
         """
         if self.notice is not None:
             yield Failed(NOTICE_OPEN)
             return
         if conversation is None:
-            turn, prompt = Turn(question), question
+            turn, prompt = Turn(question, used=used), question
         else:
-            turn, prompt = conversation.start_turn(question, self.history_limit(question))
-        turns = [turn] if conversation is None else conversation.turns
+            turn, prompt = conversation.start_turn(question, self.history_limit(question), used)
+        turns = [turn] if conversation is None else conversation.known_to(used)
         files_read: list[str] = []
         request = Request(
             prompt=prompt,

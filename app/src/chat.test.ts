@@ -282,6 +282,19 @@ test("without a saved end, a reopened chat never says that nothing was changed",
   expect(stopped.steps?.map(({ status }) => status)).toEqual(["not_run", "not_run"]);
 });
 
+test("another model starts the answer again, and says why", () => {
+  const note = "The offline model answers.";
+  const turn = play(
+    { type: "model", model: "online", text: "" },
+    { type: "text", text: "Half an ans" },
+    { type: "tool_start", id: "1", name: "services", label: "checking", makes_changes: false },
+    { type: "model", model: "offline", text: note },
+    { type: "text", text: "All " },
+  );
+  expect(turn).toMatchObject({ status: "answering", modelNote: note, text: "All " });
+  expect(turn.tools.map(({ status }) => status)).toEqual(["stopped"]);
+});
+
 test("a problem with saving is kept apart from the answer", () => {
   const turn = play({ type: "saved" }, { type: "not_saved", message: "Disk full." }, {
     type: "done",

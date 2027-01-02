@@ -79,6 +79,11 @@ export function TurnView({ turn, onDecide, onRetry }: TurnViewProps) {
   return (
     <article className="turn">
       <p className="question">{turn.question}</p>
+      {turn.modelNote && (
+        <p className="fine-print" role="status">
+          {turn.modelNote}
+        </p>
+      )}
       {turn.tools.length > 0 && (
         <ul className="tools" aria-live="polite">
           {turn.tools.map((tool) => (

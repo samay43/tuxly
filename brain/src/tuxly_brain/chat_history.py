@@ -124,7 +124,7 @@ class Recording:
                 return
             self._turn = self._state.last_turn = turn
             # Here and not after waiting, which a stop would cut off.
-            self._state.conversation.turns += [recall(turn) for turn in others]
+            self._state.conversation.turns += filter(None, map(recall, others))
 
         await _finished(self._worker.submit(start))
 
@@ -230,12 +230,15 @@ def _readable(turn: SavedTurn) -> SavedTurn:
     return replace(turn, events=readable(turn.events))
 
 
-def recall(saved: SavedTurn) -> Turn:
+def recall(saved: SavedTurn) -> Turn | None:
     """What the model is told about a turn of a reopened chat.
 
-    It has less than during the chat, because the results of the tools are not saved.
+    It has less than during the chat, because the results of the tools are not saved. None if it
+    ended before it was saved which model it is for: then it may have been meant to stay offline.
     """
     saved = _readable(saved)
+    if {event["type"] for event in saved.events} <= {"error", "stopped"}:
+        return None
     turn = Turn(saved.question)
     ended = any(event["type"] in ENDS for event in saved.events)
     of_type: dict[str, dict[str, dict[str, Any]]] = {"approval_end": {}, "approval_result": {}}
@@ -244,6 +247,8 @@ def recall(saved: SavedTurn) -> Turn:
             of_type[event["type"]][event["id"]] = event
     for event in saved.events:
         match event:
+            case {"type": "model"}:
+                turn.used = event["model"]
             case {"type": "tool_end", "makes_changes": False}:
                 failed = " It didn't work." if event["is_error"] else ""
                 text = f"{event['label']}.{failed} {NOT_SAVED}"

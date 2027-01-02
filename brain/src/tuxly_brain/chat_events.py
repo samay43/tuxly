@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from typing import Any, get_args
 
 from .backends.base import ErrorKind
+from .backends.conversation import ModelUsed
 from .tools.base import Risk
 
 NUMBER = int | float
@@ -34,6 +35,7 @@ PLANNED_STEP = {
 }
 TOOL = {"id": str, "name": str, "label": str, "makes_changes": bool}
 EVENTS: dict[str, dict[str, Any]] = {
+    "model": {"model": set(get_args(ModelUsed)), "text": str},
     "text": {"text": str},
     "tool_start": TOOL,
     "tool_end": {**TOOL, "duration_ms": NUMBER, "is_error": bool},

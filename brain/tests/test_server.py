@@ -443,6 +443,16 @@ def test_settings_need_the_token(client):
     assert client.get("/settings", headers=AUTH).json()["mode"] == "beginner"
 
 
+def test_offline_only_has_to_wait_for_an_online_answer(client, backend):
+    backend.answering_online = True
+    change = {"mode": "expert", "connection": "offline_only"}
+    response = client.patch("/settings", headers=AUTH, json=change)
+    assert (response.status_code, response.json()) == (409, {"error": server.STILL_ONLINE})
+    assert client.get("/settings", headers=AUTH).json()["mode"] == "beginner"
+    change["connection"] = "automatic"
+    assert client.patch("/settings", headers=AUTH, json=change).status_code == 200
+
+
 def test_a_damaged_memory_does_not_stop_answers(client, backend, memory_folder):
     memory_folder.mkdir(parents=True, exist_ok=True)
     (memory_folder / "memory.db").write_text("not a database " * 100)

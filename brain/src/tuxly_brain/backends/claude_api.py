@@ -184,6 +184,7 @@ class ClaudeApiBackend(Backend):
 
     def __init__(self, key: str) -> None:
         self._key = key
+        self.address = ADDRESS
         self.model = os.environ.get(MODEL_VARIABLE, "").strip() or DEFAULT_MODEL
         # In case the key was put into the wrong variable.
         self.notice = _notice(redact(self.model.replace(key, HIDDEN)))

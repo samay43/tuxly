@@ -46,7 +46,7 @@ flowchart TD
 
 **App alternatives.** `alternatives.yaml` is a reviewed list of common Windows apps and what to use instead on Linux, with the exact IDs on Flathub, in Fedora and in Ubuntu. The rules for an entry are at its top. A list, because a model can remember a name that is wrong or belongs to other software. The `find_alternative` tool only reads it, and says so when an app is not listed. It installs nothing: the model uses `system_packages` or `flatpak_app` with the ID from the list, and those ask first.
 
-**Model backends.** Ollama runs a local model with no internet. The Claude backends provide a stronger model when the machine is online. The user chooses with `--offline` or `TUXLY_OFFLINE=1` when Tuxly starts, and `create_backend` in `cli.py` is the only place that decides. Tuxly never changes to another model by itself. [Offline use](offline.md) says how the offline model was chosen.
+**Model backends.** Ollama runs a local model with no internet. The Claude backends provide a stronger model when the machine is online. `create_backend` in `cli.py` knows them all, and [`switching.py`](#online-or-offline) chooses for each question. [Offline use](offline.md) says how the offline model was chosen.
 
 **Memory.** Tuxly's own SQLite file, `~/.local/share/tuxly/memory.db`, readable only by the user. It holds a profile of the computer, notes about past problems, and preferences. The model reads and adds to it through tools, but can't delete anything. The profile only has facts that rarely change, and is checked again after a distribution upgrade or 30 days. Current state is never remembered.
 
@@ -162,6 +162,7 @@ The brain sends:
 |---|---|---|
 | `saved` | | The question is saved. Only for questions with a `chat`. |
 | `not_saved` | `message` | Something of this answer couldn't be saved. The message says why. The answer goes on. |
+| `model` | `model`, `text` | Which model answers from here on: `online`, `offline` while there is no connection, or `offline_only` while nothing may go online. It comes first, and a second time if the offline model has to start again. What came before it then doesn't count. `text` is for the user, and empty if there is nothing to say. |
 | `text` | `text` | The next piece of text |
 | `tool_start` | `id`, `name`, `label`, `makes_changes` | A tool was requested. `label` is meant for people, such as "checking disk usage". `makes_changes` is true for a tool that can change something, and so has to ask. |
 | `tool_end` | `id`, `name`, `label`, `duration_ms`, `is_error`, `makes_changes` | The tool with the same `id` has finished. `label` now says what was done, such as "checked disk usage". If `is_error` is true, it still says what the tool was trying to do. |
@@ -279,7 +280,7 @@ The brain saves each question with a `chat`, and then every message about it as 
 
 - **Secrets** are hidden in everything before it is saved, also in the details of a card. These have the lines of a config file that change, as the card showed them.
 - **Only a record.** A decision needs the ID of an open request, and nothing in a saved chat is open. A turn without a `done`, `error` or `stopped` was cut off, or is still being answered in another window. The window then says that it doesn't know what came of a request, instead of that nothing was changed.
-- **Going on with a chat.** The model gets the questions, the answers, which tools ran and what was decided, within the [usual limits](#the-parts). It is told that the results of the tools are missing, so that it checks again. If Tuxly added a note to an answer, such as that results were cut to fit the offline model, the saved `done` also has `own_words`, without the note. Only those are given to a model as its own words.
+- **Going on with a chat.** The model gets the questions, the answers, which tools ran and what was decided, within the [usual limits](#the-parts). It is told that the results of the tools are missing, so that it checks again. If Tuxly added a note to an answer, such as that results were cut to fit the offline model, the saved `done` also has `own_words`, without the note. Only those are given to a model as its own words. A question that ended before it was saved which model it is for is left out.
 - **Deleting** removes the rows and then writes the whole file again (`VACUUM`). SQLite's `secure_delete` alone is not enough: when it moves rows, parts of old ones can stay. If the file can't be written again, because the disk is full or another window is reading, Tuxly tries again when it deletes another chat and at its next start. What a disk or a backup keeps of old versions of a file is out of reach.
 - **Several windows.** Each has its own brain, and they share the file. Before each question, the brain adds what was said in the same chat elsewhere. A chat that was deleted doesn't come back: an answer that is still running isn't saved any more, and the next question in it is refused. For that, the window sends `"saved": true` with a question in a chat that was saved before.
 - **Problems with saving never stop an answer.** Everything is written by a thread of its own. After the first problem, such as a full disk, nothing more of that answer is saved, so that it is cut off and not missing something in the middle. The same goes for reading: an event that can't be read cuts its turn off. There is one exception. If the window shows earlier messages that the brain doesn't have and can't read, for example because the file is locked, it doesn't answer. The model would not know what the question is about, so the window asks the user to try again or to start a new chat.
@@ -288,10 +289,10 @@ The brain saves each question with a `chat`, and then every message about it as 
 
 ### Settings
 
-`GET /settings` returns `{"mode": "beginner", "connection": "automatic", "problem": null}`. `PATCH` takes one or more of them, such as `{"connection": "offline_only"}`, and answers with all of them. If it can't be saved, the status is 503 and `error` has a text for the user. The cause itself is only in the log.
+`GET /settings` returns `{"mode": "beginner", "connection": "automatic", "problem": null}`. `PATCH` takes one or more of them, such as `{"connection": "offline_only"}`, and answers with all of them. If it can't be saved, the status is 503 and `error` has a text for the user. It is 409 if `offline_only` is chosen while the online model is still answering. The cause itself is only in the log.
 
 - `mode` is `beginner` or `expert`.
-- `connection` is `automatic` or `offline_only`. The model can't change it, and `tuxly memory clear` keeps `offline_only`.
+- `connection` is [`automatic` or `offline_only`](#online-or-offline). The model can't change it, and `tuxly memory clear` keeps `offline_only`.
 - `problem` has a text for the user if the saved settings can't be read. Then `mode` is the default and `connection` is `offline_only`, because nobody knows whether something may go online.
 
 The window sends the `mode` it shows with each question, so that a choice counts at once, even if it couldn't be saved. Without a `mode` in the question, the brain uses the saved one, as `tuxly ask` and `tuxly chat` do.
@@ -306,9 +307,23 @@ The mode chooses the last part of the instructions, `beginner.md` or `expert.md`
 
 Other programs running as the same user are not kept out, because they could read the token from the process that started the server.
 
+## Online or offline
+
+`SwitchingBackend` in `backends/switching.py` has an offline and an online backend, and decides when a question comes. Nothing runs in between.
+
+**Offline only.** With `--offline`, `TUXLY_OFFLINE=1` or the setting `offline_only`, and if the settings can't be read, the online backend isn't created, its code isn't loaded, and nothing is tested. `test_offline_only_never_reaches_for_an_online_model` watches every connection, name lookup and program that Tuxly starts.
+
+**Automatic.** The online backend is always the same one: an API key if there is one, or else the Claude login. The [notice](#what-the-user-has-to-know-first) has to be confirmed first, even without a connection.
+
+- **Before a question,** `connection.py` sends a `HEAD` request to the address that the backend uses, through the same proxy. It has no key and nothing about the user or the question. Any answer with a valid certificate will do. It gives up after 6 seconds, and looking up the name is part of that. For a minute after an online answer it is skipped.
+- **During an answer,** a backend reports `offline` if the model couldn't be reached: the SDK with `terminal_reason: "api_error"` and no HTTP status, the API with an `APIConnectionError` or a reply without an end. Then the test decides. If it fails too, the offline model gets the question, and in a chat also what was already found out. Otherwise the error stays visible.
+- **Never twice.** Once a change or a plan was requested, the question isn't repeated.
+
+**What stays here.** Each turn of a chat has the `model` that answered, also when it is saved. Turns with `offline_only` are only given to a model that is `offline_only` too. `offline` is not enough, because that answer can go online with the next question. Notes work the same way: the table `offline_notes` has those that `recall_memory` leaves out otherwise. Preferences and the profile of the computer have no such mark.
+
 ## The backend for an API key
 
-Without `--offline`, `create_backend` uses the user's own API key if there is one, and the Claude login if not. For the key, `backends/claude_api.py` uses the official `anthropic` package and runs the conversation with the tools itself, because each change waits for the user:
+`create_backend` uses the user's own API key if there is one, and the Claude login if not. For the key, `backends/claude_api.py` uses the official `anthropic` package and runs the conversation with the tools itself, because each change waits for the user:
 
 - **The key** comes from `ANTHROPIC_API_KEY`, or else from `.env` in Tuxly's own folder. A `.env` in the folder where Tuxly was started is not read, because it could belong to someone else. The key is taken out of the environment when Tuxly starts, also for the offline model. No command, installer or root helper gets a variable that starts with `ANTHROPIC_` or `CLAUDE_`, whatever model answers. What Linux shows in `/proc/<pid>/environ` can't be changed, though: there, other programs of the same user can still read a key that was set in the environment. A key in `.env` isn't in there. Tuxly warns in the terminal if the permissions of `.env` let other users in, or if it can't be read. It is always sent to `api.anthropic.com`, whatever `ANTHROPIC_BASE_URL` says, and removed from error messages.
 - **Unfinished replies.** A tool only runs if the model really finished its request for it. If a reply was cut off or stopped by a safety check, nothing in it runs and the user gets an error.
