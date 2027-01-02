@@ -120,7 +120,8 @@ A detail that can't be read is `null`. `used_percent` is the number `df` shows. 
 | `result` | What the tool reported. `nothing_done` is true if a failed change certainly changed nothing. |
 | `stopped` | The answer was stopped while the change was being made |
 | `confirmed`, `found` | What a check afterwards came to, or `null` without one, and what it found |
-| `undo` | For a step: how to undo it |
+| `undo` | How to undo it, if Tuxly knows that |
+| `can_undo` | Whether Tuxly can undo it itself, see [Undoing a change](#undoing-a-change) |
 | `old_version` | Where the backup of an edited file is |
 | `asked_at`, `decided_at`, `ended_at` | Times in UTC, or `null` |
 | `step`, `steps` | The number of a step, and the steps of a plan |
@@ -185,6 +186,8 @@ The brain sends:
 
 Each accepted question ends with exactly one `done`, `error` or `stopped`. A connection answers one question at a time.
 
+With `undo`, the `id` of an entry in [the activity log](#recent-activity), no model is asked. Tuxly asks the user about [undoing that change](#undoing-a-change), and the answer is what came of it. `question` is then only what the chat shows. While any answer is being written, also in another chat, an undo is rejected.
+
 `chat` is an ID that the window makes up, with up to 64 letters, digits and dashes. The window opens a new connection for each question, so the ID is what connects them. **New Chat** simply uses a new ID. Without `chat`, the questions on one connection form a conversation that isn't saved.
 
 The model sometimes says something before it uses a tool, such as "Let me check". That arrives as `text` too. `answer` in `done` leaves it out, so use that as the final version.
@@ -214,11 +217,12 @@ A `change` has:
 | `needs_root` | Whether the system may ask for the password |
 | `reason` | Why the model wants it. The only text here that comes from the model. |
 | `details` | What exactly changes, such as the packages or the lines of a file. Can be empty. |
+| `undo` | How to undo it, or that it isn't possible. Empty if Tuxly doesn't know, and for a step, because the plan has said it. |
 | `only_reads` | Whether it changes nothing, and is only asked because the system then wants the password. The window then doesn't call it a change. |
 | `step` | Only for a step of a plan: the `id` of the request for that `plan`, the `number` of the step, the `total`, and the `difference` from what the plan showed, which can be empty |
 
 ```text
-← {"type": "approval", "id": "q0v3...", "timeout_s": 600, "kind": "change", "command": "dnf -y install vlc", "explanation": "Installs vlc from the repositories set up on this computer. Everything is from Fedora Linux's own repositories.", "risk": "low", "needs_root": true, "reason": "You asked for a video player.", "details": "...", "only_reads": false}
+← {"type": "approval", "id": "q0v3...", "timeout_s": 600, "kind": "change", "command": "dnf -y install vlc", "explanation": "Installs vlc from the repositories set up on this computer. Everything is from Fedora Linux's own repositories.", "risk": "low", "needs_root": true, "reason": "You asked for a video player.", "details": "...", "undo": "run `sudo dnf remove vlc`. What comes with it can stay", "only_reads": false}
 → {"type": "decision", "id": "q0v3...", "approved": true}
 ← {"type": "approval_end", "id": "q0v3...", "outcome": "approved"}
 ← {"type": "approval_result", "id": "q0v3...", "outcome": "done", "text": "Complete!"}
@@ -501,7 +505,7 @@ What to undo comes from comparing before and after, so it also covers a step tha
 
 Not everything can be undone with a command. For system packages, the text also names other packages that were installed or updated, but Tuxly has no command to bring back an older version of them.
 
-**Backups first.** A change that could keep the computer from starting is only allowed in a plan if Tuxly can make a backup first. For `/etc/default/grub`, Tuxly copies the file to its own folder and compares the copy before the root helper is asked for anything. If that fails, the step is not made. The helper then makes its own backup too, and that is the one to put back: only root can change it, while other programs of the user could change Tuxly's copy, and the boot menu tools run this file as root. Packages can't be backed up. So removing something that the system depends on, such as the kernel, the boot loader or the C library, can't be part of a plan, and neither can an installation that removes other packages. Removing old kernels can, because the running one and another one stay. Updates can too, unless they remove something that the system depends on. Tuxly has no tools that change disks or partitions.
+**Backups first.** A change that could keep the computer from starting is only allowed in a plan if Tuxly can make a backup first. For `/etc/default/grub`, Tuxly copies the file to its own folder and compares the copy before the root helper is asked for anything. If that fails, the step is not made. The helper then makes its own backup too, and that is the one that [an undo](#undoing-a-change) puts back: only root can change it, while other programs of the user could change Tuxly's copy, and the boot menu tools run this file as root. Packages can't be backed up. So removing something that the system depends on, such as the kernel, the boot loader or the C library, can't be part of a plan, and neither can an installation that removes other packages. Removing old kernels can, because the running one and another one stay. Updates can too, unless they remove something that the system depends on. Tuxly has no tools that change disks or partitions.
 
 **The note.** Everything that was done is saved as one note in the memory, with how to undo it. It is updated before and after every change, so it is right even if the terminal or the window is closed in the middle. Editing a config file saves its own note as well.
 
@@ -552,7 +556,9 @@ If Tuxly or the computer stops in between, the entry says how far it got. Nothin
 | `partial` | A plan that was started, but ended before its last step was done |
 | `waiting`, `not_run` | A step that the plan has not come to, or never came to |
 
-A plan has an entry, and so does each of its steps from the beginning. For a step, the log also has what Tuxly's check found and how to undo it. If the answer is stopped while a change is being made, the change goes on, and its real end is saved. An entry that says that nothing was changed never has an undo, because what is there now is the user's own. If the end is not certain, the undo starts with a warning to look first. A request that Tuxly refuses before asking, for example because of a wrong package name, is not in the log, because nobody was asked and nothing was going to happen.
+A plan has an entry, and so does each of its steps from the beginning. The log has how to undo each of them, if Tuxly knows that, and for a step also what Tuxly's check found. If the answer is stopped while a change is being made, the change goes on, and its real end is saved. An entry that says that nothing was changed never has an undo, because what is there now is the user's own. If the end is not certain, the undo starts with a warning to look first. A request that Tuxly refuses before asking, for example because of a wrong package name, is not in the log, because nobody was asked and nothing was going to happen.
+
+The user sees how to undo a change before they decide. It comes from the `effect` of the tool, which is also what a plan shows.
 
 **What only reads.** The health of a disk is logged too, because the user is asked about it and gives their password for it. Such an entry has `only_reads`. It says "read" and never that something was changed, and it never has an undo.
 
@@ -566,6 +572,22 @@ A plan has an entry, and so does each of its steps from the beginning. For a ste
 **What is left out.** Text that looks like a secret is hidden before anything is saved, and once more in an export. The lines of an edited file are never saved, only how many there were. Of the trash, only the number of items and their size are saved, not their names. Of a very long result, only the end is saved, and of a very long list of what changes, only the beginning. The log keeps the last 2,000 changes and plans, and a plan goes together with its steps.
 
 **The file** has permissions for the user only, and so does the journal that SQLite puts next to it. It has a version number. A file from a newer Tuxly is left alone, and the user is told. The model has no tool to read or change the log.
+
+## Undoing a change
+
+Tuxly can undo one kind of change itself: the edit of a config file, also as a step of a plan. For everything else, the card and the log say how to do it, or that it isn't possible.
+
+An undo is a change like any other. `tools/undo.py` finds the entry in the log, and `undo_edit` in `tools/config_files.py` makes a `Change` from it. So there is a card with the lines that change, a yes, and a new entry in the log, which can be undone too. The user starts it in the window under **Changes** or with `tuxly activity undo`. The model has no tool for it.
+
+**Exactly as it was** means the content, the owner, the group, the permissions, and attributes such as the SELinux label. A file that didn't exist before is removed. A folder that was made for it stays.
+
+**If the file has changed since,** the card says so first, has a high risk, and shows every line that would be lost. If there are too many to show, Tuxly doesn't undo it. What is there now is saved first in any case. If the file changes while the question is open, nothing is written.
+
+**Files of the system** are restored by the helper. Next to each backup in `/var/backups/tuxly`, it notes which file it belongs to, and whether that existed. A request has only the name of the backup and two hashes, of the content now and of the old one, so it can't choose a file or a content. Tuxly can't read these backups, so it shows the difference from its own copy. Another program of the user could change that copy. Then its hash isn't the one of the backup, and the helper restores nothing.
+
+**Tuxly's own copies** are in `~/.local/share/tuxly/backups`. They can have secrets in them, so only the user can read them, also if others can read the file itself. Nothing of them is in the log, an export or a result for the model. The log has their hashes, which are not sent to the window or exported.
+
+**How long.** Undoing is offered for 90 days after a change. Copies older than 100 days are deleted with the next edit, by Tuxly in its own folder and by the helper in `/var/backups/tuxly`. So none is deleted that is still offered. If Tuxly is cut off after writing a file and before its end is in the log, the backup is there, but Tuxly doesn't offer to undo it.
 
 ## Design rules
 
