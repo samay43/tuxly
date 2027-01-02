@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { type Connection, fetchSystem, type SystemInfo } from "../brain";
-import { type Disk, formatUsage, groupDisks } from "../format";
+import { type Disk, formatNetwork, formatUsage, groupDisks } from "../format";
 import { Icon } from "./Icon";
 
 /** Above this, a disk is shown as nearly full. */
@@ -43,6 +43,7 @@ function Details({ system }: { system: SystemInfo }) {
   if (memory.used_bytes !== null && memory.total_bytes !== null) {
     rows.push(["Memory", formatUsage(memory.used_bytes, memory.total_bytes)]);
   }
+  if (system.network) rows.push(["Network", formatNetwork(system.network)]);
   const disks = groupDisks(system.filesystems);
   return (
     <>
@@ -70,7 +71,7 @@ function Skeleton() {
     <div role="status">
       <span className="visually-hidden">Loading system details…</span>
       <div className="details" aria-hidden="true">
-        {["60%", "80%", "90%", "55%"].map((width) => (
+        {["60%", "80%", "90%", "55%", "45%"].map((width) => (
           <div key={width}>
             <span className="skeleton" />
             <span className="skeleton" style={{ width }} />

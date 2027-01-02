@@ -3,6 +3,7 @@ import type { Filesystem } from "./brain";
 import {
   countLines,
   formatDuration,
+  formatNetwork,
   formatUsage,
   formatWait,
   groupDisks,
@@ -101,4 +102,15 @@ test.each([
   ["Tibetan", "བསྒྲུབས"],
 ])("%s stays readable", (_, text) => {
   expect(revealHidden(text)).toBe(text);
+});
+
+test("the network says whether the computer is connected, and how", () => {
+  const wifi = { type: "wifi", state: "connected", name: "Home" } as const;
+  const cable = { type: "ethernet", state: "connected", name: null } as const;
+  expect(formatNetwork([])).toBe("Not connected");
+  expect(formatNetwork([wifi])).toBe("Wi-Fi (Home)");
+  expect(formatNetwork([cable, { ...wifi, state: "connecting" }])).toBe(
+    "Ethernet, Wi-Fi (Home) connecting…",
+  );
+  expect(formatNetwork([{ ...cable, type: "wireguard" }])).toBe("wireguard");
 });

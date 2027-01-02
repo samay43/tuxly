@@ -18,12 +18,22 @@ export interface Filesystem {
   used_percent: number;
 }
 
+export interface NetworkConnection {
+  /** As NetworkManager calls it, such as `wifi` or `ethernet`. */
+  type: string;
+  state: "connected" | "connecting";
+  /** Only for Wi-Fi. */
+  name: string | null;
+}
+
 export interface SystemInfo {
   distribution: { name: string | null; version: string | null };
   kernel: string | null;
   cpu: { model: string | null; threads: number | null };
   memory: { total_bytes: number | null; used_bytes: number | null };
   filesystems: Filesystem[];
+  /** Empty without a connection, and null if that isn't known. */
+  network: NetworkConnection[] | null;
 }
 
 /** Why there is no answer. */
