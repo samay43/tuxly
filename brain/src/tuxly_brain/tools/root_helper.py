@@ -26,10 +26,12 @@ INSTALL_HINT = "The steps are in brain/README.md, under 'Setting up changes that
 
 @dataclass(frozen=True)
 class Reply:
-    """`backup` is where the helper put the old version of a file it replaced."""
+    """`backup` is where the helper put the old version of a file it replaced. `undo` is what it
+    needs to put the file back, also if there was none before."""
 
     message: str = ""
     backup: str | None = None
+    undo: str | None = None
 
 
 def _nothing_done(action: str, why: str) -> NothingDone:
@@ -96,7 +98,7 @@ def ask_helper(action: str, **fields: Any) -> Reply:
         advice = "" if reading else " Check whether the change was made."
         raise ToolFailed(f"The helper gave no clear answer.{advice}") from None
     if status == "ok":
-        return Reply(message, reply.get("backup"))
+        return Reply(message, reply.get("backup"), reply.get("undo"))
     if status == "outdated":
         raise _outdated(action)
     if status == "refused":

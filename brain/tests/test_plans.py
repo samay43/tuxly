@@ -296,7 +296,7 @@ def grub(system, monkeypatch, tmp_path):
             reply = helper.handle(json.dumps(request))
         except (helper.Failed, helper.Refused) as error:
             raise ToolFailed(str(error)) from None
-        return Reply(reply["message"], reply["backup"])
+        return Reply(reply["message"], reply.get("backup"), reply.get("undo"))
 
     [check] = [check for name, check in helper.FILES if name.pattern == "/etc/default/grub"]
     monkeypatch.setattr(helper, "FILES", [(re.compile(re.escape(str(file))), check)])
