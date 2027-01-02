@@ -1,4 +1,5 @@
 import { Activity, useCallback, useEffect, useState } from "react";
+import type { LoggedAction } from "./brain";
 import { revisionOf } from "./changes";
 import { openApproval } from "./chat";
 import { ActivityPanel } from "./components/ActivityPanel";
@@ -73,6 +74,12 @@ export function App() {
     }
   }
 
+  function undo(action: LoggedAction) {
+    // The card that asks about it is in the chat.
+    setReading(false);
+    chat.undo(action);
+  }
+
   return (
     <div className="app">
       <Header status={state.status}>
@@ -102,7 +109,12 @@ export function App() {
         <aside className="side side-right" aria-label="System and activity">
           <SystemPanel connection={connection} />
           <ActivityPanel turns={chat.turns} />
-          <ChangesPanel connection={connection} revision={revisionOf(chat.turns)} />
+          <ChangesPanel
+            connection={connection}
+            revision={revisionOf(chat.turns)}
+            answering={chat.answering}
+            onUndo={undo}
+          />
         </aside>
       </div>
     </div>

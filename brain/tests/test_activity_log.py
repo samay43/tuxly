@@ -541,12 +541,13 @@ def test_no_undo_if_the_stop_came_before_the_start(system, home, monkeypatch):  
 
 @pytest.mark.parametrize("status", ["waiting", "asking", "declined", "stopped"])
 def test_an_entry_that_changed_nothing_never_has_an_undo(status):
+    left = {"undo": "delete it", "old_version": "/a", "saved_file": "{}"}
     recorded = record_change("touch")
-    recorded.set(status="started", undo="delete it", old_version="/a")
+    recorded.set(status="started", **left)
     recorded.set(status=status)
-    assert recorded.entry.undo == recorded.entry.old_version == ""
-    recorded.set(undo="delete it", old_version="/a")
-    assert recorded.entry.undo == recorded.entry.old_version == ""
+    assert not any(getattr(recorded.entry, name) for name in left)
+    recorded.set(**left)
+    assert not any(getattr(recorded.entry, name) for name in left)
 
 
 # Stopping

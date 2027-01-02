@@ -1,6 +1,7 @@
 """Shows the activity log in the terminal and to the window, and exports it to a file."""
 
 import argparse
+import asyncio
 import os
 import stat
 import sys
@@ -15,13 +16,24 @@ from pydantic import BaseModel
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from .terminal import show_progress, terminal_approval
 from .tools.activity_log import MAX_ACTIONS, Action, ActivityLogError, load, log_path
 from .tools.redact import redact
+from .tools.undo import undo
 
 # As many as the window shows. The rest is in an export.
 RECENT = 30
 # Left out for the window: what only Tuxly needs, and what can be long.
-NOT_SENT = {"tool", "plan", "process", "status", "details", "lines_left_out", "only_reads"}
+NOT_SENT = {
+    "tool",
+    "plan",
+    "process",
+    "status",
+    "details",
+    "lines_left_out",
+    "only_reads",
+    "saved_file",
+}
 
 # Where the window can export to. The terminal can write anywhere.
 FOLDERS = {"home": "", "documents": "Documents", "downloads": "Downloads"}
@@ -250,6 +262,7 @@ def _as_json(action: Action) -> dict[str, Any]:
         "state": action.state,
         "summary": describe_state(action),
         "undo": action.undo,
+        "can_undo": entry.can_undo,
         "steps": list(map(_as_json, action.steps)),
     }
 
@@ -287,6 +300,7 @@ def add_command(commands: Any) -> None:
     )
     actions = activity.add_subparsers(dest="action", required=True)
     actions.add_parser("show", help="show the whole activity log")
+    actions.add_parser("undo", help="choose a change to a config file, and undo it")
     export = actions.add_parser("export", help="write the activity log to a text file")
     export.add_argument("file", help="for example ~/tuxly-activity.txt")
 
@@ -298,11 +312,38 @@ def _confirmed(question: str) -> bool:
         return False
 
 
+def _undo() -> int:
+    approve = terminal_approval()
+    if approve is None:
+        print("error: undoing a change needs a terminal, to ask you about it", file=sys.stderr)
+        return 1
+    entries = [
+        each.entry for action in load() for each in (action, *action.steps) if each.entry.can_undo
+    ]
+    if not entries:
+        print("There is no change that Tuxly can undo by itself. `tuxly activity show` has more.")
+        return 0
+    for number, entry in enumerate(entries, start=1):
+        print(f"{number}. {_time(entry.ended_at)}  {entry.command}")
+    try:
+        choice = input("\nWhich one? A number, or Enter for none: ").strip()
+    except EOFError:
+        choice = ""
+    if choice not in map(str, range(1, len(entries) + 1)):
+        print("Nothing was undone.")
+        return 1 if choice else 0
+    result = asyncio.run(undo(entries[int(choice) - 1].id, approve, show_progress))
+    print(result.text)
+    return 1 if result.is_error else 0
+
+
 def run_command(args: argparse.Namespace) -> int:
     try:
         if args.action == "show":
             print(f"Stored in {log_path()}\n\n{as_text(load()) or 'Nothing yet.'}")
             return 0
+        if args.action == "undo":
+            return _undo()
         target = os.path.abspath(Path(args.file).expanduser())
         try:
             write_export(target)

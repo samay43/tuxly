@@ -155,6 +155,10 @@
   background: var(--card);
 }
 
+.change-body .change-button {
+  align-self: flex-start;
+}
+
 .change-button:hover {
   background: var(--hover);
 }

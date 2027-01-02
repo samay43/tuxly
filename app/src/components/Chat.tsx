@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { ApprovalRequest } from "../brain";
 import { openApproval } from "../chat";
 import type { BrainState } from "../useBrain";
@@ -27,12 +27,27 @@ interface ChatProps {
 
 export function Chat({ chat, brain, notice: { notice, confirm }, onRestart }: ChatProps) {
   const { turns, answering } = chat;
+  const last = turns.at(-1);
   // The brain itself refuses questions until the notice is confirmed. This only says so earlier.
   const ready = brain.status === "connected" && !notice;
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const empty = turns.length === 0 && !notice;
   const follow = useFollow(scroller, !empty);
+
+  // For when the button that was pressed is gone or off, so that the focus needs somewhere to go.
+  const showEnd = useCallback(() => {
+    input.current?.focus({ preventScroll: true });
+    scroller.current?.parentElement?.scrollIntoView({ block: "end" });
+  }, []);
+
+  // An undo starts in another panel, which is below the chat in small windows.
+  const undoing = last?.undo && last.id;
+  useEffect(() => {
+    if (!undoing) return;
+    follow.resume();
+    showEnd();
+  }, [undoing, follow, showEnd]);
 
   // The button that was pressed disappears, so the focus needs somewhere to go.
   function andFocus(action: () => void) {
@@ -41,8 +56,8 @@ export function Chat({ chat, brain, notice: { notice, confirm }, onRestart }: Ch
     input.current?.focus();
   }
 
-  const status = turns.at(-1)?.status;
-  const open = openApproval(turns.at(-1));
+  const status = last?.status;
+  const open = openApproval(last);
 
   function showApproval() {
     // The card and not a button in it, so that a key pressed by habit decides nothing.
@@ -52,11 +67,9 @@ export function Chat({ chat, brain, notice: { notice, confirm }, onRestart }: Ch
   }
 
   async function confirmNotice() {
-    if (!(await confirm())) return;
-    // The button is gone, so the focus needs somewhere to go. In small windows the page is shorter
-    // without the card, and would be scrolled past the end of the chat.
-    input.current?.focus({ preventScroll: true });
-    scroller.current?.parentElement?.scrollIntoView({ block: "end" });
+    // In small windows the page is shorter without the card, and would be scrolled past the end of
+    // the chat.
+    if (await confirm()) showEnd();
   }
 
   return (

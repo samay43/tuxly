@@ -9,6 +9,7 @@ JSON. It trusts nothing it is sent: everything is checked here again, whatever T
 before. It uses only Python's standard library, and works with Python 3.10 and newer.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -35,6 +36,10 @@ COMMAND_TIMEOUT = 120
 PACKAGE_TIMEOUT = 2 * 60 * 60
 
 BACKUPS = Path("/var/backups/tuxly")
+# One folder in there: when it was made, and a random end.
+BACKUP_ID = re.compile(r"[0-9]{8}-[0-9]{6}-[a-z0-9_]{8}")
+# Tuxly offers to undo a change for 90 days, so nothing that is still offered is deleted.
+KEEP_BACKUPS_S = 100 * 24 * 60 * 60
 ENVIRONMENT = {
     "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
     "HOME": "/root",
@@ -865,13 +870,14 @@ def add_repository(name):
     key = checked_key(repository["key_url"], repository["fingerprint"], manager == "dnf")
     current = {file: read_current(file) for file in (key_path, path)}
     put_file(key_path, key, current[key_path])
-    backup = put_file(path, content.encode(), current[path])
+    _, backup = put_file(path, content.encode(), current[path])
     if manager == "apt":
         try:
             download_lists()
         except (Failed, Unfinished) as error:
             raise Unfinished(f"Added {path}. {error}") from None
-    return f"Added {path}, with its signing key in {key_path}.", backup
+    message = f"Added {path}, with its signing key in {key_path}."
+    return {"message": message, "backup": backup and str(backup)}
 
 
 # Services
@@ -977,16 +983,40 @@ def read_current(path):
         return file.read(MAX_FILE_BYTES + 1)
 
 
-def back_up(path):
+def digest(data):
+    return None if data is None else hashlib.sha256(data).hexdigest()
+
+
+def back_up(path, current):
+    """Save how a file is now, also that there is none. Returns the new folder and the old file."""
     BACKUPS.mkdir(mode=0o700, parents=True, exist_ok=True)
     # Always a new folder, readable only by root.
     folder = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=BACKUPS))
-    target = folder / path.lstrip("/")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(path, target, follow_symlinks=False)
-    owner = os.lstat(path)
-    os.chown(target, owner.st_uid, owner.st_gid)
-    return str(target)
+    target = None
+    if current is not None:
+        target = folder / path.lstrip("/")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target, follow_symlinks=False)
+        owner = os.lstat(path)
+        os.chown(target, owner.st_uid, owner.st_gid)
+    # Last, so a folder with a record is always complete.
+    record = {"path": path, "existed": current is not None}
+    (folder / "record.json").write_text(json.dumps(record))
+    return folder, target
+
+
+def delete_old_backups():
+    """After a change. It is made, so a problem here must not look like one with the change."""
+    oldest = time.time() - KEEP_BACKUPS_S
+    with contextlib.suppress(OSError):
+        for folder in BACKUPS.iterdir():
+            if BACKUP_ID.fullmatch(folder.name) and folder.lstat().st_mtime < oldest:
+                shutil.rmtree(folder, ignore_errors=True)
+
+
+def check_for(path):
+    """The check for what is written to this file, or None if Tuxly can't write it."""
+    return next((check for pattern, check in FILES if pattern.fullmatch(path)), None)
 
 
 def write_file(path, content, expected_sha256):
@@ -996,7 +1026,7 @@ def write_file(path, content, expected_sha256):
     """
     if not isinstance(path, str):
         raise Refused("path must be text.")
-    check = next((check for pattern, check in FILES if pattern.fullmatch(path)), None)
+    check = check_for(path)
     if check is None:
         raise Refused(f"{path[:200]} is not a file that Tuxly can write.")
     if not isinstance(content, str) or len(content.encode()) > MAX_FILE_BYTES:
@@ -1007,19 +1037,66 @@ def write_file(path, content, expected_sha256):
     current = read_current(path)
     if current is not None and len(current) > MAX_FILE_BYTES:
         raise Refused(f"{path} is too large.")
-    if expected_sha256 != (None if current is None else hashlib.sha256(current).hexdigest()):
+    if expected_sha256 != digest(current):
         raise Failed(f"{path} has changed since it was shown. Nothing was written.")
     check(content, "" if current is None else current.decode("utf-8", "replace"))
 
-    return f"Wrote {path}.", put_file(path, content.encode(), current)
+    folder, backup = put_file(path, content.encode(), current)
+    delete_old_backups()
+    return {"message": f"Wrote {path}.", "backup": backup and str(backup), "undo": folder.name}
 
 
-def put_file(path, data, current):
-    """Write a file and return the path of the backup. `current` is what it holds now, or None."""
+def restore_file(undo, current_sha256, old_sha256):
+    """Put a file back as it was before a change, or remove it if it didn't exist.
+
+    `undo` is the name of the folder that was made for that change. Which file it is, and what was
+    in it, comes only from there, where only root can write. The hashes are those of what the user
+    saw when approving: the content now, and the one that comes back. None stands for no file.
+    """
+    if not isinstance(undo, str) or not BACKUP_ID.fullmatch(undo):
+        raise Refused("The name of the backup is not valid.")
+    folder = BACKUPS / undo
+    try:
+        record = json.loads((folder / "record.json").read_text())
+    except (FileNotFoundError, ValueError):
+        raise Refused("This backup doesn't exist any more, or is not complete.") from None
+    path = record["path"]
+    if check_for(path) is None:
+        raise Refused(f"{path} is not a file that Tuxly can write.")
+    backup = folder / path.lstrip("/") if record["existed"] else None
+    old = backup and read_current(backup)
+    if backup and old is None:
+        raise Refused("The old version is missing in this backup.")
+    if old_sha256 != digest(old):
+        raise Refused("The old version is not the one that was shown.")
+    current = read_current(path)
+    if current_sha256 != digest(current):
+        raise Failed(f"{path} has changed since it was shown. Nothing was restored.")
+    if backup:
+        # Its content is not checked like a new one, because it was there before Tuxly's change.
+        folder, replaced = put_file(path, old, current, like=backup)
+        message = f"Restored {path}."
+    elif current is None:
+        raise Refused(f"{path} is gone already.")
+    else:
+        folder, replaced = back_up(path, current)
+        os.unlink(path)
+        message = f"Removed {path}."
+    return {"message": message, "backup": replaced and str(replaced), "undo": folder.name}
+
+
+def put_file(path, data, current, like=None):
+    """Write a file, after a backup. Returns what `back_up` does.
+
+    `current` is what it holds now, or None. The owner, the permissions and the SELinux label are
+    those of the file `like`, or stay as they are.
+    """
     folder = os.path.dirname(path)
     if not os.path.isdir(folder):
         os.makedirs(folder, mode=0o755)
-    backup = None if current is None else back_up(path)
+    saved = back_up(path, current)
+    if like is None and current is not None:
+        like = path
     # Written next to the file and then renamed, so there is never a half-written one.
     descriptor, temporary = tempfile.mkstemp(dir=folder, prefix=".tuxly-")
     try:
@@ -1027,19 +1104,19 @@ def put_file(path, data, current):
             file.write(data)
             file.flush()
             os.fsync(file.fileno())
-        if current is None:
+        if like is None:
             os.chmod(temporary, 0o644)
         else:
-            owner = os.lstat(path)
+            owner = os.lstat(like)
             os.chown(temporary, owner.st_uid, owner.st_gid)
             # Also copies the SELinux label.
-            shutil.copystat(path, temporary)
+            shutil.copystat(like, temporary)
             os.utime(temporary)
         os.replace(temporary, path)
     except BaseException:
         os.unlink(temporary)
         raise
-    return backup
+    return saved
 
 
 # Disk health
@@ -1138,6 +1215,7 @@ ACTIONS = {
     "add_repository": (add_repository, {"name"}),
     "change_service": (change_service, {"operation", "service"}),
     "write_file": (write_file, {"path", "content", "expected_sha256"}),
+    "restore_file": (restore_file, {"undo", "current_sha256", "old_sha256"}),
     "read_disk_health": (read_disk_health, {"disk"}),
     "rebuild_boot_menu": (rebuild_boot_menu, set()),
     "reload_services": (reload_services, set()),
@@ -1164,8 +1242,7 @@ def handle(text):
     shown = {key: value for key, value in request.items() if key != "content"}
     log(f"user {os.environ.get('PKEXEC_UID')} asked for {name} {json.dumps(shown)[:500]}")
     result = function(**request)
-    message, backup = result if isinstance(result, tuple) else (result, None)
-    return {"status": "ok", "message": message, "backup": backup}
+    return {"status": "ok", **(result if isinstance(result, dict) else {"message": result})}
 
 
 def log(message):

@@ -72,7 +72,7 @@ A new chapter in `docs/guide/` shows up by itself. Also add it to `GUIDE` in `li
 
 ## Showing the activity log
 
-**Changes** in the right panel, `src/components/ChangesPanel.tsx`, shows the newest entries of [the activity log](../docs/architecture.md#the-activity-log), also those of earlier chats. It reads the log again when a change in the chat moves on, and every few seconds while one is going on. The sentence about how a change ended comes from the brain, so the window never decides that. **Export** sends the name of a folder and no path, and the brain makes up the name of the file.
+**Changes** in the right panel, `src/components/ChangesPanel.tsx`, shows the newest entries of [the activity log](../docs/architecture.md#the-activity-log), also those of earlier chats. It reads the log again when a change in the chat moves on, and every few seconds while one is going on. The sentence about how a change ended comes from the brain, so the window never decides that. **Undo…** is only there if the brain says that it can undo the change. It starts a turn in the chat without a question to the model, so the card for it is there like any other. During an answer it is off. **Export** sends the name of a folder and no path, and the brain makes up the name of the file.
 
 ## Approving changes
 

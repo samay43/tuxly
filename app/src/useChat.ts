@@ -1,7 +1,8 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { type Answer, ask, type Connection, fetchChat, type Mode } from "./brain";
+import { type Answer, ask, type Connection, fetchChat, type LoggedAction, type Mode } from "./brain";
 import { chatReducer, openApproval } from "./chat";
 import { CurrentChat } from "./currentChat";
+import { revealHidden } from "./format";
 
 export function useChat(connection: Connection | null, mode: Mode | null) {
   const [turns, dispatch] = useReducer(chatReducer, []);
@@ -16,10 +17,10 @@ export function useChat(connection: Connection | null, mode: Mode | null) {
   const last = turns.at(-1);
   const answering = last?.status === "answering";
 
-  function start(question: string) {
+  function start(question: string, undo?: string) {
     if (!connection) return;
     current.stay();
-    answer.current = ask(connection, current.id, current.saved, question, mode, (event) => {
+    answer.current = ask(connection, current.id, current.saved, question, mode, undo, (event) => {
       if (event.type === "saved") current.saved = true;
       dispatch({ type: "event", event });
     });
@@ -31,19 +32,23 @@ export function useChat(connection: Connection | null, mode: Mode | null) {
     dispatch({ type: "clear" });
   }
 
+  function send(question: string, undo?: string) {
+    if (!connection || answering) return;
+    dispatch({ type: "ask", question, undo });
+    start(question, undo);
+  }
+
   return {
     id,
     turns,
     answering,
-    send(question: string) {
-      if (!connection || answering) return;
-      dispatch({ type: "ask", question });
-      start(question);
-    },
+    send: (question: string) => send(question),
+    /** Asks about undoing a change, with a card like for any other change. */
+    undo: ({ id, command }: LoggedAction) => send(`Undo this change: ${revealHidden(command)}`, id),
     retry() {
       if (!connection || answering || !last) return;
       dispatch({ type: "retry" });
-      start(last.question);
+      start(last.question, last.undo);
     },
     decide(id: string, approved: boolean) {
       if (openApproval(last)?.id !== id) return;

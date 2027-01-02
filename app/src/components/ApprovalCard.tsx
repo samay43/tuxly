@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useId, useState } from "react";
 import type { ApprovalRequest, ChangeRequest } from "../brain";
 import type { Approval, ApprovalStatus } from "../chat";
-import { formatWait, revealHidden } from "../format";
+import { capitalize, formatWait, revealHidden } from "../format";
 import { riskOf } from "../plan";
 import { Icon } from "./Icon";
 import { Command, Details, Fact, Output } from "./PlainText";
@@ -96,6 +96,7 @@ function ChangeBody({ change, decided }: { change: ChangeRequest; decided: boole
       <dl className="approval-facts">
         <Fact label="What it does" text={change.explanation} />
         {change.reason && <Fact label="Reason from the model" text={change.reason} />}
+        {change.undo && <Fact label="To undo it" text={capitalize(change.undo)} />}
       </dl>
       {change.details && <Details text={change.details} folded={decided} />}
     </>

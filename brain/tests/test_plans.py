@@ -296,7 +296,7 @@ def grub(system, monkeypatch, tmp_path):
             reply = helper.handle(json.dumps(request))
         except (helper.Failed, helper.Refused) as error:
             raise ToolFailed(str(error)) from None
-        return Reply(reply["message"], reply["backup"])
+        return Reply(reply["message"], reply.get("backup"), reply.get("undo"))
 
     [check] = [check for name, check in helper.FILES if name.pattern == "/etc/default/grub"]
     monkeypatch.setattr(helper, "FILES", [(re.compile(re.escape(str(file))), check)])
@@ -333,7 +333,7 @@ def test_a_boot_menu_change_with_a_backup_first(grub):
 
     for planned in user.shown[0].steps:
         assert planned.backup_first and planned.risk == "high" and planned.needs_root
-        assert "/var/backups/tuxly" in planned.undo and "rebuild the boot menu" in planned.undo
+        assert "use Undo" in planned.undo and "rebuilds the boot menu" in planned.undo
         # Only the helper can say whether the menu was rebuilt.
         assert "rebuil" not in planned.expected and "boot menu" in planned.unchecked
     assert "Not checked: the boot menu itself." in result.text
@@ -342,8 +342,7 @@ def test_a_boot_menu_change_with_a_backup_first(grub):
     assert note.backup.startswith(str(grub.root_backups))
     assert str(config_files.backups_folder()) not in note.result
     assert Path(note.backup).read_text() == GRUB
-    undo = f"sudo cp {note.backup} {grub.file} && sudo grub2-mkconfig -o /boot/grub2/grub.cfg"
-    assert undo in note.result and undo in result.text
+    assert config_files.UNDO in note.result and config_files.UNDO in result.text
 
 
 def test_an_edit_while_the_password_window_is_open_stays_the_users(grub, monkeypatch):
@@ -369,7 +368,7 @@ def test_a_boot_menu_that_is_not_rebuilt_is_only_half_done(grub, system):
     assert "boot menu was not rebuilt" in result.text
     note = memory_store.load_notes("Plan")[0]
     assert "a part of it may be done" in note.result
-    assert f"sudo cp {note.backup} {grub.file} && sudo grub2-mkconfig" in note.result
+    assert config_files.UNDO in note.result
     assert Path(note.backup).read_text() == GRUB
     assert "0 of 2 steps done" in note.result
 

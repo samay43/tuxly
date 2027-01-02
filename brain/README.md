@@ -33,6 +33,7 @@ pytest
 - `src/tuxly_brain/tools/plans.py`: carries out several changes as one plan
 - `src/tuxly_brain/tools/activity_log.py`: keeps what Tuxly asked to change, and what came of it
 - `src/tuxly_brain/activity.py`: shows and exports that log, in the terminal and for the window
+- `src/tuxly_brain/tools/undo.py`: undoes the change of a config file that is in that log
 - `src/tuxly_brain/terminal.py`: asks for approval in the terminal, and shows how far a plan is
 - `src/tuxly_brain/backends/claude_api.py`: the online backend for the user's own API key, which `claude_key.py` finds
 - `helper/`: the program that makes changes and reads the health of disks as root, and its polkit policy
@@ -106,7 +107,7 @@ tuxly ask "restart the Bluetooth service"
 
 Answer `y`, and the system shows its own password prompt. It remembers the password for a few minutes, but only for that run of Tuxly, and Tuxly still asks before every change.
 
-Every request is written to the system log, which you can read with `journalctl -t tuxly-helper`. Old versions of files are kept in `/var/backups/tuxly`.
+Every request is written to the system log, which you can read with `journalctl -t tuxly-helper`. Old versions of files are kept in `/var/backups/tuxly` for 100 days.
 
 To remove it:
 
@@ -122,7 +123,7 @@ sudo rm /usr/local/libexec/tuxly-helper /usr/share/polkit-1/actions/io.github.sa
 
 Often no new tool is needed. The `run_readonly` tool runs any command listed in `tools/allowlist.yaml`, and the notes at the top of that file explain the format. Only add forms that can't change the system, and add the dangerous forms of the same command to the refused ones in `tests/test_run_readonly.py`.
 
-A tool that changes something is a `ChangeTool`. Its `plan` function checks the arguments and returns a `Change` with the exact command, an explanation and a risk, without doing anything. Tuxly writes these texts itself, so the model can't describe a change as something else. `use_tool` asks the user, makes the change, and notes both in the activity log. Set `log_details` only if `details` can never have the content of a file in them, or they would be saved. For commands that run as the user, `commands_change` in `tools/changing.py` makes sure that what is shown is what runs. If it needs root, add an action to the helper too, and check everything there again.
+A tool that changes something is a `ChangeTool`. Its `plan` function checks the arguments and returns a `Change` with the exact command, an explanation and a risk, without doing anything. Tuxly writes these texts itself, so the model can't describe a change as something else. `use_tool` asks the user, makes the change, and notes both in the activity log. Its `effect` function says what the change leads to and how to undo it, which the user sees before they decide. Set `log_details` only if `details` can never have the content of a file in them, or they would be saved. For commands that run as the user, `commands_change` in `tools/changing.py` makes sure that what is shown is what runs. If it needs root, add an action to the helper too, and check everything there again.
 
 To let plans use it, also give it an `effect`, a function that takes the same arguments without the reason. It returns an `Effect`: what should be true afterwards, a check that really looks at that, and how to undo it. Don't trust an exit code or a tool that returned no error, and add a case to `tests/test_plans.py` where the check fails. It is made again right after the yes, so it must only look and never change anything. If the tool stops before it did anything, raise `NothingDone`. If the change could keep the computer from starting, set `needs_backup` and provide a `backup`. The [part about plans](../docs/architecture.md#plans) explains the rest.
 

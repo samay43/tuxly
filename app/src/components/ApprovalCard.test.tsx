@@ -46,6 +46,13 @@ test("approving is off at first and never has the focus, so no stray key or clic
   expect(html).not.toContain("autofocus");
 });
 
+test("how to undo a change is said before the decision, if Tuxly knows it", () => {
+  const undo = "not possible here, because the old versions are not kept";
+  expect(render("waiting", { undo })).toContain("Not possible here, because");
+  expect(render("waiting", { undo: "" })).not.toContain("To undo it");
+  expect(render("waiting")).not.toContain("To undo it");
+});
+
 test("high risk is said in words", () => {
   const html = render("waiting", { risk: "high" });
   expect(html).toContain("High risk");

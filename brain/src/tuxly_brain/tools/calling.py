@@ -1,9 +1,10 @@
 """How every tool is called, by itself or as a step of a plan."""
 
 import asyncio
+import json
 import logging
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import asdict, replace
 from typing import Any, TypeVar
 
 from .activity_log import Recorded
@@ -122,21 +123,38 @@ async def ask_and_log(asked: Asked, recorded: Recorded, approve: Approve) -> tup
     return asked, approved
 
 
+def _how_to_undo(change: Change) -> dict[str, str]:
+    """What the log keeps for that, after a change that did something."""
+    old_version, saved_file = change.old_version(), change.saved_file()
+    undo: str | ToolResult = change.undo
+    if change.undo_now is not None:
+        undo = call(change.undo_now, old_version)
+        if isinstance(undo, ToolResult):
+            # Tuxly can't look at what is different, so this is what was known before.
+            undo = change.undo
+    values = {
+        "old_version": old_version or "",
+        "saved_file": json.dumps(asdict(saved_file)) if saved_file else "",
+    }
+    # The entry of a step has one already, from the plan.
+    return {**values, "undo": undo} if undo else values
+
+
 def _make(change: Change, recorded: Recorded) -> str:
     """Make the change, and log its start and its end. In a thread, so a stop doesn't end this."""
     begin(recorded)
     try:
         result = change.make()
-        recorded.end("done", result, old_version=change.old_version() or "")
+        recorded.end("done", result, **_how_to_undo(change))
     except NotConfirmed as error:
         # It was made without an error, but the tool saw afterwards that it didn't work.
-        old_version = change.old_version() or ""
-        recorded.end("done", confirmed=False, found=explain(error), old_version=old_version)
+        recorded.end("done", confirmed=False, found=explain(error), **_how_to_undo(change))
         raise
     except (ToolInputError, ToolRefused, ToolFailed) as error:
         # A refusal comes from a last look before the change.
         nothing_done = change.only_reads or isinstance(error, NothingDone | ToolRefused)
-        recorded.end("failed", explain(error), nothing_done=nothing_done)
+        undo = {} if nothing_done else _how_to_undo(change)
+        recorded.end("failed", explain(error), nothing_done=nothing_done, **undo)
         raise
     except BaseException:
         recorded.end("unknown")
